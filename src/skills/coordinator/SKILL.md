@@ -81,6 +81,9 @@ models. Read hosts.md once at the start, and `references/shared-machine.md` when
 | builder  | fast for rote work; deep for complex work | code on its own branch, in its own worktree |
 | verifier | fast per task; deep for milestone review  | a verdict per check, a judgement per goal   |
 
+A builder or verifier hands the browser part of its checks to browser-buddy itself (`references/hosts.md`,
+Browser checks).
+
 ## Setup
 
 1. Read `.agents/coordinator.md` if it exists. It holds the base branch, max lanes, check command, push policy,

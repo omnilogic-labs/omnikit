@@ -31,6 +31,15 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
 - A fork (`Agent` with `subagent_type: "fork"`) inherits this conversation. Use it, instead of a fresh
   agent, only when the work needs the history.
 
+## Browser checks
+
+When a task's checks need a page, the builder or verifier tries it in the browser, and the plan may name the run
+against a URL. You do not drive the browser or dispatch
+browser-buddy for a worker; a worker that needs the app running starts it.
+
+- Claude Code: the builder and verifier dispatch `omnilogic-labs:browser-buddy` themselves with a written brief
+  (URL, goal, flows, login as a file path, what counts as done, what to report) and get a short report back.
+
 ## The index reader
 
 The reader that keeps `ledger index` current (`ledger.md`, Reading cheaply) needs no judgement, so it runs on the

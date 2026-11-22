@@ -77,6 +77,26 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
 
 <!-- @endif -->
 
+## Browser checks
+
+When a task's checks need a page, the builder or verifier tries it in the browser, and the plan may name the run
+against a URL. You do not drive the browser or dispatch
+browser-buddy for a worker; a worker that needs the app running starts it.
+
+<!-- @if claude -->
+
+- Claude Code: the builder and verifier dispatch `omnilogic-labs:browser-buddy` themselves with a written brief
+  (URL, goal, flows, login as a file path, what counts as done, what to report) and get a short report back.
+
+<!-- @endif -->
+
+<!-- @if codex,agy -->
+
+- {{host.label}}: a worker running as a subagent usually cannot start another, so it drives the agent-browser CLI
+  itself. Where a worker can dispatch the `browser-buddy` agent, it hands it a written brief instead.
+
+<!-- @endif -->
+
 ## The index reader
 
 The reader that keeps `ledger index` current (`ledger.md`, Reading cheaply) needs no judgement, so it runs on the

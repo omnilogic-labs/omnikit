@@ -37,6 +37,15 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
   wait for it to finish, save the output to a file, and return the file path and exit code. Never pass `--effort` to
   `agy` when the model slug already pins the effort level.
 
+## Browser checks
+
+When a task's checks need a page, the builder or verifier tries it in the browser, and the plan may name the run
+against a URL. You do not drive the browser or dispatch
+browser-buddy for a worker; a worker that needs the app running starts it.
+
+- Antigravity (agy): a worker running as a subagent usually cannot start another, so it drives the agent-browser CLI
+  itself. Where a worker can dispatch the `browser-buddy` agent, it hands it a written brief instead.
+
 ## The index reader
 
 The reader that keeps `ledger index` current (`ledger.md`, Reading cheaply) needs no judgement, so it runs on the

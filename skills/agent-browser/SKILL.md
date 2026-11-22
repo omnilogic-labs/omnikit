@@ -1,6 +1,6 @@
 ---
 name: agent-browser
-description: Drives a real Chrome browser through the agent-browser CLI using accessibility snapshots and refs. Use to open sites, fill forms, click, screenshot, scrape, test web apps, run a11y audits, or log in. Delegate multi-step browsing to a browser-buddy subagent if one exists.
+description: Drives Chrome through the agent-browser CLI to open sites, fill forms, click, screenshot, scrape, test web apps and log in. Beyond one or two commands, send a browser-buddy subagent a written brief instead, when one exists. browser-buddy and bughunter drive the CLI themselves.
 ---
 
 # agent-browser

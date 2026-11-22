@@ -34,7 +34,8 @@ step. These hold everywhere, and a project file may only make them stricter:
 
 ## 1. Hunt
 
-Use the agent-browser skill. Pass the gate or sign in as the project file says. Then work like a person trying the
+Use the agent-browser skill and drive the CLI yourself. Never hand browsing to browser-buddy or another agent: your
+hunt, fix and retest loop needs the live session in your own worktree. Pass the gate or sign in as the project file says. Then work like a person trying the
 product: follow the goal if you have one, otherwise roam the main flows. Click, type, go back, reload, resize to a
 phone width, try empty and odd input, use the keyboard. After each step, `snapshot -i`, and check `console` and
 `errors` and the failed requests; clear them between cases. Read every screenshot before claiming what it shows.

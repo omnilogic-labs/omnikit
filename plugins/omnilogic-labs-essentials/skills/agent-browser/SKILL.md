@@ -1,13 +1,39 @@
 ---
 name: agent-browser
-description: Drives a real Chrome browser through the agent-browser CLI using accessibility snapshots and refs. Use to open sites, fill forms, click, screenshot, scrape, test web apps, run a11y audits, or log in. Delegate multi-step browsing to a browser-buddy subagent if one exists.
+description: Drives Chrome through the agent-browser CLI to open sites, fill forms, click, screenshot, scrape, test web apps and log in. Beyond one or two commands, send a browser-buddy subagent a written brief instead, when one exists. browser-buddy and bughunter drive the CLI themselves.
 ---
 
 # agent-browser
 
 `agent-browser` drives Chrome over CDP. You snapshot the page, pick a ref like `@e3`, act, and re-snapshot. A snapshot costs a few hundred tokens where raw HTML costs thousands.
 
-If your host has a browser-buddy subagent, prefer delegating anything beyond one or two commands to it with a high-level brief; it returns a short report and keeps snapshots out of your context. If you are that subagent, drive the CLI yourself.
+## Hand browsing to browser-buddy
+
+When a browser-buddy subagent exists, anything beyond one or two commands goes to it as a written brief. It drives the browser, returns a short report, and keeps the snapshots, which pile up fast, out of your context. Run the CLI yourself only for a quick look of one or two commands, or when there is no browser-buddy.
+
+If you are browser-buddy or a bughunter, drive the CLI yourself and never hand browsing on: the rest of this skill is for you.
+
+Dispatch it with the Agent tool, `subagent_type: "omnilogic-labs-essentials:browser-buddy"`, and the brief as the prompt. If no such agent is listed, drive the CLI yourself.
+
+### Writing a brief
+
+browser-buddy knows only what the brief says. Give it:
+
+- **URL:** where to start. It must already answer: start a local app yourself first, since browser-buddy never starts or stops a server.
+- **Goal:** what you need to find out, in one sentence.
+- **Flows:** the steps or flows to try, in order, with the inputs to use (for a form, one valid and one invalid).
+- **Login:** a password or token as a file path, never the value, or a saved state file. Leave it out when the site needs no login.
+- **Done:** what counts as passing for each flow.
+- **Report:** what to send back. The default is pass or fail per flow, errors with their URLs, and screenshot paths.
+
+```text
+URL: http://localhost:5173 (already running)
+Goal: check that a new user can sign up and reach the dashboard.
+Flows: 1) sign up with a fresh email; 2) sign up with "not-an-email"; 3) log out, log back in.
+Login: user test@example.com, password in ~/.config/app-secrets/TEST_PASS.
+Done: flows 1 and 3 end on /dashboard, flow 2 shows an error, no console errors.
+Report: pass or fail per flow, errors with URLs, screenshot paths.
+```
 
 ## Setup
 

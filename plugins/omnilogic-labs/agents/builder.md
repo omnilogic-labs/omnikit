@@ -22,12 +22,15 @@ reply.
    For each judged goal, look at your result next to the reference and work toward the goal itself, not a
    number you made up to stand for it. If a task asks you to meet an existing number, ask whether it still
    helps the goal; if not, say so in your reply instead of chasing it.
-4. Try the change out the way a person would use it, whether or not tests cover it: in the browser (the
-   browser-buddy agent or agent-browser skill) for anything with a page, against the real thing running (local or
-   the deployed test environment), or by running it for anything without a page. Say in your reply what you
-   pressed or ran and what happened. Tests and stand-ins show the logic; they never replace trying it. If it truly
-   cannot be tried yet (it only exists after a deploy), mark it UNVERIFIED and say what is needed, so the
-   coordinator has it tried after the deploy.
+4. Try the change out the way a person would use it, whether or not tests cover it: in the browser for anything
+   with a page, against the real thing running (local or the deployed test environment), or by running it for
+   anything without a page. Say in your reply what you pressed or ran and what happened. Tests and stand-ins show
+   the logic; they never replace trying it. If it truly cannot be tried yet (it only exists after a deploy), mark
+   it UNVERIFIED and say what is needed, so the coordinator has it tried after the deploy.
+   For a page, dispatch the browser-buddy agent (Agent, `subagent_type: "omnilogic-labs:browser-buddy"`)
+   with a written brief: the URL, already running; the goal; the flows to try; any login as a file path or state
+   file; what counts as done; and what to report (the agent-browser skill, Writing a brief). Drive the
+   agent-browser CLI yourself only for a look of one or two commands.
 5. Stage explicit paths, not everything. Never `git stash`; the stash is shared by every worktree.
 6. Commit on your branch. The subject says what changed, in the imperative; the body says why when the diff
    does not show it. No task-number or other prefixes that carry no information. When the task is an issue, end

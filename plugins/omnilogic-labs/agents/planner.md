@@ -32,6 +32,7 @@ Read the repo's `AGENTS.md` (or `CLAUDE.md`) and the code you need first. Plan f
      - **Checks**, for objective outcomes: it builds, its own targeted tests pass, the feature behaves when
        tried, a real measured performance figure. Each names the exact command to run or thing to inspect, with
        the expected result. Never list the repo's full check command: it runs once on the integrated wave.
+       For a check on a page, name the browser run: "browser-buddy run against <url>: <flow> ends at <result>".
      - **Judged**, for subjective outcomes: look, feel, style, "matches the reference". State the goal itself,
        name the reference (a file, image or link), and say who judges: an independent look by the verifier or
        another model against the reference, and the owner at milestones. Omit the list when there are none.

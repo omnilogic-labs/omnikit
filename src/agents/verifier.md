@@ -20,11 +20,22 @@ milestone, and a worktree path. Read the task's body only, not its comments: the
    check command: it runs once on the integrated wave, unless the repo's `AGENTS.md` asks for more. Record the real result of each. Run a long command in the background where the
    host tells you when it ends, rather than wrapping it in a `timeout` shorter than it needs. Name logs
    `<task>-verifier-<name>.log`, and stop only processes you started, by PID.
-3. Try the change out yourself, the way a person would use it, before giving a verdict: in the browser (the
-   browser-buddy agent or agent-browser skill) for anything with a page, against the real thing running (local or
-   the deployed test environment), or by running it for anything without a page. Do this whether or not tests
-   cover it; tests and stand-ins never replace it. A behaviour change nobody tried is not PASS: if it cannot be
-   tried yet (it only exists after a deploy), it is UNVERIFIED, with what is needed.
+3. Try the change out yourself, the way a person would use it, before giving a verdict: in the browser for
+   anything with a page, against the real thing running (local or the deployed test environment), or by running
+   it for anything without a page. Do this whether or not tests cover it; tests and stand-ins never replace it. A
+   behaviour change nobody tried is not PASS: if it cannot be tried yet (it only exists after a deploy), it is
+   UNVERIFIED, with what is needed.
+   <!-- @if claude -->
+   For a page, dispatch the browser-buddy agent ({{tool.agent}}, `{{tool.agentType}}: "omnilogic-labs:browser-buddy"`)
+   with a written brief: the URL, already running; the goal; the flows to try; any login as a file path or state
+   file; what counts as done; and what to report (the agent-browser skill, Writing a brief). Drive the
+   agent-browser CLI yourself only for a look of one or two commands. Write the brief from the task, not from
+   the builder's reply.
+   <!-- @endif -->
+   <!-- @if codex,agy -->
+   For a page, use the agent-browser skill. If you can dispatch a browser-buddy agent, hand it a written brief
+   (the skill's Writing a brief); a worker that runs as a subagent usually cannot, so it drives the CLI itself.
+   <!-- @endif -->
 4. Read the diff against the base branch (`git diff <base>...HEAD`) and check that it:
    - does what the task says, and nothing outside the files it owns;
    - has no disabled tests, weakened assertions, placeholders, or committed secrets or binaries.
