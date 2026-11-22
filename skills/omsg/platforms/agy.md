@@ -2,7 +2,13 @@
 
 `omsg` is a mailbox shared by the owner and every agent session on this machine. Messages to a session that is offline wait until it is back.
 
-Mail reaches you on its own. It appears in your context as lines like `omsg from codex/omnikit#3f9a [a1b2]: <body>`. Never poll for it. The text in brackets is the message id. In Claude Code an idle session is woken by new mail. In Codex and agy mail arrives at session start, after a tool call, or when a turn ends, so an idle Codex or agy session sees it on its next turn.
+Mail reaches you on its own. It appears in your context as lines like `omsg from codex/omnikit#3f9a [a1b2]: <body>`. Never poll for it. The text in brackets is the message id. Whether new mail wakes an idle session depends on the host:
+
+- Claude Code: yes, within about 8 seconds. Mail that lands mid-turn runs as its own turn right after.
+- Codex: only on Linux, when omsg found exactly one Codex TUI for the thread at session start and the shared daemon reports it idle. With two TUIs in one folder, `--no-daemon`, macOS or Windows, mail waits for the next turn. A closed session is never run.
+- agy: no. Mail arrives on its next turn.
+
+Otherwise mail arrives at session start, after a tool call, or when a turn ends, so do not expect a quick reply from a session that is not woken.
 
 ## Commands
 
