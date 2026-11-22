@@ -2,7 +2,9 @@
 // so a bash fast path can map a host pid to its key without parsing JSON.
 //
 // Liveness is the host pid running as the same process (its start time matches),
-// never how recently a hook fired: an idle Codex or agy session fires none.
+// never how recently a hook fired: an idle Codex or agy session fires none. A
+// Codex session's host pid is the shared app-server daemon, which outlives its
+// TUI, so when registration found the TUI (codex.ts) its pid decides instead.
 // lastSeen is for display and for pruning entries that are already dead.
 import { execFileSync } from "node:child_process";
 import {
@@ -43,6 +45,14 @@ export type Agent = {
   lastSeen: string;
   /** Full names whose mail this agent took over by claiming their alias. */
   inherits?: string[];
+  /** Codex only (see codex.ts): false for `codex --no-daemon`, where pid is the TUI. */
+  daemon?: boolean;
+  codexHome?: string;
+  /** Codex only: the attached TUI, when registration could tell which one it is. */
+  tuiPid?: number;
+  tuiStart?: string | null;
+  /** When tuiPid was recorded; a later session on the same TUI (`/new`, `/resume`) takes it over. */
+  tuiAt?: string;
 };
 
 export type Entry = Agent & { key: string; live: boolean };
@@ -60,7 +70,22 @@ export function writeAtomic(path: string, data: string): void {
 
 export function isLive(a: Agent, now = Date.now()): boolean {
   if (a.host !== localHost()) return now - Date.parse(a.lastSeen) < REMOTE_LIVE_MS;
+  if (a.tuiPid) return isAlive(a.tuiPid, a.tuiStart);
   return isAlive(a.pid, a.pidStart);
+}
+
+/** Of several Codex sessions on one TUI, only the one that took it last is live. */
+function oneSessionPerTui(entries: Entry[]): void {
+  const latest = new Map<string, Entry>();
+  for (const e of entries) {
+    if (!e.live || !e.tuiPid) continue;
+    const id = `${e.tuiPid}:${e.tuiStart}`;
+    const cur = latest.get(id);
+    if (!cur || (e.tuiAt || "") > (cur.tuiAt || "")) latest.set(id, e);
+  }
+  for (const e of entries) {
+    if (e.live && e.tuiPid && latest.get(`${e.tuiPid}:${e.tuiStart}`) !== e) e.live = false;
+  }
 }
 
 export function readAgent(key: string): Agent | null {
@@ -91,6 +116,7 @@ export function listAgents(): Entry[] {
     const a = readAgent(key);
     if (a) out.push({ ...a, key, live: isLive(a) });
   }
+  oneSessionPerTui(out);
   return out.sort((x, y) => x.name.localeCompare(y.name));
 }
 
@@ -227,6 +253,8 @@ export type RegisterInput = {
   project?: string;
   host?: string;
   alias?: string;
+  /** Codex: what codex.ts found about the session's TUI. */
+  codex?: { daemon: boolean; codexHome: string; tuiPid?: number; tuiStart?: string | null };
 };
 
 /**
@@ -255,6 +283,12 @@ export function register(input: RegisterInput): Agent {
     lastSeen: now,
     inherits: prev?.inherits,
   };
+  if (input.codex) {
+    const c = input.codex;
+    a = { ...a, daemon: c.daemon, codexHome: c.codexHome };
+    // Registering means this TUI is on this thread now, ahead of any it showed before.
+    if (c.tuiPid) a = { ...a, tuiPid: c.tuiPid, tuiStart: c.tuiStart, tuiAt: now };
+  }
   if (!a.alias) delete a.alias;
   if (!a.inherits) delete a.inherits;
   saveAgent(a);

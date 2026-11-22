@@ -3,7 +3,8 @@
 // read what we print; the Claude mod passes --sid and --cwd and reads the paths.
 //
 //   start           register (agents/<key>.json, live/<hostpid>; OMSG_NAME is the
-//                   alias) and inject the mail rule plus any queued mail
+//                   alias; for codex also the attached TUI, see codex.ts) and
+//                   inject the mail rule plus any queued mail
 //   post-tool       codex PostToolUse: inject new mail; agy PostToolUse: print {}
 //   pre-invocation  agy PreInvocation: inject new mail
 //   stop            with unread mail, keep the turn going with it
@@ -12,6 +13,7 @@
 // The common no-mail post-tool and pre-invocation answer comes from bin/omsg in
 // bash before Bun starts; this file runs when that fast path says "maybe mail".
 // A hook never breaks its host: failures go to stderr and exit 0.
+import { findTui } from "./codex";
 import { display, keyOf, OWNER, paths, TOOLS, type Tool } from "./paths";
 import { ancestors } from "./proc";
 import {
@@ -141,12 +143,14 @@ async function run(a: Args, out: (s: string) => void): Promise<number> {
 
   if (a.event === "start") {
     if (!sid) throw new Error("hook start needs a session id (--sid, or session_id on stdin)");
+    const cwd = cwdOf(a, j);
     const agent = register({
       tool: a.host,
       sid,
       pid,
-      cwd: cwdOf(a, j),
+      cwd,
       alias: process.env.OMSG_NAME || undefined,
+      codex: a.host === "codex" ? findTui(pid, cwd) : undefined,
     });
     const key = keyOf(agent.name);
     if (a.host === "claude") {
@@ -179,12 +183,14 @@ async function run(a: Args, out: (s: string) => void): Promise<number> {
     // The start hook did not run (wired later, or resumed): register now and
     // tell the rule with the first delivery.
     if (!sid) return 0;
+    const cwd = cwdOf(a, j);
     agent = register({
       tool: a.host,
       sid,
       pid,
-      cwd: cwdOf(a, j),
+      cwd,
       alias: process.env.OMSG_NAME || undefined,
+      codex: a.host === "codex" ? findTui(pid, cwd) : undefined,
     });
     rule = MAIL_RULE;
   } else touchSeen(agent);

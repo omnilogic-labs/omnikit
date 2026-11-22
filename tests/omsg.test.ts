@@ -1,14 +1,31 @@
 // omsg core: storage, watermarks, dedupe, address resolution, registry liveness
 // and identity. Every test gets its own OMSG_DIR, so no real mail is touched.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { appendFileSync, chmodSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  appendFileSync,
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AddressError, resolve } from "../plugins/logic-fm/omsg/address";
 import { main } from "../plugins/logic-fm/omsg/cli";
+import { findTui } from "../plugins/logic-fm/omsg/codex";
+import { deliver } from "../plugins/logic-fm/omsg/hook";
 import { fullName, keyOf, localHost, paths } from "../plugins/logic-fm/omsg/paths";
 import { pidStart } from "../plugins/logic-fm/omsg/proc";
-import { isLive, listAgents, register, type Entry } from "../plugins/logic-fm/omsg/registry";
+import {
+  isLive,
+  listAgents,
+  register,
+  type Entry,
+  type RegisterInput,
+} from "../plugins/logic-fm/omsg/registry";
 
 const PLUGIN = join(import.meta.dir, "../plugins/logic-fm");
 const SHIM = join(PLUGIN, "bin/omsg");
@@ -338,4 +355,225 @@ test("codex UUIDv7 thread ids started together get distinct names", () => {
   expect(fullName("agy", HOST, "proj", "8db2d2c7-0d21-4851-b484-512776f164fe")).toBe(
     `agy@${HOST}/proj#8db2`
   );
+});
+
+// Codex wake. A stub `codex` on PATH records each call; a stub app-server
+// daemon on <CODEX_HOME>/app-server-control answers thread/read with a status.
+type Stub = {
+  home: string;
+  calls: () => string[][];
+  status: (s: string) => void;
+  stop: () => void;
+};
+
+function codexStub(script = 'printf "%s\\0" "$@" >> "$CODEX_CALLS"; echo >> "$CODEX_CALLS"'): Stub {
+  const home = join(dir, "ch");
+  const bin = join(dir, "bin");
+  mkdirSync(join(home, "app-server-control"), { recursive: true });
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, "codex"), `#!/bin/bash\n${script}\n`);
+  chmodSync(join(bin, "codex"), 0o755);
+  const calls = join(dir, "calls");
+  const saved = { PATH: process.env.PATH, CODEX_CALLS: process.env.CODEX_CALLS };
+  process.env.PATH = `${bin}:${process.env.PATH}`;
+  process.env.CODEX_CALLS = calls;
+  let status = "idle";
+  const server = Bun.serve({
+    unix: join(home, "app-server-control", "app-server-control.sock"),
+    fetch: (req, s) => (s.upgrade(req) ? undefined : new Response("no", { status: 400 })),
+    websocket: {
+      message(ws, msg) {
+        const m = JSON.parse(String(msg));
+        if (m.method === "initialize") ws.send(JSON.stringify({ id: m.id, result: {} }));
+        if (m.method === "thread/read") {
+          ws.send(
+            JSON.stringify({
+              id: m.id,
+              result: { thread: { id: m.params.threadId, status: { type: status } } },
+            })
+          );
+        }
+      },
+    },
+  });
+  return {
+    home,
+    calls: () =>
+      existsSync(calls)
+        ? readFileSync(calls, "utf8")
+            .split("\n")
+            .filter(Boolean)
+            .map((l) => l.split("\0").filter(Boolean))
+        : [],
+    status: (s) => (status = s),
+    stop: () => {
+      server.stop(true);
+      process.env.PATH = saved.PATH;
+      if (saved.CODEX_CALLS === undefined) delete process.env.CODEX_CALLS;
+      else process.env.CODEX_CALLS = saved.CODEX_CALLS;
+    },
+  };
+}
+
+const SID = "01a2047f-b157-7da1-8415-1df499205e34";
+const regCodex = (home: string, tui: number | undefined, extra: Partial<RegisterInput> = {}) =>
+  register({
+    tool: "codex",
+    sid: SID,
+    pid: process.pid, // stands in for the app-server daemon
+    cwd: dir,
+    project: "proj",
+    codex: { daemon: true, codexHome: home, tuiPid: tui, tuiStart: tui ? pidStart(tui) : null },
+    ...extra,
+  });
+
+test("codex wake: an idle session with its TUI open is queued once, with the mail line, and no hook repeats it", async () => {
+  const stub = codexStub();
+  try {
+    const a = regCodex(stub.home, process.pid);
+    const r = await omsg("--json", "send", a.name, "wake up");
+    expect(r.code).toBe(0);
+    const [rec] = JSON.parse(r.out);
+    expect(stub.calls()).toEqual([
+      ["queue", "--thread", SID, "--message", `omsg from owner [${rec.id}]: wake up`],
+    ]);
+    // The queued turn carries it: reads and hooks see nothing more.
+    expect((await omsg("--as", a.name, "count")).out).toBe("");
+    expect(deliver(a)).toBe("");
+    // Other mail still arrives the usual way.
+    stub.status("active");
+    await omsg("send", a.name, "second");
+    expect(stub.calls()).toHaveLength(1);
+    expect(deliver(a)).toContain(": second");
+  } finally {
+    stub.stop();
+  }
+});
+
+test("codex wake: never for a closed TUI, a session with no known TUI, a busy thread, or another host", async () => {
+  const stub = codexStub();
+  try {
+    const closed = regCodex(stub.home, deadPid(), { sid: "01a2047f-0000-7000-8000-0000000000c1" });
+    expect(isLive(closed)).toBe(false); // the daemon (our pid) runs on, the TUI does not
+    const r = await omsg("--as", "owner", "send", closed.name, "x");
+    expect(r.code).toBe(0);
+    for (const tui of [undefined, process.pid]) {
+      const a = regCodex(stub.home, tui, {
+        sid: `01a2047f-0000-7000-8000-00000000000${tui ? 2 : 3}`,
+      });
+      stub.status(tui ? "active" : "idle");
+      expect((await omsg("send", a.name, "y")).code).toBe(0);
+      expect((await omsg("--as", a.name, "count")).out).toBe("1\n");
+      await omsg("--as", a.name, "read");
+    }
+    stub.status("idle");
+    const remote = regCodex(stub.home, process.pid, {
+      host: "elsewhere",
+      sid: "01a2047f-0000-7000-8000-0000000000c4",
+    });
+    expect((await omsg("send", remote.name, "z")).code).toBe(0);
+    expect(stub.calls()).toEqual([]);
+  } finally {
+    stub.stop();
+  }
+});
+
+test("codex wake: a failing codex leaves the mail unread and the send successful", async () => {
+  const stub = codexStub("exit 1");
+  try {
+    const a = regCodex(stub.home, process.pid);
+    expect((await omsg("send", a.name, "kept")).code).toBe(0);
+    expect(deliver(a)).toContain(": kept");
+  } finally {
+    stub.stop();
+  }
+  // No codex on PATH at all: the same.
+  const b = regCodex(join(dir, "nohome"), process.pid);
+  expect((await omsg("send", b.name, "kept too")).code).toBe(0);
+  expect(deliver(b)).toContain(": kept too");
+});
+
+test("codex wake: send returns within 2 s when codex queue hangs, and the mail stays unread", async () => {
+  const stub = codexStub("sleep 10");
+  try {
+    const a = regCodex(stub.home, process.pid);
+    const t0 = Date.now();
+    const p = Bun.spawnSync(["bash", SHIM, "send", a.name, "slow"], {
+      env: { ...process.env, OMSG_DIR: dir },
+    });
+    expect(p.exitCode).toBe(0);
+    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(deliver(a)).toContain(": slow");
+  } finally {
+    stub.stop();
+  }
+});
+
+test("codex liveness: the TUI pid decides, and a TUI that moved to a newer session leaves the old one offline", async () => {
+  const home = join(dir, "ch");
+  const a = regCodex(home, process.pid);
+  expect(listAgents().find((e) => e.name === a.name)?.live).toBe(true);
+  await Bun.sleep(5);
+  const b = register({
+    tool: "codex",
+    sid: "01a2047f-0000-7000-8000-00000000beef",
+    pid: process.pid,
+    cwd: dir,
+    project: "proj",
+    codex: { daemon: true, codexHome: home, tuiPid: process.pid, tuiStart: pidStart(process.pid) },
+  });
+  const live = Object.fromEntries(listAgents().map((e) => [e.name, e.live]));
+  expect(live).toEqual({ [a.name]: false, [b.name]: true });
+});
+
+test.if(process.platform === "linux")(
+  "findTui: the one codex TUI in the thread's cwd and CODEX_HOME, else none",
+  async () => {
+    const bin = join(dir, "fake");
+    const work = join(dir, "work");
+    const home = join(dir, "ch");
+    mkdirSync(bin, { recursive: true });
+    mkdirSync(work, { recursive: true });
+    writeFileSync(join(bin, "codex"), "#!/bin/bash\nsleep 30\n");
+    chmodSync(join(bin, "codex"), 0o755);
+    const run = (args: string[], cwd = work, env: Record<string, string> = {}) =>
+      Bun.spawn([join(bin, "codex"), ...args], {
+        cwd,
+        env: { ...process.env, CODEX_HOME: home, ...env },
+      });
+    const procs = [run(["app-server", "--listen", "unix://"])];
+    try {
+      const daemon = procs[0].pid;
+      procs.push(
+        run(["exec", "hi"]),
+        run([], dir),
+        run([], work, { CODEX_HOME: join(dir, "other") })
+      );
+      const tui = run(["--yolo"]);
+      procs.push(tui);
+      await Bun.sleep(200);
+      expect(findTui(daemon, work, home)).toMatchObject({ daemon: true, tuiPid: tui.pid });
+      // A second TUI in the same place: no telling which, so none.
+      procs.push(run(["resume", "--last"]));
+      await Bun.sleep(200);
+      expect(findTui(daemon, work, home).tuiPid).toBeUndefined();
+      // Hooks that run in the TUI itself (--no-daemon) cannot be queued into.
+      expect(findTui(tui.pid, work, home).daemon).toBe(false);
+    } finally {
+      for (const p of procs) p.kill();
+    }
+  }
+);
+
+test("identity: two codex sessions on one daemon each resolve to their own thread", () => {
+  const first = reg("01a2047f-0000-7000-8000-0000000000a1", "proj", { tool: "codex" });
+  const second = reg("01a2047f-0000-7000-8000-0000000000a2", "proj", { tool: "codex" });
+  const as = (sid: string) =>
+    JSON.parse(
+      Bun.spawnSync(["bash", SHIM, "path"], {
+        env: { ...process.env, OMSG_DIR: dir, CODEX_THREAD_ID: sid },
+      }).stdout.toString()
+    ).name;
+  expect(as(first.sid)).toBe(first.name);
+  expect(as(second.sid)).toBe(second.name);
 });

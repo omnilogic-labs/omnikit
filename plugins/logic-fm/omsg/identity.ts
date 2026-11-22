@@ -27,7 +27,17 @@ function byAncestor(): Me | null {
   } catch {
     return null;
   }
-  for (const p of ancestors()) {
+  const anc = ancestors();
+  // Every Codex session on one app-server daemon shares its pid, so live/<pid>
+  // names only the last one registered; Codex tells its shell commands their
+  // thread in CODEX_THREAD_ID.
+  const thread = process.env.CODEX_THREAD_ID;
+  if (thread) {
+    const a = listAgents().find((e) => e.tool === "codex" && e.sid === thread);
+    const host = a && anc.find((p) => p.pid === a.pid);
+    if (a && host && (!a.pidStart || a.pidStart === host.start)) return fromAgent(a);
+  }
+  for (const p of anc) {
     const key = liveKeyFor(p.pid);
     if (!key) continue;
     const a = readAgent(key);

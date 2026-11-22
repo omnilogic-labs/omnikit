@@ -232,6 +232,46 @@ export function takeUnread(
   return { recs, more };
 }
 
+/**
+ * Mark one unread message as read without moving the watermark, because
+ * something other than a read (a queued Codex turn) hands it over. Its id goes
+ * into seen's dedupe list, which every later read skips. seen keeps its mtime,
+ * so the fast path still reports any other unread mail. False when the message
+ * is no longer unread.
+ */
+export function holdForWake(key: string, names: string[], rec: Rec): boolean {
+  const seen = loadSeen(key);
+  const log = keyOf(rec.from);
+  const unread = scan(names, seen).some(
+    (l) => l.key === log && l.items.some((it) => it.rec.id === rec.id)
+  );
+  if (!unread) return false;
+  seen.ids[log] = [...(seen.ids[log] || []), rec.id].slice(-IDS_KEPT);
+  writeSeenKeepingMtime(key, seen);
+  return true;
+}
+
+/** Undo holdForWake: the message is unread again, for the next hook or read. */
+export function releaseWake(key: string, rec: Rec): void {
+  const seen = loadSeen(key);
+  const log = keyOf(rec.from);
+  seen.ids[log] = (seen.ids[log] || []).filter((id) => id !== rec.id);
+  writeSeenKeepingMtime(key, seen);
+  touchNotify(key);
+}
+
+function writeSeenKeepingMtime(key: string, seen: Seen): void {
+  let mtime: Date | null = null;
+  try {
+    mtime = statSync(paths.seen(key)).mtime;
+  } catch {}
+  ensureDirs();
+  writeAtomic(paths.seen(key), JSON.stringify(seen) + "\n");
+  // No seen file before means "never read": keep it older than any notify.
+  const t = mtime ?? new Date(0);
+  utimesSync(paths.seen(key), t, t);
+}
+
 /** Every record with this id, in any log. */
 export function findById(id: string): Rec[] {
   const out: Rec[] = [];

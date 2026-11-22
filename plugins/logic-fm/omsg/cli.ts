@@ -4,6 +4,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { AddressError, resolve, type Target } from "./address";
+import { wakeCodex } from "./codex";
 import { whoAmI, type Me } from "./identity";
 import { display, OWNER, paths } from "./paths";
 import { listAgents, prune, setAlias } from "./registry";
@@ -85,9 +86,14 @@ async function bodyOf(words: string[]): Promise<string> {
   return body;
 }
 
-function sendTo(me: Me, targets: Target[], body: string, thread?: string): Rec[] {
+async function sendTo(me: Me, targets: Target[], body: string, thread?: string): Promise<Rec[]> {
   const recs = targets.map((t) => makeRecord(me.name, t.name, body, thread));
   append(recs);
+  // An idle Codex session with its TUI open takes no turn, so no hook would
+  // hand it the mail until someone types: queue the mail as its next prompt.
+  await Promise.all(
+    targets.map((t, i) => (t.entry?.tool === "codex" ? wakeCodex(t.entry, recs[i]) : null))
+  );
   return recs;
 }
 
@@ -152,7 +158,7 @@ async function run(argv: string[], o: Out): Promise<number> {
     const text = await bodyOf(body);
     if (cmd === "send") {
       const r = resolve(pos[1], entries, me.name);
-      const recs = sendTo(me, r.targets, text);
+      const recs = await sendTo(me, r.targets, text);
       reportSent(o, opts, recs, r.targets, r.label);
       return 0;
     }
@@ -165,7 +171,7 @@ async function run(argv: string[], o: Out): Promise<number> {
       live: orig.from === OWNER || !!entry?.live,
       entry,
     };
-    const recs = sendTo(me, [target], text, orig.thread || orig.id);
+    const recs = await sendTo(me, [target], text, orig.thread || orig.id);
     reportSent(o, opts, recs, [target], display(orig.from));
     return 0;
   }
