@@ -15,8 +15,13 @@ do that in their own contexts and send back short reports.
 
 ## Core rules
 
-1. **You are the coordinator. Keep your context small.** Do not read code, plans, diffs, or long outputs
-   yourself, even to plan. Dispatch a worker to plan, implement, or verify, and read only its short reply.
+1. **You run for hours or days, so your context is the scarce resource. Run a command yourself only when it is
+   fast and both its input and its output are small** (`ledger status`, `wt list`, a one-line git check).
+   Everything else goes to a subagent: reading skill files, code, plans or diffs to understand a problem,
+   grepping the repo, checking versions or docs, research, anything that prints much output. Dispatch it and read
+   only its short reply.
+   Use a fork (`Agent` with `subagent_type: "fork"`) only when the work truly needs this
+   conversation's history.
 2. **Planners always use the deep tier.** A plan always ends each task with acceptance criteria in two kinds.
    **Checks** cover objective outcomes (it builds, tests pass, the feature behaves, real measured performance),
    each naming the command or inspection that verifies it. **Judged goals** cover subjective outcomes (look,
@@ -135,24 +140,13 @@ When every task is `merged` and the milestone review passes:
 
 ## Worktree helper
 
-`scripts/wt` (in this SKILL.md's directory, not the repo root `scripts/`) creates, lists, lands, and removes one worktree per task. Status goes to stderr and data to
-stdout, so `scripts/wt list` is safe to parse. It is bash: on Windows run it from Git Bash, or from PowerShell as `& "$env:ProgramFiles\Git\bin\bash.exe" <skill dir>/scripts/wt ...`, never bare.
-
-- `create <name> [base]` makes `<root>/<name>` on branch `<prefix><name>` and prints its path.
-- `list` prints name, branch, clean or dirty, commits ahead, and path.
-- `land <name> [--into <branch>]` rebases the task branch onto `<branch>` and fast-forwards `<branch>`. It refuses
-  when both sides changed the same files since their merge-base, and aborts a conflicting rebase. It merges instead
-  only when the task's commits are already on the base branch or a remote, or include a merge, since rebasing
-  would rewrite shared commits. `merge` is an alias.
-- `remove <name>` refuses a dirty worktree and keeps an unmerged branch.
-
-The defaults are `../<repo>-worktrees/<name>` on `wave/<name>`; `.agents/coordinator.md` can change both.
-
-`scripts/ledger`, beside it, is your only way to write the ledger; run it the same way. `references/ledger.md` lists its commands.
+`scripts/wt` and `scripts/ledger` (in this SKILL.md's directory) are bash: on Windows run them from Git Bash. The
+commands, defaults and Windows form of `wt` are in `references/worktrees.md`; the ledger's are in `references/ledger.md`.
 
 ## References
 
 - `references/hosts.md`: how to dispatch each role on this host.
+- `references/worktrees.md`: the `scripts/wt` commands.
 - `roles/`: the planner, builder and verifier prompts.
 - `references/models.md`: which model each tier means on each host.
 - `references/ledger.md`: the ledger helper, its labels, layouts and status output.

@@ -30,6 +30,8 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
 - Do not use `isolation: "worktree"` or `EnterWorktree`. Builders work in the worktree `scripts/wt` made.
 - Ask a finished worker a follow-up with `{{tool.message}}` instead of reading its files.
 - To check what is already running before you dispatch, look at your live background agents.
+- A fork (`{{tool.agent}}` with `{{tool.agentType}}: "fork"`) inherits this conversation. Use it, instead of a fresh
+  agent, only when the work needs the history.
 
 <!-- @endif -->
 
@@ -45,6 +47,7 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
   `{{tier.fast}}` with effort `{{effort.fast}}`.
 - Without spawn tools, run a worker as a separate process from inside the worktree:
   `codex exec -C <worktree> --dangerously-bypass-approvals-and-sandbox -m <model> "<role prompt + task>"`.
+- Codex has no fork: every worker starts fresh, so put what it needs in the prompt.
 - Do not use Codex's own worktree mode. Builders work in the worktree `scripts/wt` made.
 
 <!-- @endif -->
@@ -62,6 +65,7 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
 - If the role is not an installed agent (`{{tool.agent}}` answers "not found"), read `roles/<role>.md` and pass its
   body as the start of the `Prompt` instead, with `TypeName: "{{tool.selfType}}"`, or define one first with
   `define_subagent`.
+- agy has no fork: every worker starts fresh, so put what it needs in the prompt.
 - Leave `Workspace` at `inherit` (the current directory) and point the worker at its worktree path. Do not use
   `branch` or `share`, which make their own workspace.
 - For an external review (agy on `{{agy.review.model}}` or Codex on `{{codex.review.model}}`), dispatch a relay

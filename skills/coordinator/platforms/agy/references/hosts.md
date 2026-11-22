@@ -27,6 +27,7 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
 - If the role is not an installed agent (`invoke_subagent` answers "not found"), read `roles/<role>.md` and pass its
   body as the start of the `Prompt` instead, with `TypeName: "self"`, or define one first with
   `define_subagent`.
+- agy has no fork: every worker starts fresh, so put what it needs in the prompt.
 - Leave `Workspace` at `inherit` (the current directory) and point the worker at its worktree path. Do not use
   `branch` or `share`, which make their own workspace.
 - For an external review (agy on `gemini-4-argon-high` or Codex on `gpt-6.2-sol`), dispatch a relay

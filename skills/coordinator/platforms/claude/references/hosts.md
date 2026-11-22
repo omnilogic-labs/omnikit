@@ -28,6 +28,8 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
 - Do not use `isolation: "worktree"` or `EnterWorktree`. Builders work in the worktree `scripts/wt` made.
 - Ask a finished worker a follow-up with `SendMessage` instead of reading its files.
 - To check what is already running before you dispatch, look at your live background agents.
+- A fork (`Agent` with `subagent_type: "fork"`) inherits this conversation. Use it, instead of a fresh
+  agent, only when the work needs the history.
 
 ## The index reader
 
