@@ -24,6 +24,7 @@ agent-browser snapshot -i --delta          # only what changed since the last sn
 - Refs carry over between snapshots, but a ref to an element that has gone fails with `Ref not found`. Re-snapshot after navigation and whenever you need to see what changed.
 - After an action, wait for the result you need: `wait --url <glob>`, `--text <string>`, `wait @eN`, or `--fn "<js condition>"`. Avoid `wait --load networkidle` unless the page is known to go quiet; SSE, WebSockets and polling keep it from ever resolving.
 - If a click seems to do nothing, or a modal or dropdown is missing, run `snapshot` without `-i`; portal content hides from the interactive filter.
+- Prefer snapshots over screenshots: screenshot only when asked or for content the DOM cannot show (canvas). If an expected element is missing, wait and snapshot again.
 - Snapshot with `-u` before reporting any URL, or use `get attr @eN href` or `get url`. Never write a URL you did not read.
 - Pass `--screenshot-format jpeg` for screenshots a model will read; use PNG only for lossless needs. Add `--if-changed` to repeated screenshots so unchanged images cost nothing.
 - `batch --bail "cmd1" "cmd2"` runs fixed sequences in one process.
@@ -48,7 +49,7 @@ State files hold auth tokens: never commit them, delete them when done. The daem
 ## References
 
 - `references/commands.md`: reading pages, interacting, `find`, waits, screenshots, tabs, iframes, dialogs, network, a11y, React, auth vault, and gotchas.
-- The CLI ships version-matched docs: `agent-browser skills get core --full`, and `skills list` for guides such as `dogfood` (read it before any "find what's broken" sweep), `derive-client`, `electron`, and `protected-vercel-deployments`.
+- The CLI ships version-matched docs: `agent-browser skills get core --full`, `skills get core --ref commands` for one part, and `skills list` for guides such as `dogfood` (read it before any "find what's broken" sweep), `derive-client`, `electron`, `modern-web-guidance`, and `protected-vercel-deployments`.
 
 ## Safety
 
