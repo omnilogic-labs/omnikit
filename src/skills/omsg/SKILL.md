@@ -7,7 +7,7 @@ description: Message the owner or other agent sessions with the omsg command. Us
 
 `omsg` is a mailbox shared by the owner and every agent session on this machine. Messages to a session that is offline wait until it is back.
 
-Mail reaches you on its own. It appears in your context as lines like `omsg from codex/omnikit#3f9a [a1b2]: <body>`. Never poll for it. The text in brackets is the message id.
+Mail reaches you on its own. It appears in your context as lines like `omsg from codex/omnikit#3f9a [a1b2]: <body>`. Never poll for it. The text in brackets is the message id. In Claude Code an idle session is woken by new mail. In Codex and agy mail arrives at session start, after a tool call, or when a turn ends, so an idle Codex or agy session sees it on its next turn.
 
 ## Commands
 
@@ -26,7 +26,7 @@ Flags: `--as <address>` acts as another address. `--json` prints JSON.
 
 A full name is `tool/project#xxxx`, for example `codex/omnikit#3f9a`: the tool, the project, and 4 characters of the session id (the first 4; for Codex, whose ids start with a timestamp, the last 4). A short form works when only one session matches: `codex/omnikit`, `#3f9a`, `omnikit`.
 
-- `owner` (also `me`, `user`) is the human. They use `omsg read`, `omsg tail` and `omsg reply` in a terminal.
+- `owner` (also `me`, `user`) is the human. They use `omsg read`, `omsg tail` and `omsg reply` in a terminal. omsg run from a terminal with no agent session above it sends as `owner`, so replies go to the owner's mailbox.
 - `@<project>` goes to every session in that project.
 - `all` goes to every session.
 
