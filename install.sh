@@ -2,8 +2,10 @@
 # Install the logic-fm skills into the agent tools on this machine.
 #
 #   Claude Code   installs the logic-fm plugin from this clone's
-#                 marketplace (omnikit), and removes the per-skill symlinks
-#                 that older versions of this script created.
+#                 marketplace (omnikit), reinstalls it when Claude Code's
+#                 cached copy differs from the clone (the version alone decides
+#                 when `claude plugin update` copies), and removes the
+#                 per-skill symlinks that older versions of this script created.
 #   Codex         gets one symlink per skill in ~/.agents/skills and one per
 #                 agent in ~/.codex/agents, pointing into dist/codex, the tree
 #                 `bun run build` renders for this machine's OS.
@@ -83,6 +85,7 @@ n_ok=0
 n_prune=0
 n_conflict=0
 n_problem=0
+n_refresh=0
 
 usage() {
   cat >&2 << 'USAGE'
@@ -108,8 +111,9 @@ Kit (default: everything):
 
 Options:
   --check           report missing, stale, and legacy links, a stale build
-                    (stale-build) and a dist/ built for another OS (wrong-os);
-                    change nothing; exit 1 if any are found
+                    (stale-build), a dist/ built for another OS (wrong-os) and
+                    a Claude Code plugin copy that differs from this clone
+                    (stale-cache); change nothing; exit 1 if any are found
   -n, --dry-run     print the external commands that would run, change nothing
   --no-deps         skip "bun install"
   --browser         also run setup-browser-buddy.sh (downloads Chrome)
@@ -450,12 +454,95 @@ remove_claude_legacy() {
   done
 }
 
+# Claude Code keeps a copy of each installed plugin in its cache, keyed by the
+# plugin's version, and `claude plugin update` copies nothing while the version
+# is unchanged. Current builds load a plugin from a local marketplace straight
+# from the clone, but older builds load that copy, so it is kept in step.
+
+# claude_cache_path: the user-scope installPath of PLUGIN_ID recorded in
+# installed_plugins.json, in this shell's path form; empty when not installed.
+claude_cache_path() {
+  local file="$CLAUDE_DIR/plugins/installed_plugins.json" path
+  [ -f "$file" ] && has bun || return 0
+  path="$(bun -e '
+    const [file, id] = process.argv.slice(1);
+    let j = {};
+    try { j = JSON.parse(require("fs").readFileSync(file, "utf8")); } catch {}
+    const e = ((j.plugins || {})[id] || []).find((x) => x.scope === "user");
+    console.log((e && e.installPath) || "");
+  ' "$file" "$PLUGIN_ID" 2> /dev/null || true)"
+  if [ -n "$path" ] && $IS_WINDOWS && has cygpath; then path="$(cygpath -u "$path")"; fi
+  echo "$path"
+}
+
+# plugin_files: the files Claude Code copies from the plugin folder that come
+# from this repo, one relative path per line: tracked and untracked files git
+# does not ignore. Ignored ones (node_modules, the tsconfig.json and types the
+# plugin engine writes, eval results) are local to each copy.
+plugin_files() {
+  local dir="$REPO_ROOT/plugins/$PLUGIN"
+  if has git && git -C "$dir" rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+    (cd "$dir" && git ls-files --cached --others --exclude-standard . | while IFS= read -r f; do
+      [ -f "$f" ] && echo "$f"
+    done) | sort -u
+  else
+    (cd "$dir" && find . -type f ! -path './node_modules/*' ! -path '*/node_modules/*' | sed 's|^\./||' | sort)
+  fi
+}
+
+# claude_cache_diff <cache-path>: each plugin file whose content in the cache
+# differs from the clone or is missing there, one per line.
+claude_cache_diff() {
+  local cache="$1" dir="$REPO_ROOT/plugins/$PLUGIN" f
+  [ "$(cd "$cache" 2> /dev/null && pwd -P)" = "$(cd "$dir" && pwd -P)" ] && return 0
+  while IFS= read -r f; do
+    cmp -s "$dir/$f" "$cache/$f" || echo "$f"
+  done < <(plugin_files)
+}
+
+# check_claude_cache: under --check, reports a cached copy that differs from
+# the clone as stale-cache. Reads files only.
+check_claude_cache() {
+  local path diff
+  path="$(claude_cache_path)"
+  [ -n "$path" ] || return 0
+  diff="$(claude_cache_diff "$path")"
+  if [ -z "$diff" ]; then
+    n_ok=$((n_ok + 1))
+  else
+    problem stale-cache "$path"
+  fi
+}
+
+# refresh_claude_cache <plugins-json>: when the cached copy differs from the
+# clone, reinstalls the plugin so Claude Code copies the clone afresh. The
+# plugin's data directory is kept, and a disabled plugin stays disabled. A
+# cache that already matches is left alone.
+refresh_claude_cache() {
+  local plugins="$1" path diff n
+  path="$(claude_cache_path)"
+  [ -n "$path" ] || return 0
+  diff="$(claude_cache_diff "$path")"
+  [ -n "$diff" ] || return 0
+  n="$(wc -l <<< "$diff" | tr -d ' ')"
+  say "  refresh  $path differs from the clone in $n file(s): $(head -5 <<< "$diff" | tr '\n' ' ')"
+  run claude plugin uninstall --keep-data -s user "$PLUGIN_ID"
+  run claude plugin install -s user "$PLUGIN_ID"
+  if tr -d ' \n' <<< "$plugins" | grep -Eq "\"id\":\"$PLUGIN_ID\"[^}]*\"enabled\":false"; then
+    run claude plugin disable "$PLUGIN_ID"
+  fi
+  n_refresh=$((n_refresh + 1))
+}
+
 install_claude() {
   local plugins marketplaces id
   say ""
   say "Claude Code ($CLAUDE_DIR, plugin $PLUGIN_ID)"
   remove_claude_legacy
-  $CHECK && return 0
+  if $CHECK; then
+    check_claude_cache
+    return 0
+  fi
 
   if ! has claude; then
     say "  claude not on PATH. Install it, then run: bash install.sh --claude"
@@ -500,6 +587,7 @@ install_claude() {
   else
     run claude plugin install "$PLUGIN_ID"
   fi
+  refresh_claude_cache "$plugins"
 }
 
 install_agents() {
@@ -834,7 +922,7 @@ if $BROWSER; then
 fi
 
 say ""
-say "Linked $n_link, already current $n_ok, pruned $n_prune, conflicts $n_conflict"
+say "Linked $n_link, already current $n_ok, pruned $n_prune, conflicts $n_conflict, Claude Code plugin copies refreshed $n_refresh"
 
 if [ "$n_conflict" -gt 0 ]; then
   say ""
@@ -851,6 +939,11 @@ fi
 
 if $DO_CLAUDE && ! $DRY_RUN; then
   say ""
-  say "Claude Code reads the plugin from this clone. Restart open Claude Code,"
-  say "Codex, and agy sessions to pick up added or changed skills and agents."
+  say "Current Claude Code builds load the plugin straight from this clone."
+  say "Older builds load Claude Code's own copy instead, which this run made"
+  say "the same as the clone:"
+  say "  $CLAUDE_DIR/plugins/cache/$MARKETPLACE/$PLUGIN"
+  say "Open sessions keep what they loaded. Run /reload-plugins in open Claude"
+  say "Code sessions (or restart them), and restart open Codex and agy sessions,"
+  say "to pick up changes."
 fi

@@ -40,11 +40,11 @@ bash install.sh
 
 | Tool            | How it installs                                                                                     |
 | --------------- | --------------------------------------------------------------------------------------------------- |
-| Claude Code     | `logic-fm@omnikit` plugin from this clone's `omnikit` marketplace                             |
+| Claude Code     | `logic-fm@omnikit` plugin from this clone's `omnikit` marketplace                                   |
 | Codex CLI       | skill links in `~/.agents/skills`, agent links in `~/.codex/agents`, into `dist/codex`              |
 | Antigravity CLI | skill links in `~/.gemini/config/skills`, agent links in `~/.gemini/config/agents`, into `dist/agy` |
 
-The installer runs `bun run build` first, then links. It picks every tool it finds on PATH and says which ones it skipped. Other flags: `--claude`, `--codex`, `--agy` (one tool only), `--browser` (also set up logic-browser and Chrome), `--force`, `--check`, `--help`. `OMNIKIT_OS=linux|wsl|macos|windows` overrides the detected OS. Each run also removes what earlier versions installed under old names: the old Claude Code plugins, an `agent-browser` link of ours in `~/.local/bin`, and our old `agent-browser` skill folders. Re-run after a `git pull` or any `src/` edit, and restart open Claude Code, Codex, and agy sessions so they rescan.
+The installer runs `bun run build` first, then links. It picks every tool it finds on PATH and says which ones it skipped. Other flags: `--claude`, `--codex`, `--agy` (one tool only), `--browser` (also set up logic-browser and Chrome), `--force`, `--check`, `--help`. `OMNIKIT_OS=linux|wsl|macos|windows` overrides the detected OS. Each run also removes what earlier versions installed under old names: the old Claude Code plugins, an `agent-browser` link of ours in `~/.local/bin`, and our old `agent-browser` skill folders. Re-run after a `git pull` or any `src/` edit, and restart open Codex and agy sessions so they rescan; in open Claude Code sessions run `/reload-plugins` or restart them. Current Claude Code builds load the plugin straight from this clone, but Claude Code also keeps a copy under `~/.claude/plugins/cache/omnikit/`, keyed by the plugin's version, which older builds load and `claude plugin update` leaves alone while the version is unchanged. So each run compares that copy with the clone and, when they differ, reinstalls the plugin (keeping its data directory) so a change lands without a version bump; `--check` reports a differing copy as `stale-cache`.
 
 Run the installer from the main checkout, not a worktree: Claude Code's marketplace points at whichever clone ran it.
 

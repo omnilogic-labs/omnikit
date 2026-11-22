@@ -12,6 +12,7 @@ Cross-platform agent skills by Omnilogic Labs, for Claude Code, Codex, and Antig
 - `skills/` is the committed portable copy for `npx skills` (a dispatcher plus `platforms/<host>.md`); `dist/` is gitignored, built per machine
 - `.claude-plugin/marketplace.json` is the marketplace manifest; it lists both plugins
 - `install.sh` is the single install path; `scripts/skill-stats.sh` checks budgets
+- `install.sh` refreshes Claude Code's cached copy of the plugin on every run when it differs from the clone, and `--check` flags a differing one as `stale-cache`, so a change lands without a version bump
 
 ## Skills
 

@@ -6,7 +6,8 @@
 #   bash scripts/verify-install.sh --kit essentials   check a kit install
 #
 # Deterministic checks: the build is fresh (bun run build:check),
-# install.sh --check, the Claude Code marketplace and plugin list, the skills,
+# install.sh --check, the Claude Code marketplace and plugin list, its cached
+# plugin copy against the clone (claude-plugin-cache), the skills,
 # agents, plugin, and external_worker tool in Claude Code's system/init event,
 # the skill and agent links Codex and agy read (into dist/codex, dist/agy),
 # logic-browser on PATH, and for the full kit omsg and logic-wt on PATH plus
@@ -46,7 +47,7 @@ n_fail=0
 n_skip=0
 
 usage() {
-  sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//' >&2
 }
 
 while [ $# -gt 0 ]; do
@@ -252,11 +253,15 @@ check_claude() {
     result fail claude-duplicates "unprefixed: $dups"
   fi
 
+  local loaded=""
   if jq -e --arg id "$PLUGIN_ID" 'any(.plugins[]; .source == $id)' "$init" > /dev/null; then
-    result pass claude-init-plugin "$(jq -r --arg id "$PLUGIN_ID" '.plugins[] | select(.source == $id) | .path' "$init")"
+    loaded="$(jq -r --arg id "$PLUGIN_ID" 'first(.plugins[] | select(.source == $id) | .path)' "$init")"
+    if [ -n "$loaded" ] && has cygpath; then loaded="$(cygpath -u "$loaded")"; fi
+    result pass claude-init-plugin "loaded from $loaded"
   else
     result fail claude-init-plugin "$PLUGIN_ID not loaded"
   fi
+  check_claude_cache "$loaded"
 
   # Kits carry no hooks, so only the whole plugin registers the worker tool.
   if [ -n "$KIT" ]; then
@@ -265,6 +270,35 @@ check_claude() {
     result pass claude-worker-tool "$WORKER_TOOL"
   else
     result fail claude-worker-tool "$WORKER_TOOL missing"
+  fi
+}
+
+# check_claude_cache <loaded-path>: Claude Code's cached copy of the plugin
+# (installPath in installed_plugins.json) holds the same files as the clone:
+# tracked and untracked files git does not ignore, as install.sh compares
+# them. Current builds load a local marketplace's plugin in place, from the
+# clone; then a differing copy only matters to older builds and is noted.
+check_claude_cache() {
+  local loaded="$1" file="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
+  local cache diff=() f here
+  cache="$(jq -r --arg id "$PLUGIN_ID" '(.plugins[$id] // []) | map(select(.scope == "user")) | first | .installPath // empty' "$file" 2> /dev/null || true)"
+  if [ -n "$cache" ] && has cygpath; then cache="$(cygpath -u "$cache")"; fi
+  if [ -z "$cache" ]; then
+    result fail claude-plugin-cache "$PLUGIN_ID has no installPath in $file (run: bash install.sh)"
+    return 0
+  fi
+  while IFS= read -r f; do
+    [ -f "$PLUGIN_DIR/$f" ] || continue
+    cmp -s "$PLUGIN_DIR/$f" "$cache/$f" || diff+=("$f")
+  done < <(cd "$PLUGIN_DIR" && git ls-files --cached --others --exclude-standard . 2> /dev/null | sort -u)
+  here="$(cd "$PLUGIN_DIR" && pwd -P)"
+  [ -n "$loaded" ] && loaded="$(cd "$loaded" 2> /dev/null && pwd -P || echo "$loaded")"
+  if [ "${#diff[@]}" -eq 0 ]; then
+    result pass claude-plugin-cache "$cache matches the clone"
+  elif [ "$loaded" = "$here" ] || [ "$loaded" = "$MAIN_ROOT/${PLUGIN_DIR#"$REPO_ROOT"/}" ]; then
+    result pass claude-plugin-cache "loaded in place from $loaded; $cache differs in ${diff[*]} (older builds load it; run: bash install.sh)"
+  else
+    result fail claude-plugin-cache "$cache differs from the clone in ${diff[*]} (run: bash install.sh)"
   fi
 }
 
