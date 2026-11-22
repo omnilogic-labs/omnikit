@@ -480,45 +480,82 @@ test("start registers with omsg, stores the name and tells the rule once", async
   expect(texts(session).filter((t) => t.includes("never poll for it"))).toHaveLength(1);
 });
 
-test("a tick with notify not newer than seen runs no process and sends nothing", async ($, on) => {
-  const sent: string[] = [];
-  on("session.send", async (_$, e) => (sent.push(e.text), { isDelivered: true as const }));
-  const { clock, w } = await started($, on);
+// Records each prompt the plugin submits, as the engine answers it: entered
+// at once when idle, queued behind the turn while one runs (the prompt
+// resolves once queued), dropped by a hook, or rejected outright.
+type PromptOptions = { running?: boolean; drop?: boolean; reject?: boolean };
+function prompts(on: On, options: PromptOptions = {}) {
+  const submitted: string[] = [];
+  const queued: string[] = [];
+  on("prompt.submit", async (_$, e) => {
+    submitted.push(e.text);
+    if (options.reject === true) throw new Error("engine refused the prompt");
+    if (options.drop === true) return { drop: "muted" };
+    if (options.running === true) queued.push(e.text);
+    return { text: e.text, origin: e.origin };
+  });
+  return Object.assign(submitted, { queued });
+}
+
+const LINE = "omsg from codex/repo#9f [ab12cd34]: hi there";
+
+test("a tick with notify not newer than seen runs no process and wakes nothing", async ($, on) => {
+  const submitted = prompts(on);
+  const { clock, w, session } = await started($, on);
   const before = w.omsg.length;
+  const notes = texts(session).length;
   await clock.advance(30_000);
   expect(w.omsg.length).toBe(before);
-  expect(sent).toHaveLength(0);
+  expect(submitted).toHaveLength(0);
+  expect(texts(session)).toHaveLength(notes);
 });
 
-test("newer mail is read once and sent to the session", async ($, on) => {
+test("newer mail is read once and submitted as one prompt that wakes the session", async ($, on) => {
+  const submitted = prompts(on);
   const sent: string[] = [];
-  const to: unknown[] = [];
-  on("session.send", async (_$, e) => {
-    sent.push(e.text);
-    to.push(e.to);
-    return { isDelivered: true as const };
-  });
-  const { clock, mtimes, w } = await started($, on);
+  on("session.send", async (_$, e) => (sent.push(e.text), { isDelivered: true as const }));
+  const { clock, mtimes, w, session } = await started($, on);
+  const notes = texts(session).length;
   mtimes.set(PATHS.notify, 200);
   await clock.advance(30_000);
   const reads = w.omsg.filter((a) => a.includes("read"));
   expect(reads).toHaveLength(1);
   expect(reads[0]?.slice(0, 4)).toEqual(["--as", NAME, "read", "--json"]);
-  expect(sent).toEqual(["omsg from codex/repo#9f [ab12cd34]: hi there"]);
+  expect(submitted).toEqual([LINE]);
+  expect(sent).toHaveLength(0);
+  expect(texts(session)).toHaveLength(notes);
 
-  // The same notify is not read again on the next tick.
+  // The same notify neither reads nor wakes again on the next tick.
   await clock.advance(30_000);
   expect(w.omsg.filter((a) => a.includes("read"))).toHaveLength(1);
+  expect(submitted).toEqual([LINE]);
 });
 
-test("mail falls back to a note when the send is not delivered", async ($, on) => {
-  on("session.send", async () => ({ isDelivered: false as const, reason: "no" }) as never);
+test("mail during a running turn is queued as a prompt behind it", async ($, on) => {
+  const submitted = prompts(on, { running: true });
   const { clock, mtimes, session } = await started($, on);
   mtimes.set(PATHS.notify, 200);
   await clock.advance(30_000);
-  expect(
-    texts(session).some((t) => t.includes("omsg from codex/repo#9f [ab12cd34]: hi there"))
-  ).toBe(true);
+  expect(submitted.queued).toEqual([LINE]);
+  expect(texts(session).some((t) => t.includes(LINE))).toBe(false);
+});
+
+test("mail whose prompt a hook drops is kept as a note", async ($, on) => {
+  const submitted = prompts(on, { drop: true });
+  const { clock, mtimes, session } = await started($, on);
+  mtimes.set(PATHS.notify, 200);
+  await clock.advance(30_000);
+  expect(submitted).toEqual([LINE]);
+  expect(texts(session).filter((t) => t.includes(LINE))).toHaveLength(1);
+});
+
+test("mail whose prompt is rejected is kept as a note", async ($, on) => {
+  const submitted = prompts(on, { reject: true });
+  const { clock, mtimes, session } = await started($, on);
+  mtimes.set(PATHS.notify, 200);
+  await clock.advance(30_000);
+  expect(submitted).toEqual([LINE]);
+  expect(texts(session).filter((t) => t.includes(LINE))).toHaveLength(1);
 });
 
 test("the band shows the owner's mail count and hides at zero", async ($, on) => {

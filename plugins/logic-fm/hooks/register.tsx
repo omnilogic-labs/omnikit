@@ -314,12 +314,14 @@ async function mailSession($: EngineInterface): Promise<MailSession | null> {
   return got !== undefined && typeof got.name === "string" ? got : null;
 }
 
-// Hands text to this session: a message wakes it if idle, a note waits for
-// the next turn.
+// Hands text to this session as a prompt from the plugin: a turn of its own
+// when the session is idle, queued behind the running turn otherwise, so one
+// path serves both. (session.send to the session's own id is refused: the
+// engine finds no live session by that id.) Mail is already marked read, so
+// a dropped or refused prompt leaves a note for the next turn instead.
 async function tell($: EngineInterface, text: string): Promise<void> {
-  const sessionId = await $.session.id();
-  const sent = await $.session.send({ to: { sessionId }, text }).catch(() => null);
-  if (sent?.isDelivered !== true) {
+  const entered = await $.prompt.submit({ text }).catch(() => null);
+  if (entered === null || entered.drop !== undefined) {
     await $.session.append({ message: { type: "user", content: [{ type: "text", text }] } });
   }
 }
