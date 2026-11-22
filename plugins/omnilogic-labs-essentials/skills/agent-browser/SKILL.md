@@ -37,7 +37,7 @@ Report: pass or fail per flow, errors with URLs, screenshot paths.
 
 ## Setup
 
-On a machine with this kit, `agent-browser` and Chrome are already installed, so do not install or set them up. If the `agent-browser` command is missing, tell the person the browser is not set up on this machine. When anything looks wrong (`Unknown command`, `Failed to connect`, stale daemon), run `agent-browser doctor` first (`--offline --quick` for a fast check).
+On a machine with this kit, `agent-browser` and Chrome are already installed, so do not install or set them up. If the `agent-browser` command is missing, use `logic-browser`, the same command under another name. If both are missing, tell the person the browser is not set up on this machine. When anything looks wrong (`Unknown command`, `Failed to connect`, stale daemon), run `agent-browser doctor` first (`--offline --quick` for a fast check).
 
 ## Core loop
 

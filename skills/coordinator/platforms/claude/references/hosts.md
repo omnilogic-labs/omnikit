@@ -25,7 +25,7 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
   model only for a complicated build or a milestone review.
 - Run independent workers in one message so they run in parallel. Long ones can run in the background; you are
   notified when they finish.
-- Do not use `isolation: "worktree"` or `EnterWorktree`. Builders work in the worktree `scripts/wt` made.
+- Do not use `isolation: "worktree"` or `EnterWorktree`. Builders work in the worktree `logic-wt` made.
 - Ask a finished worker a follow-up with `SendMessage` instead of reading its files.
 - To check what is already running before you dispatch, look at your live background agents.
 - A fork (`Agent` with `subagent_type: "fork"`) inherits this conversation. Use it, instead of a fresh

@@ -1,28 +1,36 @@
 #!/bin/bash
 set -e
-# wt: one git worktree per worker. Status goes to stderr, data to stdout.
+# logic-wt: one git worktree per worker. Status goes to stderr, data to stdout.
 #
-#   wt create <name> [base]       new worktree on <prefix><name>; prints its path
-#   wt list                       name, branch, state, commits ahead, path (TSV)
-#   wt land <name> [--into BR]    rebase <prefix><name> onto BR and fast-forward BR
-#                                 to it (default BR: base branch); `merge` is an alias
-#   wt remove <name>              remove a clean worktree; keeps an unmerged branch
+#   logic-wt create <name> [base]     new worktree on <prefix><name>; prints its path
+#   logic-wt list                     name, branch, state, commits ahead, path (TSV)
+#   logic-wt land <name> [--into BR]  rebase <prefix><name> onto BR and fast-forward BR
+#                                     to it (default BR: base branch); `merge` is an alias
+#   logic-wt remove <name>            remove a clean worktree; keeps an unmerged branch
 #
-# Settings come from .agents/coordinator.md in the main checkout (see
-# references/config.md): "worktree root", "branch prefix", "base branch",
+# Settings come from .agents/coordinator.md in the main checkout (see the
+# worktrees skill): "worktree root", "branch prefix", "base branch",
 # "provision" and "teardown". Defaults: ../<repo>-worktrees, wave/, the
 # branch checked out in the main checkout, and no provision or teardown.
 
 die() {
-  echo "wt: $*" >&2
+  echo "logic-wt: $*" >&2
   exit 1
 }
-say() { echo "wt: $*" >&2; }
+say() { echo "logic-wt: $*" >&2; }
+
+# Codex and agy reach this file through a symlink; read the header from the real file.
+SELF="$(realpath "$0" 2> /dev/null || readlink -f "$0" 2> /dev/null || echo "$0")"
 
 usage() {
-  sed -n '3,14s/^# \{0,1\}//p' "$0" >&2
+  sed -n '3,14s/^# \{0,1\}//p' "$SELF" >&2
   exit "${1:-1}"
 }
+
+case "${1:-}" in
+  "") usage ;;
+  -h | --help | help) usage 0 ;;
+esac
 
 MAIN="$(git rev-parse --path-format=absolute --git-common-dir 2> /dev/null)" || die "not inside a git repository"
 # A submodule's common dir is <super>/.git/modules/<name>; its checkout is core.worktree.
@@ -134,7 +142,7 @@ cmd_land() {
     <(git -C "$MAIN" diff --name-only "$mb" "$into" | sort) \
     <(git -C "$MAIN" diff --name-only "$mb" "$branch" | sort))"
   if [ -n "$overlap" ]; then
-    echo "wt: $branch and $into both changed these files since $(git -C "$MAIN" rev-parse --short "$mb"):" >&2
+    echo "logic-wt: $branch and $into both changed these files since $(git -C "$MAIN" rev-parse --short "$mb"):" >&2
     printf '  %s\n' "$overlap" >&2
     die "refusing to land; have a builder run 'git rebase $into' in the $name worktree and resolve them"
   fi

@@ -27,7 +27,7 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
   model only for a complicated build or a milestone review.
 - Run independent workers in one message so they run in parallel. Long ones can run in the background; you are
   notified when they finish.
-- Do not use `isolation: "worktree"` or `EnterWorktree`. Builders work in the worktree `scripts/wt` made.
+- Do not use `isolation: "worktree"` or `EnterWorktree`. Builders work in the worktree `logic-wt` made.
 - Ask a finished worker a follow-up with `{{tool.message}}` instead of reading its files.
 - To check what is already running before you dispatch, look at your live background agents.
 - A fork (`{{tool.agent}}` with `{{tool.agentType}}: "fork"`) inherits this conversation. Use it, instead of a fresh
@@ -48,7 +48,7 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
 - Without spawn tools, run a worker as a separate process from inside the worktree:
   `codex exec -C <worktree> --dangerously-bypass-approvals-and-sandbox -m <model> "<role prompt + task>"`.
 - Codex has no fork: every worker starts fresh, so put what it needs in the prompt.
-- Do not use Codex's own worktree mode. Builders work in the worktree `scripts/wt` made.
+- Do not use Codex's own worktree mode. Builders work in the worktree `logic-wt` made.
 
 <!-- @endif -->
 

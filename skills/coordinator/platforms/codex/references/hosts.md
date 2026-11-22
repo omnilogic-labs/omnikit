@@ -27,7 +27,7 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
 - Without spawn tools, run a worker as a separate process from inside the worktree:
   `codex exec -C <worktree> --dangerously-bypass-approvals-and-sandbox -m <model> "<role prompt + task>"`.
 - Codex has no fork: every worker starts fresh, so put what it needs in the prompt.
-- Do not use Codex's own worktree mode. Builders work in the worktree `scripts/wt` made.
+- Do not use Codex's own worktree mode. Builders work in the worktree `logic-wt` made.
 
 ## Browser checks
 

@@ -2,7 +2,7 @@
 
 A repo can keep its coordinator settings in `.agents/coordinator.md`, at the root of the main checkout. Each setting
 is one `key: value` line, optionally as a list item or with the key in bold. Keys are not case sensitive. Anything
-else in the file (headings, notes) is ignored by `scripts/wt` but still read by the coordinator.
+else in the file (headings, notes) is ignored by `logic-wt` but still read by the coordinator.
 
 ```markdown
 # Coordinator settings
@@ -27,8 +27,8 @@ else in the file (headings, notes) is ignored by `scripts/wt` but still read by 
 | Max lanes     | How many builders and verifiers run at once, counted together.                                                  | 4                                                                        |
 | Check command | The command that must pass on the integrated wave before the base branch moves.                                 | none; ask the owner at setup                                             |
 | Push policy   | When to push the base branch: `never`, `after each wave`, or `after each milestone`.                            | never                                                                    |
-| Provision     | A shell command `wt create` runs inside each new worktree (install dependencies, copy `.env`).                  | none                                                                     |
-| Teardown      | A shell command `wt remove` runs inside a worktree before removing it.                                          | none                                                                     |
+| Provision     | A shell command `logic-wt create` runs inside each new worktree (install dependencies, copy `.env`).            | none                                                                     |
+| Teardown      | A shell command `logic-wt remove` runs inside a worktree before removing it.                                    | none                                                                     |
 | Worktree root | Where worktrees go, relative to the main checkout or absolute.                                                  | `../<repo>-worktrees`                                                    |
 | Branch prefix | The prefix of each worktree's branch.                                                                           | `wave/`                                                                  |
 | Ledger        | Where the ledger lives: `github` (issues) or `file` (`.agents/ledger.md`, not committed).                       | `github` when `gh` is signed in and the origin is on GitHub, else `file` |
@@ -39,8 +39,8 @@ else in the file (headings, notes) is ignored by `scripts/wt` but still read by 
 Notes:
 
 - Provision output must be ignored by git (for example `node_modules/`), or the new worktree counts as dirty and
-  `wt remove` refuses it.
-- The coordinator reads max lanes, check command and push policy. `scripts/wt` reads the worktree settings, and
+  `logic-wt remove` refuses it.
+- The coordinator reads max lanes, check command and push policy. `logic-wt` reads the worktree settings, and
   `scripts/ledger` reads the last four.
 - Work that changes two repos is a run in the repo where most of it lands; a task for the other repo can be filed
   there by hand and added as a sub-issue (GitHub links sub-issues across repos of one owner).

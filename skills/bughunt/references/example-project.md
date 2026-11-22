@@ -13,7 +13,7 @@ a worker, and a Postgres database on Render. Paths are shortened to `~`, `<repo>
   throwaway password `otea-local`.
 - **Secrets:** `~/.config/otea-secrets/`, one file per name, and `<repo>/.env.local`. Read a value only inside the
   command that uses it.
-- **Worktree:** the caller runs `<omnikit>/plugins/omnilogic-labs/skills/coordinator/scripts/wt create <name>`,
+- **Worktree:** the caller runs `logic-wt create <name>`,
   which also installs dependencies.
 - **Local build:** the caller starts the shared local copy of production once
   (`LOCALPROD_NOGATE=1 <repo>/scripts/local-prod.sh start`); hunters never start, stop or restart it. In your

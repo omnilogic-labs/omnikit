@@ -11,8 +11,12 @@
 #                 ~/.gemini/config/skills and ~/.gemini/config/agents. It does
 #                 not read ~/.agents/skills.
 #
-# The full kit also links plugins/omnilogic-labs/bin/omsg into ~/.local/bin and
-# merges the omsg hooks into Codex's hooks.json and agy's hooks.json (only the
+# Each install links its plugin's commands from bin/ into ~/.local/bin (the full
+# kit: omsg, logic-wt, and bin/agent-browser as logic-browser; a kit: those it
+# carries). logic-browser has its own name so it never clashes with another
+# agent-browser on PATH. An existing ~/.local/bin entry that is not ours (a real
+# file, or a link elsewhere) is left alone unless --force moves it aside.
+# The full kit also merges the omsg hooks into Codex's hooks.json and agy's hooks.json (only the
 # omsg entries; any other hook stays). Codex asks you to trust new hooks once
 # in its /hooks screen; this script never bypasses that.
 #
@@ -38,10 +42,13 @@ AGY_AGENTS_DIR="$HOME/.gemini/config/agents"
 CODEX_HOOKS="${CODEX_HOME:-$HOME/.codex}/hooks.json"
 AGY_HOOKS="$HOME/.gemini/config/hooks.json"
 BIN_DIR="$HOME/.local/bin"
-OMSG_SRC="$REPO_ROOT/plugins/omnilogic-labs/bin/omsg"
+# The commands linked into BIN_DIR from the chosen plugin's bin/, when it has
+# them, as <link name>:<file in bin/>.
+PATH_BIN="omsg:omsg logic-wt:logic-wt logic-browser:agent-browser"
 # The command the Codex and agy hooks run. Set after OS detection: on Windows
 # those hosts run hooks through cmd.exe or PowerShell, which cannot run the
-# bash script, so the hooks call the omsg.cmd wrapper next to it.
+# bash script, so the hooks call the omsg.cmd wrapper next to it (also linked
+# into BIN_DIR there, through PATH_BIN).
 OMSG_HOOK_BIN="omsg"
 SKILLS_SRC="$REPO_ROOT/plugins/omnilogic-labs/skills"
 DIST="$REPO_ROOT/dist"
@@ -194,7 +201,10 @@ detect_os() {
   esac
 }
 OS="$(detect_os)"
-[ "$OS" = windows ] && OMSG_HOOK_BIN="omsg.cmd"
+if [ "$OS" = windows ]; then
+  OMSG_HOOK_BIN="omsg.cmd"
+  PATH_BIN="$PATH_BIN omsg.cmd:omsg.cmd"
+fi
 case "$OS" in
   linux | wsl | macos | windows) ;;
   *)
@@ -613,32 +623,50 @@ sync_hooks() {
   fi
 }
 
-# install_omsg: puts the omsg shim on PATH (the full kit only; a kit removes
-# a link of ours). The shim resolves its own real path, so a symlink is enough.
-install_omsg() {
-  local dst="$BIN_DIR/omsg" link
-  if [ -n "$KIT" ]; then
-    for link in "$dst" "$dst.cmd"; do
-      if [ -L "$link" ] && into_repo "$link"; then
-        if $CHECK; then
-          problem legacy "$link"
-          continue
-        fi
-        $DRY_RUN || rm -f "$link"
-        say "  prune    $link (not part of kit $KIT)"
-        n_prune=$((n_prune + 1))
-      fi
-    done
-    return 0
-  fi
+# install_bin: puts the chosen plugin's commands (those of PATH_BIN in its bin/)
+# on PATH, and removes our links to commands it does not carry. Each command
+# resolves its own real path, so a symlink is enough. A link that points outside
+# this repo is someone else's: a conflict, moved aside only with --force.
+install_bin() {
+  local entry name dst src bin_src="$REPO_ROOT/plugins/omnilogic-labs/bin" linked=""
+  [ -z "$KIT_DIR" ] || bin_src="$KIT_DIR/bin"
   say ""
-  say "omsg ($dst)"
+  say "Commands ($BIN_DIR)"
   $DRY_RUN || mkdir -p "$BIN_DIR"
-  link_into "$BIN_DIR" "$OMSG_SRC" omsg
-  [ "$OS" = windows ] && link_into "$BIN_DIR" "$OMSG_SRC.cmd" omsg.cmd
+  for entry in $PATH_BIN; do
+    name="${entry%%:*}"
+    dst="$BIN_DIR/$name"
+    src="$bin_src/${entry#*:}"
+    if [ ! -f "$src" ]; then
+      [ -L "$dst" ] && into_repo "$dst" || continue
+      if $CHECK; then
+        problem legacy "$dst"
+        continue
+      fi
+      $DRY_RUN || rm -f "$dst"
+      say "  prune    $dst (not part of kit $KIT)"
+      n_prune=$((n_prune + 1))
+      continue
+    fi
+    linked="$linked $name"
+    if [ -L "$dst" ] && ! into_repo "$dst"; then
+      if $CHECK; then
+        problem conflict "$dst"
+        continue
+      fi
+      if ! $FORCE; then
+        say "  CONFLICT $name: $dst links to $(readlink "$dst"), not this repo. Re-run with --force to move it aside."
+        n_conflict=$((n_conflict + 1))
+        continue
+      fi
+      say "  backup   $name (was -> $(readlink "$dst"))"
+      $DRY_RUN || mv "$dst" "$dst.replaced-$(date +%Y%m%d%H%M%S)"
+    fi
+    link_into "$BIN_DIR" "$src" "$name"
+  done
   case ":$PATH:" in
     *":$BIN_DIR:"*) ;;
-    *) $CHECK || say "  warn     $BIN_DIR is not on PATH; add it so hooks and agents find omsg" ;;
+    *) $CHECK || [ -z "$linked" ] || say "  warn     $BIN_DIR is not on PATH; add it so hooks and agents find$linked" ;;
   esac
 }
 
@@ -724,7 +752,7 @@ skipped() {
 if $DO_CLAUDE; then install_claude; else skipped "Claude Code" claude; fi
 if $DO_AGENTS; then install_agents; else skipped "Codex" codex; fi
 if $DO_AGY; then install_agy; else skipped "Antigravity CLI" agy; fi
-if $DO_CLAUDE || $DO_AGENTS || $DO_AGY; then install_omsg; fi
+if $DO_CLAUDE || $DO_AGENTS || $DO_AGY; then install_bin; fi
 remove_gemini_cli_legacy
 
 if $CHECK; then
@@ -763,7 +791,9 @@ if [ "$n_conflict" -gt 0 ]; then
   say "script move them aside."
 fi
 
-if ! $BROWSER && ! has agent-browser; then
+# logic-browser (and agent-browser under Claude Code) is our wrapper; it fails
+# until the vendored CLI is installed.
+if ! $BROWSER && ! { logic-browser --version || agent-browser --version; } > /dev/null 2>&1; then
   say ""
   say "The agent-browser skill needs its CLI: bash install.sh --browser"
 fi

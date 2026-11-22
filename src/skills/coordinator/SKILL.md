@@ -16,7 +16,7 @@ do that in their own contexts and send back short reports.
 ## Core rules
 
 1. **You run for hours or days, so your context is the scarce resource. Run a command yourself only when it is
-   fast and both its input and its output are small** (`ledger status`, `wt list`, a one-line git check).
+   fast and both its input and its output are small** (`ledger status`, `logic-wt list`, a one-line git check).
    Everything else goes to a subagent: reading skill files, code, plans or diffs to understand a problem,
    grepping the repo, checking versions or docs, research, anything that prints much output. Dispatch it and read
    only its short reply.
@@ -90,7 +90,7 @@ Browser checks).
    and provision and teardown commands. `references/config.md` documents each setting and its default.
 2. Run `scripts/ledger status` and resume from it: it gives each open task's state and tier, enough to dispatch.
    Read a task (`ledger show <task> --brief`) only for what status lacks. With no run, import starts one.
-3. Check what is already running (live workers, `scripts/wt list`); never give a task two workers. None survive a
+3. Check what is already running (live workers, `logic-wt list`); never give a task two workers. None survive a
    restart: redispatch `building` and `verifying` tasks in their worktrees, then start `ready` ones up to max lanes.
 
 ## The loop
@@ -100,7 +100,7 @@ Browser checks).
    `scripts/ledger import <plan>`: it opens the run if needed, files one task issue per task as `planned`, and
    prints each task's reference. Nothing is committed.
 2. **Build.** Fast-forward the base branch. Then for each task in the wave whose dependencies are `merged`, up to max lanes:
-   - create a worktree with `scripts/wt create <task>` (`scripts/` is relative to this SKILL.md's directory, not the repo root), which prints its path;
+   - create a worktree with `logic-wt create <task>`, which prints its path;
    - dispatch a builder on the tier the plan gives, with the task reference (`scripts/ledger ref <task>`) and the
      worktree path, never the plan text: workers read their own task;
    - `scripts/ledger state <task> building`.
@@ -113,16 +113,16 @@ Browser checks).
 5. **Pass.** When every check is PASS and every judged goal is MEETS or CLOSE, set `passed` (`ledger status` lists
    CLOSE lines). A check left UNVERIFIED until a deploy is run by a verifier right after it, before the task is done.
 6. **Integrate.** When the whole wave is `passed`:
-   - create an integration worktree with `scripts/wt create <wave>`;
-   - run `scripts/wt land <task> --into <prefix><wave>` for each task: it rebases the task branch onto the
+   - create an integration worktree with `logic-wt create <wave>`;
+   - run `logic-wt land <task> --into <prefix><wave>` for each task: it rebases the task branch onto the
      integration branch and fast-forwards it;
    - dispatch a builder to run the check command there, the wave's one full check, and fix trivial breakage only;
    - fast-forward the base branch to the integration branch: `git merge --ff-only <prefix><wave>`;
    - `scripts/ledger land <wave> <sha> <tasks...> --check "<one line>"` closes the tasks and posts one result on
-     the run; then `scripts/wt remove` each task and integration worktree. When the work is done, only the base
+     the run; then `logic-wt remove` each task and integration worktree. When the work is done, only the base
      branch remains: no leftover branches or worktrees.
 
-   If `wt land` refuses because two branches touched the same files, or the rebase conflicts, have a builder run
+   If `logic-wt land` refuses because two branches touched the same files, or the rebase conflicts, have a builder run
    `git rebase <prefix><wave>` in the task's worktree, resolve the conflicts, rerun the task's checks, and commit;
    then land it again.
 
@@ -161,15 +161,15 @@ When every task is `merged` and the milestone review passes:
 - If a reply is unclear, ask the worker a follow-up question. Do not open the file yourself.
 - A builder's "done", or the cause it names for a failure, is a claim. Only a verifier's report moves a task forward.
 
-## Worktree helper
+## Helpers
 
-`scripts/wt` and `scripts/ledger` (in this SKILL.md's directory) are bash: on Windows run them from Git Bash. The
-commands, defaults and Windows form of `wt` are in `references/worktrees.md`; the ledger's are in `references/ledger.md`.
+`logic-wt` is on PATH; the worktrees skill documents it. `scripts/ledger` (in this SKILL.md's directory) is bash: on
+Windows run it from Git Bash. Its commands are in `references/ledger.md`.
 
 ## References
 
 - `references/hosts.md`: how to dispatch each role on this host.
-- `references/worktrees.md`: the `scripts/wt` commands.
+- the worktrees skill: the `logic-wt` commands, settings and Windows form.
 - `roles/`: the planner, builder and verifier prompts.
 - `references/models.md`: which model each tier means on each host.
 - `references/ledger.md`: the ledger helper, its labels, layouts and status output.

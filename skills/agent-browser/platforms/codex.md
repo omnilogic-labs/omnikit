@@ -32,7 +32,7 @@ Report: pass or fail per flow, errors with URLs, screenshot paths.
 
 ## Setup
 
-Run `./setup-browser-buddy.sh` once from the omnikit repo root (installs dependencies and Chrome). If the command is missing, call `plugins/omnilogic-labs/bin/agent-browser` directly. On Linux, if Chrome fails to launch, run `agent-browser install --with-deps`. When anything looks wrong (`Unknown command`, `Failed to connect`, stale daemon), run `agent-browser doctor` first (`--offline --quick` for a fast check).
+Run `./setup-browser-buddy.sh` once from the omnikit repo root (installs dependencies and Chrome). If `agent-browser` is missing (Codex and agy do not put the plugin's `bin/` on PATH), run `logic-browser` instead: it is the same command, linked into `~/.local/bin` by `bash install.sh`, and takes the same arguments as every example below. On Linux, if Chrome fails to launch, run `agent-browser install --with-deps`. When anything looks wrong (`Unknown command`, `Failed to connect`, stale daemon), run `agent-browser doctor` first (`--offline --quick` for a fast check).
 
 ## Core loop
 

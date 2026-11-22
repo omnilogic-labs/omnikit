@@ -31,8 +31,8 @@ repo's own workflow; this skill says nothing about it.
 
 For each hunter:
 
-1. Create its worktree with the project file's command (for example the coordinator skill's `scripts/wt create
-   hunt-<n>`), which prints the path. Run the project's provision step there if it has one.
+1. Create its worktree with the project file's command (by default `logic-wt create hunt-<n>`; the worktrees
+   skill documents it), which prints the path and runs the configured provision step.
 2. Pick a browser session name, `hunt-<n>`, unique to that hunter.
 3. Dispatch one `bughunter` agent in the background, all hunters in one message so they run in parallel.
 
@@ -82,6 +82,7 @@ and no commit.
 
 Ask a hunter a follow-up instead of reading its diff yourself.
 A hunter never pushes, merges or removes its worktree; each worktree stays with its branch for you.
+Land or remove them yourself with `logic-wt land` and `logic-wt remove`, as the worktrees skill describes.
 
 ## Report
 

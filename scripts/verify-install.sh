@@ -8,8 +8,9 @@
 # Deterministic checks: the build is fresh (bun run build:check),
 # install.sh --check, the Claude Code marketplace and plugin list, the skills,
 # agents, plugin, and external_worker tool in Claude Code's system/init event,
-# the skill and agent links Codex and agy read (into dist/codex, dist/agy), and
-# for the full kit omsg on PATH plus the omsg hooks in Codex's and agy's hooks files.
+# the skill and agent links Codex and agy read (into dist/codex, dist/agy),
+# logic-browser on PATH, and for the full kit omsg and logic-wt on PATH plus
+# the omsg hooks in Codex's and agy's hooks files.
 #
 # --kit <name> checks an install made with install.sh --kit <name>: the
 # omnilogic-labs-<name> plugin, and only that kit's skills and agents.
@@ -353,25 +354,50 @@ check_hook_file() {
   fi
 }
 
+# check_on_path <name> [file]: the command <name> resolves to the installed
+# plugin's bin/<file> (default: <name>) in this repo, or in the main checkout
+# from a worktree.
+check_on_path() {
+  local name="$1" file="${2:-$1}" found want
+  want="$PLUGIN_DIR/bin/$file"
+  found="$(command -v "$name" 2> /dev/null || true)"
+  if [ -z "$found" ]; then
+    result fail "$name-path" "$name not on PATH (is ~/.local/bin on PATH? run: bash install.sh)"
+  elif [ "$(readlink -f "$found")" = "$(readlink -f "$want")" ] || [ "$(readlink -f "$found")" = "$(readlink -f "$MAIN_ROOT/${PLUGIN_DIR#"$REPO_ROOT"/}/bin/$file")" ]; then
+    result pass "$name-path" "$found"
+  else
+    result fail "$name-path" "$found is not this repo's $name ($want)"
+  fi
+}
+
+# logic-wt (full kit only) and logic-browser, the plugin's bin/agent-browser
+# under its own name (every kit that carries it), are on PATH as links into the
+# installed plugin's bin/.
+check_commands() {
+  say ""
+  say "Commands"
+  if [ -n "$KIT" ]; then
+    result skip logic-wt-path "kits do not carry logic-wt"
+  else
+    check_on_path logic-wt
+  fi
+  if [ -f "$PLUGIN_DIR/bin/agent-browser" ]; then
+    check_on_path logic-browser agent-browser
+  else
+    result skip logic-browser-path "this kit does not carry agent-browser"
+  fi
+}
+
 # omsg is part of the full kit only: on PATH as this repo's shim, and hooked
 # into Codex and agy when those are installed.
 check_omsg() {
-  local found want
   say ""
   say "omsg"
   if [ -n "$KIT" ]; then
     result skip omsg-path "kits do not carry omsg"
     return 0
   fi
-  want="$PLUGIN_DIR/bin/omsg"
-  found="$(command -v omsg 2> /dev/null || true)"
-  if [ -z "$found" ]; then
-    result fail omsg-path "omsg not on PATH (is ~/.local/bin on PATH? run: bash install.sh)"
-  elif [ "$(readlink -f "$found")" = "$(readlink -f "$want")" ] || [ "$(readlink -f "$found")" = "$(readlink -f "$MAIN_ROOT/plugins/omnilogic-labs/bin/omsg")" ]; then
-    result pass omsg-path "$found"
-  else
-    result fail omsg-path "$found is not this repo's shim ($want)"
-  fi
+  check_on_path omsg
 
   # On Windows the Codex and agy hooks call the omsg.cmd wrapper (see install.sh).
   local b=omsg
@@ -443,6 +469,7 @@ check_install
 check_claude
 check_codex_agy
 check_omsg
+check_commands
 $ASK && check_ask
 
 printf 'summary\tpass=%d\tfail=%d\tskip=%d\n' "$n_pass" "$n_fail" "$n_skip"

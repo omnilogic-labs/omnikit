@@ -1,7 +1,7 @@
 # The ledger
 
 The ledger is the coordinator's record of where the work stands, so a fresh context can resume from it. Only the
-coordinator writes it, and only through `scripts/ledger` (in the skill's `scripts/` folder, beside `wt`). Workers
+coordinator writes it, and only through `scripts/ledger` (in the skill's `scripts/` folder; run it from Git Bash on Windows). Workers
 never write to it.
 
 It has two backends, picked by the `Ledger` setting in `.agents/coordinator.md` (see `config.md`):
