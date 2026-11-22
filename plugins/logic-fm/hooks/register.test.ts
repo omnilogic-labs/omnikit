@@ -29,6 +29,8 @@ type WorldOptions = {
   // A Windows machine with WSL: a bare `bash` is the WSL launcher, which
   // drops the script's arguments; Git Bash sits at GIT_BASH.
   wslBash?: boolean;
+  // When set, an omsg read waits for it before answering.
+  readGate?: Promise<void>;
 };
 
 const GIT_BASH = "C:/Program Files/Git/bin/bash.exe";
@@ -73,6 +75,7 @@ function world(on: On, options: WorldOptions = {}) {
     if (argv[0] === "bash" && (argv[1] ?? "").endsWith("/bin/omsg")) {
       const args = argv.slice(2);
       omsg.push(args);
+      if (args.includes("read")) await options.readGate;
       const stdout = options.omsg?.(args) ?? "";
       return {
         value: {
@@ -427,7 +430,11 @@ const MAIL = [
 
 // A session started with omsg answering: hook start prints PATHS, read --json
 // prints MAIL, the owner's count prints ownerCount.
-async function started($: Engine, on: On, extra: { ownerCount?: string } = {}) {
+async function started(
+  $: Engine,
+  on: On,
+  extra: { ownerCount?: string; readGate?: Promise<void> } = {},
+) {
   const clock = mock.clock(on, { now: 1_000 });
   const stored = new Map<string, unknown>();
   // The plugin's store, kept here so the test can read what was written.
@@ -442,6 +449,7 @@ async function started($: Engine, on: On, extra: { ownerCount?: string } = {}) {
   ]);
   const w = world(on, {
     mtimes,
+    readGate: extra.readGate,
     omsg: (args) => {
       if (args[0] === "hook" && args[1] === "start") return `${JSON.stringify(PATHS)}\n`;
       if (args.includes("read") && args.includes("--json")) return JSON.stringify(MAIL);
@@ -529,6 +537,27 @@ test("newer mail is read once and submitted as one prompt that wakes the session
   await clock.advance(30_000);
   expect(w.omsg.filter((a) => a.includes("read"))).toHaveLength(1);
   expect(submitted).toEqual([LINE]);
+});
+
+test("a tick that starts while the last read is still running does not read again", async ($, on) => {
+  prompts(on);
+  let release: () => void = () => {};
+  const readGate = new Promise<void>((resolve) => (release = resolve));
+  const { clock, mtimes, w } = await started($, on, { readGate });
+  const reads = () => w.omsg.filter((a) => a.includes("read")).length;
+  mtimes.set(PATHS.notify, 200);
+  await clock.advance(7_500);
+  expect(reads()).toBe(1);
+
+  // Newer mail again while the first read is stuck: the tick returns at once.
+  mtimes.set(PATHS.notify, 300);
+  await clock.advance(7_500);
+  expect(reads()).toBe(1);
+
+  release();
+  await clock.settle();
+  await clock.advance(7_500);
+  expect(reads()).toBe(2);
 });
 
 test("mail during a running turn is queued as a prompt behind it", async ($, on) => {

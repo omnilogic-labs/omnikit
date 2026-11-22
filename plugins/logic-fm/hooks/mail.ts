@@ -3,7 +3,7 @@
 // hands what it prints to the session.
 
 // How often the session looks for new mail.
-export const MAIL_POLL_MS = 30_000;
+export const MAIL_POLL_MS = 7_500;
 // The most messages one delivery hands the session; the rest wait for omsg read.
 export const MAIL_MAX = 10;
 export const ARTIFACT_URL = /https:\/\/claude\.ai\/(?:code\/)?artifact\/[A-Za-z0-9_-]+/;

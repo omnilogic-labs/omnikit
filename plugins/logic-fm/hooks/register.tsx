@@ -359,7 +359,21 @@ async function checkMail($: EngineInterface): Promise<void> {
   }
 }
 
-const safeCheck = ($: EngineInterface) => checkMail($).catch(() => undefined);
+// A tick that starts while the last one is still running (a slow omsg
+// subprocess) returns at once; the flag clears in finally so an error cannot
+// leave it set.
+let checking = false;
+async function safeCheck($: EngineInterface): Promise<void> {
+  if (checking) return;
+  checking = true;
+  try {
+    await checkMail($);
+  } catch {
+    // Quiet: the next tick looks again.
+  } finally {
+    checking = false;
+  }
+}
 
 // Registers this session with omsg, tells it the mail rule once, and starts
 // looking for mail. Quiet when omsg is missing or fails.
