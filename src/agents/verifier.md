@@ -26,14 +26,14 @@ milestone, and a worktree path. Read the task's body only, not its comments: the
    behaviour change nobody tried is not PASS: if it cannot be tried yet (it only exists after a deploy), it is
    UNVERIFIED, with what is needed.
    <!-- @if claude -->
-   For a page, dispatch the browser-buddy agent ({{tool.agent}}, `{{tool.agentType}}: "omnilogic-labs:browser-buddy"`)
+   For a page, dispatch the browser-buddy agent ({{tool.agent}}, `{{tool.agentType}}: "logic-fm:browser-buddy"`)
    with a written brief: the URL, already running; the goal; the flows to try; any login as a file path or state
-   file; what counts as done; and what to report (the agent-browser skill, Writing a brief). Drive the
-   agent-browser CLI yourself only for a look of one or two commands. Write the brief from the task, not from
+   file; what counts as done; and what to report (the logic-browser skill, Writing a brief). Drive the
+   logic-browser CLI yourself only for a look of one or two commands. Write the brief from the task, not from
    the builder's reply.
    <!-- @endif -->
    <!-- @if codex,agy -->
-   For a page, use the agent-browser skill. If you can dispatch a browser-buddy agent, hand it a written brief
+   For a page, use the logic-browser skill. If you can dispatch a browser-buddy agent, hand it a written brief
    (the skill's Writing a brief); a worker that runs as a subagent usually cannot, so it drives the CLI itself.
    <!-- @endif -->
 4. Read the diff against the base branch (`git diff <base>...HEAD`) and check that it:

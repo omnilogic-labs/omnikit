@@ -53,7 +53,7 @@ The role prompts are in this skill's folder: `roles/planner.md`, `roles/builder.
 
 <!-- @if claude -->
 
-On Claude Code the same prompts are the plugin's agents: dispatch them by name (`omnilogic-labs:<role>`) with the
+On Claude Code the same prompts are the plugin's agents: dispatch them by name (`logic-fm:<role>`) with the
 {{tool.agent}} tool. Deep is `{{tier.deep}}` and fast is `{{tier.fast}}`.
 
 <!-- @endif -->

@@ -1,7 +1,7 @@
 #!/bin/bash
-# Install the omnilogic-labs skills into the agent tools on this machine.
+# Install the logic-fm skills into the agent tools on this machine.
 #
-#   Claude Code   installs the omnilogic-labs plugin from this clone's
+#   Claude Code   installs the logic-fm plugin from this clone's
 #                 marketplace (omnikit), and removes the per-skill symlinks
 #                 that older versions of this script created.
 #   Codex         gets one symlink per skill in ~/.agents/skills and one per
@@ -12,18 +12,22 @@
 #                 not read ~/.agents/skills.
 #
 # Each install links its plugin's commands from bin/ into ~/.local/bin (the full
-# kit: omsg, logic-wt, and bin/agent-browser as logic-browser; a kit: those it
-# carries). logic-browser has its own name so it never clashes with another
-# agent-browser on PATH. An existing ~/.local/bin entry that is not ours (a real
+# kit: omsg, logic-wt and logic-browser; a kit: those it carries). logic-browser
+# wraps upstream's agent-browser under its own name, so it never clashes with
+# another agent-browser on PATH. An existing ~/.local/bin entry that is not ours (a real
 # file, or a link elsewhere) is left alone unless --force moves it aside.
 # The full kit also merges the omsg hooks into Codex's hooks.json and agy's hooks.json (only the
 # omsg entries; any other hook stays). Codex asks you to trust new hooks once
 # in its /hooks screen; this script never bypasses that.
 #
-# --kit <name> installs one smaller kit instead (plugins/omnilogic-labs-<name>):
+# --kit <name> installs one smaller kit instead (plugins/logic-fm-<name>):
 # its plugin for Claude Code, and only its skills and agents for Codex and agy.
 # One kit at a time: installing a kit removes the whole plugin, and the default
 # install removes any kit.
+#
+# Every run also removes what the plugin left under its old names (OLD_NAMES):
+# the old Claude Code plugins, our links to the old agent-browser command, and
+# our copies of the old agent-browser skill.
 #
 # The build runs first, so an edit under src/ goes live on the next run.
 # OMNIKIT_OS=linux|wsl|macos|windows overrides the detected OS.
@@ -44,16 +48,24 @@ AGY_HOOKS="$HOME/.gemini/config/hooks.json"
 BIN_DIR="$HOME/.local/bin"
 # The commands linked into BIN_DIR from the chosen plugin's bin/, when it has
 # them, as <link name>:<file in bin/>.
-PATH_BIN="omsg:omsg logic-wt:logic-wt logic-browser:agent-browser"
+PATH_BIN="omsg:omsg logic-wt:logic-wt logic-browser:logic-browser"
 # The command the Codex and agy hooks run. Set after OS detection: on Windows
 # those hosts run hooks through cmd.exe or PowerShell, which cannot run the
 # bash script, so the hooks call the omsg.cmd wrapper next to it (also linked
 # into BIN_DIR there, through PATH_BIN).
 OMSG_HOOK_BIN="omsg"
-SKILLS_SRC="$REPO_ROOT/plugins/omnilogic-labs/skills"
+# Names this plugin used before. Claude Code plugins under the old names are
+# uninstalled, ~/.local/bin links of ours under an old command name are removed,
+# and an old skill folder of ours (a link into this repo, or a copy that names
+# browser-buddy, which upstream's own skill never does) is removed from every
+# skills directory. Upstream's own agent-browser skill and command are left alone.
+OLD_PLUGINS="omnilogic-labs omnilogic-labs-essentials"
+OLD_BIN="agent-browser"
+OLD_SKILLS="agent-browser"
+SKILLS_SRC="$REPO_ROOT/plugins/logic-fm/skills"
 DIST="$REPO_ROOT/dist"
 MARKETPLACE="omnikit"
-PLUGIN="omnilogic-labs"
+PLUGIN="logic-fm"
 KIT=""
 
 DO_CLAUDE=false
@@ -79,7 +91,7 @@ Usage: bash install.sh [options]
 Installs this repo's skills into the agent tools on this machine.
 
 Targets (default: every tool found on PATH):
-  --claude          Claude Code: install the omnilogic-labs plugin from the
+  --claude          Claude Code: install the logic-fm plugin from the
                     omnikit marketplace in this clone, remove legacy links
   --agents          Codex: link each skill into ~/.agents/skills and each
                     agent into ~/.codex/agents (--codex is an alias)
@@ -89,7 +101,7 @@ Targets (default: every tool found on PATH):
 
 Kit (default: everything):
   --kit <name>      install one kit instead of everything: the
-                    omnilogic-labs-<name> plugin for Claude Code, and only that
+                    logic-fm-<name> plugin for Claude Code, and only that
                     kit's skills and agents for Codex and agy. Installing a kit
                     removes the whole plugin, and installing without --kit
                     removes any kit. Kits: essentials
@@ -152,7 +164,7 @@ has() { command -v "$1" > /dev/null 2>&1; }
 [ "$KIT" = full ] && KIT=""
 KIT_DIR=""
 if [ -n "$KIT" ]; then
-  PLUGIN="omnilogic-labs-$KIT"
+  PLUGIN="logic-fm-$KIT"
   KIT_DIR="$REPO_ROOT/plugins/$PLUGIN"
   if [ ! -f "$KIT_DIR/.claude-plugin/plugin.json" ]; then
     say "error: no kit named $KIT ($KIT_DIR/.claude-plugin/plugin.json not found)"
@@ -480,7 +492,7 @@ install_claude() {
   # plugins from earlier versions (one per skill group). One kit at a time.
   while IFS= read -r id; do
     [ -n "$id" ] && [ "$id" != "$PLUGIN_ID" ] || continue
-    run claude plugin uninstall "$id"
+    run claude plugin uninstall "$id" || say "  warn     could not uninstall $id"
   done < <(grep -Eo "\"id\": *\"[^\"]+@$MARKETPLACE\"" <<< "$plugins" | sed -E 's/.*"([^"]+)"$/\1/')
 
   if grep -Eq "\"id\": *\"$PLUGIN_ID\"" <<< "$plugins"; then
@@ -628,7 +640,7 @@ sync_hooks() {
 # resolves its own real path, so a symlink is enough. A link that points outside
 # this repo is someone else's: a conflict, moved aside only with --force.
 install_bin() {
-  local entry name dst src bin_src="$REPO_ROOT/plugins/omnilogic-labs/bin" linked=""
+  local entry name dst src bin_src="$REPO_ROOT/plugins/logic-fm/bin" linked=""
   [ -z "$KIT_DIR" ] || bin_src="$KIT_DIR/bin"
   say ""
   say "Commands ($BIN_DIR)"
@@ -691,6 +703,45 @@ clean_nested_modules() {
   done < <(nested_modules)
 }
 
+# remove_old_names: removes what earlier versions installed under the names in
+# OLD_BIN and OLD_SKILLS (the old Claude Code plugins go in install_claude).
+# Only links into this repo and copies of our own skill; anything else stays.
+remove_old_names() {
+  local name dir entry
+  say ""
+  say "Old names (commands: $OLD_BIN; skills: $OLD_SKILLS)"
+  for name in $OLD_BIN; do
+    entry="$BIN_DIR/$name"
+    [ -L "$entry" ] && into_repo "$entry" || continue
+    if $CHECK; then
+      problem legacy "$entry"
+      continue
+    fi
+    $DRY_RUN || rm -f "$entry"
+    say "  prune    $entry (old command name)"
+    n_prune=$((n_prune + 1))
+  done
+  for dir in "$AGENTS_SKILLS_DIR" "$CODEX_SKILLS_DIR" "$AGY_SKILLS_DIR" "$CLAUDE_DIR/skills"; do
+    for name in $OLD_SKILLS; do
+      entry="$dir/$name"
+      if [ -L "$entry" ]; then
+        into_repo "$entry" || continue
+      elif [ -d "$entry" ]; then
+        grep -qs browser-buddy "$entry/SKILL.md" || continue
+      else
+        continue
+      fi
+      if $CHECK; then
+        problem legacy "$entry"
+        continue
+      fi
+      $DRY_RUN || rm -rf "$entry"
+      say "  prune    $entry (old skill name)"
+      n_prune=$((n_prune + 1))
+    done
+  done
+}
+
 # The Gemini CLI is not supported. An earlier version linked this clone into
 # ~/.gemini/extensions; prune that link if it is still there.
 remove_gemini_cli_legacy() {
@@ -728,7 +779,7 @@ if $DEPS; then
     fi
   else
     say "bun not found. Install it from https://bun.sh, then re-run so the"
-    say "artistic-vision and agent-browser skills get their dependencies."
+    say "artistic-vision and logic-browser skills get their dependencies."
   fi
 fi
 
@@ -754,6 +805,7 @@ if $DO_AGENTS; then install_agents; else skipped "Codex" codex; fi
 if $DO_AGY; then install_agy; else skipped "Antigravity CLI" agy; fi
 if $DO_CLAUDE || $DO_AGENTS || $DO_AGY; then install_bin; fi
 remove_gemini_cli_legacy
+remove_old_names
 
 if $CHECK; then
   say ""
@@ -791,11 +843,10 @@ if [ "$n_conflict" -gt 0 ]; then
   say "script move them aside."
 fi
 
-# logic-browser (and agent-browser under Claude Code) is our wrapper; it fails
-# until the vendored CLI is installed.
-if ! $BROWSER && ! { logic-browser --version || agent-browser --version; } > /dev/null 2>&1; then
+# logic-browser is our wrapper; it fails until the vendored CLI is installed.
+if ! $BROWSER && ! logic-browser --version > /dev/null 2>&1; then
   say ""
-  say "The agent-browser skill needs its CLI: bash install.sh --browser"
+  say "The logic-browser skill needs its CLI: bash install.sh --browser"
 fi
 
 if $DO_CLAUDE && ! $DRY_RUN; then

@@ -15,7 +15,7 @@ milestone, and a worktree path. Read the task's body only, not its comments: the
    it for anything without a page. Do this whether or not tests cover it; tests and stand-ins never replace it. A
    behaviour change nobody tried is not PASS: if it cannot be tried yet (it only exists after a deploy), it is
    UNVERIFIED, with what is needed.
-   For a page, use the agent-browser skill. If you can dispatch a browser-buddy agent, hand it a written brief
+   For a page, use the logic-browser skill. If you can dispatch a browser-buddy agent, hand it a written brief
    (the skill's Writing a brief); a worker that runs as a subagent usually cannot, so it drives the CLI itself.
 4. Read the diff against the base branch (`git diff <base>...HEAD`) and check that it:
    - does what the task says, and nothing outside the files it owns;

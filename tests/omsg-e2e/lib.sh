@@ -16,7 +16,7 @@ set -e
 
 E2E_DIR="$(dirname "$(realpath "${BASH_SOURCE[0]}")")"
 REPO="$(cd "$E2E_DIR/../.." && pwd)"
-OMSG_BIN="$REPO/plugins/omnilogic-labs/bin/omsg"
+OMSG_BIN="$REPO/plugins/logic-fm/bin/omsg"
 
 say() { echo "[$(date +%T)] $*" >&2; }
 # fail: stop the hosts this run started (their pids are the live/ files in
@@ -93,8 +93,8 @@ run_host() {
       < /dev/null > "$S/runs/$tag.jsonl" 2> "$S/runs/$tag.err"
   elif [ "$host" = claude ]; then
     # This checkout's plugin, with the installed copy disabled for the run.
-    env "${envs[@]}" timeout "$limit" claude -p "$prompt" --plugin-dir "$REPO/plugins/omnilogic-labs" \
-      --settings '{"enabledPlugins":{"omnilogic-labs@omnikit":false}}' \
+    env "${envs[@]}" timeout "$limit" claude -p "$prompt" --plugin-dir "$REPO/plugins/logic-fm" \
+      --settings '{"enabledPlugins":{"logic-fm@omnikit":false}}' \
       --permission-mode bypassPermissions --output-format stream-json --verbose \
       < /dev/null > "$S/runs/$tag.jsonl" 2> "$S/runs/$tag.err"
     jq -r 'select(.type == "result") | .result // ""' "$S/runs/$tag.jsonl" > "$S/runs/$tag.last" 2> /dev/null || true

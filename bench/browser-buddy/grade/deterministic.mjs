@@ -38,7 +38,7 @@ for (const f of await readdir(TASKS_DIR)) {
   tasks[t.id] = t;
 }
 
-// Every agent-browser invocation the trial issued, plus which files it Read.
+// Every browser CLI invocation (logic-browser, or upstream agent-browser) the trial issued, plus which files it Read.
 function toolTrace(streamText) {
   const commands = [];
   const readPaths = [];
@@ -68,7 +68,7 @@ function toolTrace(streamText) {
 }
 
 function processMetrics(trace) {
-  const ab = trace.commands.filter((c) => /\bagent-browser\b/.test(c));
+  const ab = trace.commands.filter((c) => /\b(logic|agent)-browser\b/.test(c));
   const joined = ab.join("\n");
   const closeCmds = ab.filter((c) => /\bclose\b/.test(c));
   const sessioned = ab.filter((c) => /--session[= ]/.test(c));

@@ -35,7 +35,7 @@ When a task's checks need a page, the builder or verifier tries it in the browse
 against a URL. You do not drive the browser or dispatch
 browser-buddy for a worker; a worker that needs the app running starts it.
 
-- Codex: a worker running as a subagent usually cannot start another, so it drives the agent-browser CLI
+- Codex: a worker running as a subagent usually cannot start another, so it drives the logic-browser CLI
   itself. Where a worker can dispatch the `browser-buddy` agent, it hands it a written brief instead.
 
 ## The index reader

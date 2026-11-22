@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const SCRIPT = join(import.meta.dir, "../plugins/omnilogic-labs/bin/logic-wt");
+const SCRIPT = join(import.meta.dir, "../plugins/logic-fm/bin/logic-wt");
 
 let root = "";
 let repo = "";

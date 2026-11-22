@@ -15,7 +15,7 @@ set -e
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
-AGENT_FILE="$REPO/plugins/omnilogic-labs/agents/browser-buddy.md"
+AGENT_FILE="$REPO/plugins/logic-fm/agents/browser-buddy.md"
 
 REPS=1
 JOBS=3
@@ -94,8 +94,8 @@ command -v claude > /dev/null || {
   echo "claude CLI is required" >&2
   exit 1
 }
-command -v agent-browser > /dev/null || {
-  echo "agent-browser is required" >&2
+command -v logic-browser > /dev/null || {
+  echo "logic-browser is required (bash install.sh)" >&2
   exit 1
 }
 
@@ -164,7 +164,7 @@ run_trial() {
         "description":"Autonomous browser operator under evaluation.",
         "prompt":$body,
         "tools":["Bash","Read","Write","Glob","Grep"],
-        "skills":["agent-browser"]
+        "skills":["logic-browser"]
       }}')"
 
   local -a effort_flag=()
@@ -200,7 +200,7 @@ run_trial() {
   kill "$server_pid" 2> /dev/null || true
   wait "$server_pid" 2> /dev/null || true
 
-  # Any agent-browser session this trial opened but did not close is a leak.
+  # Any browser session this trial opened but did not close is a leak.
   # Detect it, record it, then clean it up so the machine does not accumulate Chrome.
   local leaked=0
   local sessions
@@ -208,12 +208,12 @@ run_trial() {
     | sed -E 's/--session[= ]+//' | sort -u || true)"
   if [ -n "$sessions" ]; then
     local live
-    live="$(agent-browser session list 2> /dev/null || true)"
+    live="$(logic-browser session list 2> /dev/null || true)"
     while IFS= read -r s; do
       [ -n "$s" ] || continue
       if printf '%s' "$live" | grep -qF -- "$s"; then
         leaked=$((leaked + 1))
-        agent-browser --session "$s" close > /dev/null 2>&1 || true
+        logic-browser --session "$s" close > /dev/null 2>&1 || true
       fi
     done <<< "$sessions"
   fi

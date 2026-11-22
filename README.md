@@ -4,10 +4,10 @@ A Claude Code plugin marketplace that also installs its skills for Codex and Ant
 
 ## Skills
 
-One plugin, `omnilogic-labs`, carries every skill and agent. In Claude Code they are namespaced `omnilogic-labs:<name>`.
+One plugin, `logic-fm` (shown as logic.fm), carries every skill and agent. In Claude Code they are namespaced `logic-fm:<name>`.
 
 - `apollo`: Apollo.io people and company search and enrichment, with credit spend kept explicit
-- `agent-browser`: drive Vercel's [agent-browser](https://github.com/vercel-labs/agent-browser) CLI
+- `logic-browser`: drive Vercel's [agent-browser](https://github.com/vercel-labs/agent-browser) CLI through the `logic-browser` command, a wrapper that guards mistyped flags
 - `artistic-vision`: Gemini image generation and editing, Sharp local processing
 - `bughunt`: dispatch bughunter agents that each find, fix and retest a bug in their own worktree
 - `coordinator`: run multi-step work through planner, builder, and verifier agents
@@ -25,7 +25,7 @@ Agents: `planner`, `builder`, `verifier`, `browser-buddy`, `bughunter`, and `ext
 
 A kit is a smaller plugin built from the same sources, for a machine that should not carry everything. The default install stays the whole plugin.
 
-- `essentials` (plugin `omnilogic-labs-essentials`): for people who are not developers. It holds `plain-writing`, `artistic-vision`, `agent-browser` and the `browser-buddy` agent, and no hooks. Its `agent-browser` skill assumes the browser is already installed on the machine and never tells the agent to run `setup-browser-buddy.sh`.
+- `essentials` (plugin `logic-fm-essentials`): for people who are not developers. It holds `plain-writing`, `artistic-vision`, `logic-browser` and the `browser-buddy` agent, and no hooks. Its `logic-browser` skill assumes the browser is already installed on the machine and never tells the agent to run `setup-browser-buddy.sh`.
 
 ## Install
 
@@ -40,15 +40,15 @@ bash install.sh
 
 | Tool            | How it installs                                                                                     |
 | --------------- | --------------------------------------------------------------------------------------------------- |
-| Claude Code     | `omnilogic-labs@omnikit` plugin from this clone's `omnikit` marketplace                             |
+| Claude Code     | `logic-fm@omnikit` plugin from this clone's `omnikit` marketplace                             |
 | Codex CLI       | skill links in `~/.agents/skills`, agent links in `~/.codex/agents`, into `dist/codex`              |
 | Antigravity CLI | skill links in `~/.gemini/config/skills`, agent links in `~/.gemini/config/agents`, into `dist/agy` |
 
-The installer runs `bun run build` first, then links. It picks every tool it finds on PATH and says which ones it skipped. Other flags: `--claude`, `--codex`, `--agy` (one tool only), `--browser` (also set up agent-browser and Chrome), `--force`, `--check`, `--help`. `OMNIKIT_OS=linux|wsl|macos|windows` overrides the detected OS. Re-run after a `git pull` or any `src/` edit, and restart open Claude Code, Codex, and agy sessions so they rescan.
+The installer runs `bun run build` first, then links. It picks every tool it finds on PATH and says which ones it skipped. Other flags: `--claude`, `--codex`, `--agy` (one tool only), `--browser` (also set up logic-browser and Chrome), `--force`, `--check`, `--help`. `OMNIKIT_OS=linux|wsl|macos|windows` overrides the detected OS. Each run also removes what earlier versions installed under old names: the old Claude Code plugins, an `agent-browser` link of ours in `~/.local/bin`, and our old `agent-browser` skill folders. Re-run after a `git pull` or any `src/` edit, and restart open Claude Code, Codex, and agy sessions so they rescan.
 
 Run the installer from the main checkout, not a worktree: Claude Code's marketplace points at whichever clone ran it.
 
-`bash install.sh --kit essentials` installs a kit instead of everything: the `omnilogic-labs-essentials@omnikit` plugin for Claude Code, and only the kit's skills and agents for Codex and agy (from the same `dist/` trees as the whole install). One kit at a time: installing a kit removes the whole plugin and its links, and a plain `bash install.sh` removes the kit again. `bun run verify -- --kit essentials` checks a kit install.
+`bash install.sh --kit essentials` installs a kit instead of everything: the `logic-fm-essentials@omnikit` plugin for Claude Code, and only the kit's skills and agents for Codex and agy (from the same `dist/` trees as the whole install). One kit at a time: installing a kit removes the whole plugin and its links, and a plain `bash install.sh` removes the kit again. `bun run verify -- --kit essentials` checks a kit install.
 
 ### Windows
 
@@ -82,7 +82,7 @@ Success is exit 0 and a last stdout line of `summary pass=<n> fail=0 skip=0`. Ea
 
 - Build: `build-fresh` runs `bun run build:check`, so generated trees that differ from `src/` fail.
 - Install: `install-check` runs `install.sh --check` and fails on missing, stale, legacy, or nested links and on a `dist/` built for another OS.
-- Claude Code: the marketplace points at the main checkout, the plugin is enabled with no stale copies, and the `system/init` event of `claude -p --output-format stream-json --verbose` lists every skill and agent as `omnilogic-labs:<name>`, with no unprefixed copies and the `mcp__omnilogic-labs__external_worker` tool.
+- Claude Code: the marketplace points at the main checkout, the plugin is enabled with no stale copies, and the `system/init` event of `claude -p --output-format stream-json --verbose` lists every skill and agent as `logic-fm:<name>`, with no unprefixed copies and the `mcp__logic-fm__external_worker` tool.
 - Codex and agy: every skill is linked, no skill folder holds a nested `SKILL.md`, no legacy links remain, and every agent is linked. With `--ask`, one model query per tool must name every skill.
 
 What each tool should see:
@@ -112,7 +112,7 @@ bun install
 
 ### The build
 
-Skills and agents are written once under `src/` and compiled for each host. Edit `src/` and `scripts/build/hosts.ts` (models, efforts, tool names), `scripts/build/os.ts` (OS values) or `scripts/build/kits.ts` (which skills and agents each kit carries). Never edit the generated trees: `plugins/omnilogic-labs/{skills,agents}`, each kit's `plugins/<kit plugin>/{skills,agents,bin}`, root `skills/`, and `dist/`.
+Skills and agents are written once under `src/` and compiled for each host. Edit `src/` and `scripts/build/hosts.ts` (models, efforts, tool names), `scripts/build/os.ts` (OS values) or `scripts/build/kits.ts` (which skills and agents each kit carries). Never edit the generated trees: `plugins/logic-fm/{skills,agents}`, each kit's `plugins/<kit plugin>/{skills,agents,bin}`, root `skills/`, and `dist/`.
 
 ```bash
 bun run build         # regenerate every tree
@@ -122,8 +122,8 @@ bun test              # run the compiler tests (bun run test)
 
 What it writes:
 
-- `plugins/omnilogic-labs/`: the Claude Code plugin, committed, rendered for every OS.
-- `plugins/omnilogic-labs-essentials/`: the essentials kit's Claude Code plugin, committed, rendered for every OS as the kit. Its `bin/agent-browser` is a copy of the whole plugin's; its `.claude-plugin/plugin.json` and `README.md` are hand-written.
+- `plugins/logic-fm/`: the Claude Code plugin, committed, rendered for every OS.
+- `plugins/logic-fm-essentials/`: the essentials kit's Claude Code plugin, committed, rendered for every OS as the kit. Its `bin/logic-browser` is a copy of the whole plugin's; its `.claude-plugin/plugin.json` and `README.md` are hand-written.
 - `skills/`: the portable copy `npx skills` installs, committed. Each skill is a short dispatcher `SKILL.md` plus `platforms/<host>.md` bodies, so one install serves Claude Code, Codex, and agy.
 - `dist/codex` and `dist/agy`: gitignored, rendered for this machine's OS (recorded in `dist/<host>/.os`). Codex agents are TOML; agy agents are Markdown.
 
@@ -137,7 +137,7 @@ Template syntax, in any `src/` Markdown file:
 
 `bun run verify` also runs the build check, so a stale tree fails it. Commit regenerated trees with the `src/` change that caused them.
 
-The skill folders of `plugins/omnilogic-labs` that carry a `package.json` are workspace members; a kit's copies are not, and resolve their packages from the root `node_modules`. The root package is private and not published to npm; distribution happens via the Git repo itself (see Install above).
+The skill folders of `plugins/logic-fm` that carry a `package.json` are workspace members; a kit's copies are not, and resolve their packages from the root `node_modules`. The root package is private and not published to npm; distribution happens via the Git repo itself (see Install above).
 
 ## Repository Structure
 
@@ -147,8 +147,8 @@ omnikit/
   .claude-plugin/marketplace.json   # Claude Code marketplace manifest
   src/                              # Source of every skill and agent: edit here
   scripts/build/                    # Compiler, hosts.ts and os.ts tables, tests
-  plugins/omnilogic-labs/           # The plugin: generated skills/ and agents/, plus bin/, evals/
-  plugins/omnilogic-labs-essentials/ # The essentials kit: generated skills/, agents/, bin/
+  plugins/logic-fm/           # The plugin: generated skills/ and agents/, plus bin/, evals/
+  plugins/logic-fm-essentials/ # The essentials kit: generated skills/, agents/, bin/
   skills/                           # Generated portable copy for npx skills
   dist/                             # Generated Codex and agy trees (gitignored)
   install.sh                        # Installs into Claude Code, Codex, and agy

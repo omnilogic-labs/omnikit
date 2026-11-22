@@ -3,7 +3,7 @@
 # skill with omsg, and the bytes omsg prints in the common cases.
 #
 # Removed (from <base>, default the last commit before omsg landed): the
-# mcp__omnilogic-labs__inbox tool definition as the model sees it (name,
+# mcp__logic-fm__inbox tool definition as the model sees it (name,
 # description and input schema as compact JSON) and the inbox skill's listing
 # line. Added: the omsg skill's listing line and, in Claude, the mail rule told
 # once per session. Tokens are estimated at 4 bytes per token.
@@ -13,8 +13,8 @@ base="${1:-$(git -C "$REPO" log --format=%H -1 --grep='^Add omsg core' main)^}"
 git -C "$REPO" rev-parse -q --verify "$base" > /dev/null || fail "no base commit $base"
 setup tokens
 
-git -C "$REPO" show "$base:plugins/omnilogic-labs/hooks/register.tsx" > "$S/old-register.tsx"
-git -C "$REPO" show "$base:plugins/omnilogic-labs/hooks/inbox.ts" > "$S/old-inbox.ts"
+git -C "$REPO" show "$base:plugins/logic-fm/hooks/register.tsx" > "$S/old-register.tsx"
+git -C "$REPO" show "$base:plugins/logic-fm/hooks/inbox.ts" > "$S/old-inbox.ts"
 # The inbox tool's register call, evaluated with the constants it uses.
 cat > "$S/inbox-tool.ts" << 'EOF'
 const src = await Bun.file(process.argv[2]).text();
@@ -35,7 +35,7 @@ const def = new Function(
 process.stdout.write(
   JSON.stringify({
     description: def.description,
-    name: "mcp__omnilogic-labs__inbox",
+    name: "mcp__logic-fm__inbox",
     parameters: def.inputSchema,
   })
 );
@@ -43,9 +43,9 @@ EOF
 bun "$S/inbox-tool.ts" "$S/old-register.tsx" "$S/old-inbox.ts" > "$S/inbox-tool.json"
 
 desc() { sed -n 's/^description: //p' | head -1; }
-old_skill="- omnilogic-labs:inbox: $(git -C "$REPO" show "$base:src/skills/inbox/SKILL.md" | desc)"
-new_skill="- omnilogic-labs:omsg: $(desc < "$REPO/src/skills/omsg/SKILL.md")"
-rule="$(cd "$REPO" && bun -e 'import { MAIL_RULE } from "./plugins/omnilogic-labs/hooks/mail.ts"; process.stdout.write(MAIL_RULE)')"
+old_skill="- logic-fm:inbox: $(git -C "$REPO" show "$base:src/skills/inbox/SKILL.md" | desc)"
+new_skill="- logic-fm:omsg: $(desc < "$REPO/src/skills/omsg/SKILL.md")"
+rule="$(cd "$REPO" && bun -e 'import { MAIL_RULE } from "./plugins/logic-fm/hooks/mail.ts"; process.stdout.write(MAIL_RULE)')"
 
 b() { printf %s "$1" | wc -c; }
 t() { echo $((($1 + 3) / 4)); }

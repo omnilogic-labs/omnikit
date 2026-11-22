@@ -39,7 +39,7 @@ do that in their own contexts and send back short reports.
 
 The role prompts are in this skill's folder: `roles/planner.md`, `roles/builder.md`, and `roles/verifier.md`.
 
-On Claude Code the same prompts are the plugin's agents: dispatch them by name (`omnilogic-labs:<role>`) with the
+On Claude Code the same prompts are the plugin's agents: dispatch them by name (`logic-fm:<role>`) with the
 Agent tool. Deep is `opus` and fast is `sonnet`.
 
 How to dispatch each role is in `references/hosts.md`; `references/models.md` maps each tier to every host's

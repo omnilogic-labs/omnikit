@@ -14,7 +14,7 @@ set -e
 # Usage: skill-stats.sh [--strict [skill]]
 
 REPO="$(cd "$(dirname "$(realpath "${BASH_SOURCE[0]}")")/.." && pwd)"
-PLUGIN="$REPO/plugins/omnilogic-labs"
+PLUGIN="$REPO/plugins/logic-fm"
 SYNTAX='subagent_type|SendMessage|TodoWrite|AskUserQuestion|mcp__|the (Agent|Task|Skill|Bash|Read|Write|Edit) tool'
 PORTABLE=" name description license compatibility metadata allowed-tools "
 MAX_DESC=300

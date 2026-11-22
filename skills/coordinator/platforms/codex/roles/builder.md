@@ -18,7 +18,7 @@ reply.
    anything without a page. Say in your reply what you pressed or ran and what happened. Tests and stand-ins show
    the logic; they never replace trying it. If it truly cannot be tried yet (it only exists after a deploy), mark
    it UNVERIFIED and say what is needed, so the coordinator has it tried after the deploy.
-   For a page, use the agent-browser skill. If you can dispatch a browser-buddy agent, hand it a written brief
+   For a page, use the logic-browser skill. If you can dispatch a browser-buddy agent, hand it a written brief
    (the skill's Writing a brief); a worker that runs as a subagent usually cannot, so it drives the CLI itself.
 5. Stage explicit paths, not everything. Never `git stash`; the stash is shared by every worktree.
 6. Commit on your branch. The subject says what changed, in the imperative; the body says why when the diff

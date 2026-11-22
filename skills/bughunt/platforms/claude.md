@@ -26,7 +26,7 @@ For each hunter:
 2. Pick a browser session name, `hunt-<n>`, unique to that hunter.
 3. Dispatch one `bughunter` agent in the background, all hunters in one message so they run in parallel.
 
-On Claude Code: Agent with `subagent_type: "omnilogic-labs:bughunter"` (fast tier, `sonnet`).
+On Claude Code: Agent with `subagent_type: "logic-fm:bughunter"` (fast tier, `sonnet`).
 Do not use `isolation: "worktree"`; the hunter works in the worktree you made.
 
 Each prompt names only these:

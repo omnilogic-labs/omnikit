@@ -1,5 +1,5 @@
 #!/bin/bash
-# Verify that Claude Code, Codex, and agy see the omnilogic-labs skills.
+# Verify that Claude Code, Codex, and agy see the logic-fm skills.
 #
 #   bash scripts/verify-install.sh          deterministic checks only
 #   bash scripts/verify-install.sh --ask    also ask each tool's model
@@ -13,7 +13,7 @@
 # the omsg hooks in Codex's and agy's hooks files.
 #
 # --kit <name> checks an install made with install.sh --kit <name>: the
-# omnilogic-labs-<name> plugin, and only that kit's skills and agents.
+# logic-fm-<name> plugin, and only that kit's skills and agents.
 #
 # --ask runs one prompt per tool (claude, codex, agy) and checks that each
 # answer names every skill. It costs a few model calls and up to a few minutes.
@@ -24,8 +24,8 @@
 set -e
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
-PLUGIN_DIR="$REPO_ROOT/plugins/omnilogic-labs"
-NS="omnilogic-labs"
+PLUGIN_DIR="$REPO_ROOT/plugins/logic-fm"
+NS="logic-fm"
 PLUGIN_ID="$NS@omnikit"
 WORKER_TOOL="mcp__${NS}__external_worker"
 AGENTS_SKILLS_DIR="$HOME/.agents/skills"
@@ -76,7 +76,7 @@ has() { command -v "$1" > /dev/null 2>&1; }
 [ "$KIT" = full ] && KIT=""
 INSTALL_ARGS=()
 if [ -n "$KIT" ]; then
-  NS="omnilogic-labs-$KIT"
+  NS="logic-fm-$KIT"
   PLUGIN_ID="$NS@omnikit"
   PLUGIN_DIR="$REPO_ROOT/plugins/$NS"
   INSTALL_ARGS=(--kit "$KIT")
@@ -370,9 +370,8 @@ check_on_path() {
   fi
 }
 
-# logic-wt (full kit only) and logic-browser, the plugin's bin/agent-browser
-# under its own name (every kit that carries it), are on PATH as links into the
-# installed plugin's bin/.
+# logic-wt (full kit only) and logic-browser (every kit that carries it) are on
+# PATH as links into the installed plugin's bin/.
 check_commands() {
   say ""
   say "Commands"
@@ -381,10 +380,10 @@ check_commands() {
   else
     check_on_path logic-wt
   fi
-  if [ -f "$PLUGIN_DIR/bin/agent-browser" ]; then
-    check_on_path logic-browser agent-browser
+  if [ -f "$PLUGIN_DIR/bin/logic-browser" ]; then
+    check_on_path logic-browser
   else
-    result skip logic-browser-path "this kit does not carry agent-browser"
+    result skip logic-browser-path "this kit does not carry logic-browser"
   fi
 }
 

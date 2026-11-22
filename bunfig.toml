@@ -6,5 +6,5 @@ linker = "hoisted"
 
 [test]
 # A mod's hook tests import 'claude-code/testing', which only
-# `claude plugin test plugins/omnilogic-labs` provides; bun test skips them.
+# `claude plugin test plugins/logic-fm` provides; bun test skips them.
 pathIgnorePatterns = ["plugins/*/hooks/**"]

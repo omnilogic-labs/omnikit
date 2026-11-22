@@ -266,7 +266,7 @@ describe("--os", () => {
     for (const os of ["linux", "windows", "any"] as OsTarget[]) {
       const out = await tmp();
       expect(await build(join(FIX, "src"), out, os)).toEqual([]);
-      const claude = await readFile(join(out, "plugins/omnilogic-labs", fixtureOs), "utf8");
+      const claude = await readFile(join(out, "plugins/logic-fm", fixtureOs), "utf8");
       expect(claude).toContain("On Windows (Git Bash):\n\nRun the helper from Git Bash");
       for (const h of ["codex", "agy"]) {
         const dist = await readFile(join(out, "dist", h, fixtureOs), "utf8");
@@ -278,7 +278,7 @@ describe("--os", () => {
         }
         if (os === "any") expect(dist).toBe(claude);
       }
-      expect(await stat(join(out, "plugins/omnilogic-labs/.os")).catch(() => null)).toBeNull();
+      expect(await stat(join(out, "plugins/logic-fm/.os")).catch(() => null)).toBeNull();
     }
   });
 
@@ -371,11 +371,11 @@ describe("--os", () => {
   };
   const distOs = (out: string, h: string) => readFile(join(out, "dist", h, ".os"), "utf8");
   const claudeAnyOs = async (out: string) => {
-    const claude = await readFile(join(out, "plugins/omnilogic-labs", fixtureOs), "utf8");
+    const claude = await readFile(join(out, "plugins/logic-fm", fixtureOs), "utf8");
     expect(claude).toContain("On Windows (Git Bash):");
     const portable = await readFile(join(out, fixtureOs), "utf8");
     expect(portable).toContain("On Windows (Git Bash):");
-    expect(await stat(join(out, "plugins/omnilogic-labs/.os")).catch(() => null)).toBeNull();
+    expect(await stat(join(out, "plugins/logic-fm/.os")).catch(() => null)).toBeNull();
     expect(await stat(join(out, "skills/.os")).catch(() => null)).toBeNull();
   };
 
@@ -462,7 +462,7 @@ describe("frontmatter filtering", () => {
       const { out, errors } = await compile(join(FIX, "src"));
       expect(errors).toEqual([]);
       const agy = out.get("dist/agy/skills/demo/SKILL.md")!.data as string;
-      const claude = out.get("plugins/omnilogic-labs/skills/demo/SKILL.md")!.data as string;
+      const claude = out.get("plugins/logic-fm/skills/demo/SKILL.md")!.data as string;
       expect(agy).not.toContain("license:");
       expect(agy).not.toContain("author:");
       expect(claude).toContain("license: MIT");
@@ -505,10 +505,10 @@ describe("agents", () => {
     expect(errors).toEqual([]);
     const get = (p: string) => out.get(p)?.data as string | undefined;
 
-    const claudePlanner = get("plugins/omnilogic-labs/agents/planner.md")!;
+    const claudePlanner = get("plugins/logic-fm/agents/planner.md")!;
     expect(claudePlanner).toContain("model: opus\n");
     expect(claudePlanner).not.toContain("tier:");
-    const helper = get("plugins/omnilogic-labs/agents/helper.md")!;
+    const helper = get("plugins/logic-fm/agents/helper.md")!;
     expect(helper).toContain("model: haiku\n");
     expect(helper).toContain("effort: low\n");
     expect(helper).toContain("tools: Read\n");
@@ -566,7 +566,7 @@ describe("build and check", () => {
     const out = await tmp();
     expect(await build(join(FIX, "src"), out)).toEqual([]);
     for (const p of [
-      "plugins/omnilogic-labs/agents/planner.md",
+      "plugins/logic-fm/agents/planner.md",
       "dist/codex/agents/planner.toml",
       "dist/agy/agents/planner.md",
     ]) {
@@ -583,29 +583,27 @@ describe("build and check", () => {
       Bun.spawnSync(["bun", BUILD, "--src", join(FIX, "src"), "--out", o, "--check"]);
     expect(check(out).exitCode).toBe(0);
 
-    await writeFile(join(out, "plugins/omnilogic-labs/agents/planner.md"), "stale\n");
-    await writeFile(join(out, "plugins/omnilogic-labs/skills/demo/extra.md"), "extra\n");
-    await rm(join(out, "plugins/omnilogic-labs/skills/demo/references/plain.md"));
+    await writeFile(join(out, "plugins/logic-fm/agents/planner.md"), "stale\n");
+    await writeFile(join(out, "plugins/logic-fm/skills/demo/extra.md"), "extra\n");
+    await rm(join(out, "plugins/logic-fm/skills/demo/references/plain.md"));
     const p = check(out);
     expect(p.exitCode).toBe(1);
     const listed = p.stdout.toString();
-    expect(listed).toContain("plugins/omnilogic-labs/agents/planner.md");
-    expect(listed).toContain("plugins/omnilogic-labs/skills/demo/extra.md");
-    expect(listed).toContain("plugins/omnilogic-labs/skills/demo/references/plain.md");
+    expect(listed).toContain("plugins/logic-fm/agents/planner.md");
+    expect(listed).toContain("plugins/logic-fm/skills/demo/extra.md");
+    expect(listed).toContain("plugins/logic-fm/skills/demo/references/plain.md");
     expect(await diffCommittedTrees(out, out)).toEqual([]);
   });
 
   test("a rebuild wipes only the generated dirs", async () => {
     const out = await tmp();
-    await Bun.write(join(out, "plugins/omnilogic-labs/README.md"), "keep\n");
-    await Bun.write(join(out, "plugins/omnilogic-labs/skills/gone/SKILL.md"), "old\n");
+    await Bun.write(join(out, "plugins/logic-fm/README.md"), "keep\n");
+    await Bun.write(join(out, "plugins/logic-fm/skills/gone/SKILL.md"), "old\n");
     await Bun.write(join(out, "dist/other/keep.txt"), "keep\n");
     expect(await build(join(FIX, "src"), out)).toEqual([]);
-    expect(await readFile(join(out, "plugins/omnilogic-labs/README.md"), "utf8")).toBe("keep\n");
+    expect(await readFile(join(out, "plugins/logic-fm/README.md"), "utf8")).toBe("keep\n");
     expect(await readFile(join(out, "dist/other/keep.txt"), "utf8")).toBe("keep\n");
-    expect(
-      await stat(join(out, "plugins/omnilogic-labs/skills/gone")).catch(() => null)
-    ).toBeNull();
+    expect(await stat(join(out, "plugins/logic-fm/skills/gone")).catch(() => null)).toBeNull();
   });
 });
 
@@ -629,7 +627,7 @@ describe("portable root skills/", () => {
     expect(body).toContain("Any other agent: `platforms/codex.md`");
     expect(body).toContain("ignore the other platform files");
     expect(body).toContain("When `platforms/<host>/<path>` exists");
-    const claude = g("plugins/omnilogic-labs/skills/demo/SKILL.md") as string;
+    const claude = g("plugins/logic-fm/skills/demo/SKILL.md") as string;
     expect(g("skills/demo/platforms/claude.md")).toBe(
       claude.split(/^---\n/m)[2].replace(/^\n+/, "")
     );
@@ -663,10 +661,7 @@ describe("portable root skills/", () => {
     const check = () =>
       Bun.spawnSync(["bun", BUILD, "--src", join(FIX, "src"), "--out", out, "--check"]);
     expect(check().exitCode).toBe(0);
-    for (const p of [
-      "skills/demo/scripts/run.sh",
-      "plugins/omnilogic-labs/skills/demo/scripts/run.sh",
-    ]) {
+    for (const p of ["skills/demo/scripts/run.sh", "plugins/logic-fm/skills/demo/scripts/run.sh"]) {
       await chmod(join(out, p), 0o644);
       const res = check();
       expect(res.exitCode).toBe(1);
@@ -779,10 +774,10 @@ describe("kits", () => {
     expect(kitsFor(join(FIX, "src"))).toEqual([]);
   });
 
-  test("the essentials kit: its skills, browser-buddy, the agent-browser wrapper, no setup script", async () => {
+  test("the essentials kit: its skills, browser-buddy, the logic-browser wrapper, no setup script", async () => {
     const { out, errors } = await compile(SRC);
     expect(errors).toEqual([]);
-    const root = "plugins/omnilogic-labs-essentials/";
+    const root = "plugins/logic-fm-essentials/";
     const top = new Set(
       [...out.keys()]
         .filter((k) => k.startsWith(root))
@@ -790,9 +785,9 @@ describe("kits", () => {
     );
     expect([...top].sort()).toEqual([
       "agents/browser-buddy.md",
-      "bin/agent-browser",
-      "skills/agent-browser",
+      "bin/logic-browser",
       "skills/artistic-vision",
+      "skills/logic-browser",
       "skills/plain-writing",
     ]);
     const kitText = [...out.entries()]
@@ -800,7 +795,7 @@ describe("kits", () => {
       .map(([, v]) => (typeof v.data === "string" ? v.data : new TextDecoder().decode(v.data)))
       .join("\n");
     expect(kitText).not.toContain("setup-browser-buddy");
-    expect(out.get(`${HOSTS.claude.root}/skills/agent-browser/SKILL.md`)!.data).toContain(
+    expect(out.get(`${HOSTS.claude.root}/skills/logic-browser/SKILL.md`)!.data).toContain(
       "setup-browser-buddy"
     );
   });

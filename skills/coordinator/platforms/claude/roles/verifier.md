@@ -15,10 +15,10 @@ milestone, and a worktree path. Read the task's body only, not its comments: the
    it for anything without a page. Do this whether or not tests cover it; tests and stand-ins never replace it. A
    behaviour change nobody tried is not PASS: if it cannot be tried yet (it only exists after a deploy), it is
    UNVERIFIED, with what is needed.
-   For a page, dispatch the browser-buddy agent (Agent, `subagent_type: "omnilogic-labs:browser-buddy"`)
+   For a page, dispatch the browser-buddy agent (Agent, `subagent_type: "logic-fm:browser-buddy"`)
    with a written brief: the URL, already running; the goal; the flows to try; any login as a file path or state
-   file; what counts as done; and what to report (the agent-browser skill, Writing a brief). Drive the
-   agent-browser CLI yourself only for a look of one or two commands. Write the brief from the task, not from
+   file; what counts as done; and what to report (the logic-browser skill, Writing a brief). Drive the
+   logic-browser CLI yourself only for a look of one or two commands. Write the brief from the task, not from
    the builder's reply.
 4. Read the diff against the base branch (`git diff <base>...HEAD`) and check that it:
    - does what the task says, and nothing outside the files it owns;

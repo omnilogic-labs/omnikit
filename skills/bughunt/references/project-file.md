@@ -28,7 +28,7 @@ hunter treats a missing field as "not allowed" or "not available", never as a gu
 These hold in every project. A project file may make them stricter, never looser.
 
 - Never print, echo, log, screenshot or commit a secret. Read it inside the command that uses it:
-  `agent-browser fill @e3 "$(cat <secret file>)"`.
+  `logic-browser fill @e3 "$(cat <secret file>)"`.
 - Never do anything destructive to production data: no deletes, no bulk edits, no writes through a database
   shell. Reads go through a read-only session. Creating ordinary records through the product's own UI, as a
   person testing would (a board, a test account), is fine on a live target unless the project file says otherwise.

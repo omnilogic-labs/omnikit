@@ -22,7 +22,7 @@ export interface RenderOptions {
   file: string;
   /** Every known host name. */
   hosts: readonly string[];
-  /** Kit being rendered (see kits.ts); "full" (the default) is the whole omnilogic-labs plugin. */
+  /** Kit being rendered (see kits.ts); "full" (the default) is the whole logic-fm plugin. */
   kit?: string;
   /** Every known kit name, "full" included. Defaults to ["full"]. */
   kits?: readonly string[];

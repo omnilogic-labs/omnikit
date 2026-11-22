@@ -4,11 +4,11 @@ Cross-platform agent skills by Omnilogic Labs, for Claude Code, Codex, and Antig
 
 ## Layout
 
-- `src/skills/` and `src/agents/` are the source. Edit there, never the generated output: `plugins/omnilogic-labs/{skills,agents}`, root `skills/`, and `dist/`
+- `src/skills/` and `src/agents/` are the source. Edit there, never the generated output: `plugins/logic-fm/{skills,agents}`, root `skills/`, and `dist/`
 - `scripts/build/` is the compiler; `hosts.ts` is the one table of per-host models and tools, `os.ts` the OS table, `kits.ts` the kit table
 - `bun run build` regenerates every tree; run it after any `src/` or `scripts/build/` change. Committed trees are always any-OS; `dist/` follows `OMNIKIT_OS`, else the OS in `dist/*/.os`, else the detected OS, and `--os` overrides. `bun run build:check` and `bun run verify` fail on stale output
-- `plugins/omnilogic-labs/` is the whole plugin: generated `skills/` and `agents/`, plus `bin/` (including `bin/omsg` and `bin/logic-wt`, which install.sh links into `~/.local/bin`), `omsg/`, `evals/`
-- `plugins/omnilogic-labs-essentials/` is the essentials kit for people who are not developers: `plain-writing`, `artistic-vision`, `agent-browser` and `browser-buddy`, no hooks. Its `skills/`, `agents/` and `bin/` are generated; `<!-- @if kit:essentials -->` and `<!-- @if kit:full -->` tell the trees apart. `install.sh --kit essentials` installs it instead of the whole plugin; one kit at a time
+- `plugins/logic-fm/` is the whole plugin: generated `skills/` and `agents/`, plus `bin/` (including `bin/omsg`, `bin/logic-wt` and `bin/logic-browser`, which install.sh links into `~/.local/bin`), `omsg/`, `evals/`
+- `plugins/logic-fm-essentials/` is the essentials kit for people who are not developers: `plain-writing`, `artistic-vision`, `logic-browser` and `browser-buddy`, no hooks. Its `skills/`, `agents/` and `bin/` are generated; `<!-- @if kit:essentials -->` and `<!-- @if kit:full -->` tell the trees apart. `install.sh --kit essentials` installs it instead of the whole plugin; one kit at a time
 - `skills/` is the committed portable copy for `npx skills` (a dispatcher plus `platforms/<host>.md`); `dist/` is gitignored, built per machine
 - `.claude-plugin/marketplace.json` is the marketplace manifest; it lists both plugins
 - `install.sh` is the single install path; `scripts/skill-stats.sh` checks budgets
@@ -16,7 +16,7 @@ Cross-platform agent skills by Omnilogic Labs, for Claude Code, Codex, and Antig
 ## Skills
 
 - apollo: Apollo.io people and company search and enrichment, credit-aware
-- agent-browser: drive the agent-browser CLI
+- logic-browser: drive Vercel's agent-browser CLI through the `logic-browser` wrapper (`bin/logic-browser`)
 - artistic-vision: Gemini image generation and editing, Sharp processing
 - bughunt: dispatch bughunter agents, each in its own worktree, and collect what they found and fixed
 - coordinator: run multi-step work through planner, builder, and verifier agents

@@ -18,8 +18,8 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
 
 ## Claude Code
 
-- Dispatch the plugin agents by name with the Agent tool, `subagent_type: "omnilogic-labs:<role>"`
-  (for example `omnilogic-labs:builder`).
+- Dispatch the plugin agents by name with the Agent tool, `subagent_type: "logic-fm:<role>"`
+  (for example `logic-fm:builder`).
 - Set `model` on the call to the tier's model: `opus` for deep, `sonnet` for fast. The agents
   already default to the deep tier for the planner and the fast tier for the builder and verifier, so override the
   model only for a complicated build or a milestone review.
@@ -37,7 +37,7 @@ When a task's checks need a page, the builder or verifier tries it in the browse
 against a URL. You do not drive the browser or dispatch
 browser-buddy for a worker; a worker that needs the app running starts it.
 
-- Claude Code: the builder and verifier dispatch `omnilogic-labs:browser-buddy` themselves with a written brief
+- Claude Code: the builder and verifier dispatch `logic-fm:browser-buddy` themselves with a written brief
   (URL, goal, flows, login as a file path, what counts as done, what to report) and get a short report back.
 
 ## The index reader
@@ -62,7 +62,7 @@ work.
 
 ## External workers
 
-Any role can be run by Codex or agy. Dispatch one `omnilogic-labs:external-runner` agent per job, in the
+Any role can be run by Codex or agy. Dispatch one `logic-fm:external-runner` agent per job, in the
 background when you run several. Tell it `engine` (`codex` or `agy`), the `task`, and the worktree path as `cwd`.
 Optional: `model`, `effort`, `timeoutSec`, and `sandbox` (`none`, the default, so the worker can commit in its
 worktree and reach the network; or `workspace-write`, `read-only`).
@@ -74,6 +74,6 @@ Name a sandbox only when you actually want one, and write it as an explicit sett
 
 The runner shows as a subagent row: open it to see the worker's progress, or run `/workers`. It replies with the
 worker's exit code, job dir and final message, so its reply is the answer. Ignore the separate background task
-notification for the same job. Never call `mcp__omnilogic-labs__external_worker` yourself: from the main conversation it is refused.
+notification for the same job. Never call `mcp__logic-fm__external_worker` yourself: from the main conversation it is refused.
 
 Always pass the worktree path as `cwd`; it defaults to the session root.

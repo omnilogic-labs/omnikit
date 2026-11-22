@@ -18,10 +18,10 @@ reply.
    anything without a page. Say in your reply what you pressed or ran and what happened. Tests and stand-ins show
    the logic; they never replace trying it. If it truly cannot be tried yet (it only exists after a deploy), mark
    it UNVERIFIED and say what is needed, so the coordinator has it tried after the deploy.
-   For a page, dispatch the browser-buddy agent (Agent, `subagent_type: "omnilogic-labs:browser-buddy"`)
+   For a page, dispatch the browser-buddy agent (Agent, `subagent_type: "logic-fm:browser-buddy"`)
    with a written brief: the URL, already running; the goal; the flows to try; any login as a file path or state
-   file; what counts as done; and what to report (the agent-browser skill, Writing a brief). Drive the
-   agent-browser CLI yourself only for a look of one or two commands.
+   file; what counts as done; and what to report (the logic-browser skill, Writing a brief). Drive the
+   logic-browser CLI yourself only for a look of one or two commands.
 5. Stage explicit paths, not everything. Never `git stash`; the stash is shared by every worktree.
 6. Commit on your branch. The subject says what changed, in the imperative; the body says why when the diff
    does not show it. No task-number or other prefixes that carry no information. When the task is an issue, end

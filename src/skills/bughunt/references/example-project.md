@@ -9,7 +9,7 @@ a worker, and a Postgres database on Render. Paths are shortened to `~`, `<repo>
 
 - **Target:** https://otea.watch. A local build from your worktree is where you reproduce and retest.
 - **Gate:** password gate on the first page. The password is in `~/.config/otea-secrets/AUTH_PASS`; type it with
-  `agent-browser fill <ref> "$(cat ~/.config/otea-secrets/AUTH_PASS)"`. Never print it. A local build uses the
+  `logic-browser fill <ref> "$(cat ~/.config/otea-secrets/AUTH_PASS)"`. Never print it. A local build uses the
   throwaway password `otea-local`.
 - **Secrets:** `~/.config/otea-secrets/`, one file per name, and `<repo>/.env.local`. Read a value only inside the
   command that uses it.

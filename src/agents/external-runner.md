@@ -7,7 +7,7 @@ description: >-
 tier: fast
 models: { claude: haiku }
 effort: low
-tools: mcp__omnilogic-labs__external_worker, Bash, Read
+tools: mcp__logic-fm__external_worker, Bash, Read
 hosts: [claude]
 ---
 

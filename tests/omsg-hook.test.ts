@@ -7,11 +7,11 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { main } from "../plugins/omnilogic-labs/omsg/cli";
-import { HOOK_BUDGET, HOOK_MAX } from "../plugins/omnilogic-labs/omsg/hook";
-import { fullName, localHost } from "../plugins/omnilogic-labs/omsg/paths";
+import { main } from "../plugins/logic-fm/omsg/cli";
+import { HOOK_BUDGET, HOOK_MAX } from "../plugins/logic-fm/omsg/hook";
+import { fullName, localHost } from "../plugins/logic-fm/omsg/paths";
 
-const SHIM = join(import.meta.dir, "../plugins/omnilogic-labs/bin/omsg");
+const SHIM = join(import.meta.dir, "../plugins/logic-fm/bin/omsg");
 const FIX = join(import.meta.dir, "fixtures/omsg");
 const fixture = (n: string) => readFileSync(join(FIX, `${n}.json`), "utf8");
 const CODEX_SID = JSON.parse(fixture("codex-session-start")).session_id as string;

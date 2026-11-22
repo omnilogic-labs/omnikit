@@ -38,7 +38,7 @@ For each hunter:
 
 <!-- @if claude -->
 
-On Claude Code: {{tool.agent}} with `{{tool.agentType}}: "omnilogic-labs:bughunter"` (fast tier, `{{tier.fast}}`).
+On Claude Code: {{tool.agent}} with `{{tool.agentType}}: "logic-fm:bughunter"` (fast tier, `{{tier.fast}}`).
 Do not use `isolation: "worktree"`; the hunter works in the worktree you made.
 
 <!-- @endif -->

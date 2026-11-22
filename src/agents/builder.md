@@ -29,13 +29,13 @@ reply.
    the logic; they never replace trying it. If it truly cannot be tried yet (it only exists after a deploy), mark
    it UNVERIFIED and say what is needed, so the coordinator has it tried after the deploy.
    <!-- @if claude -->
-   For a page, dispatch the browser-buddy agent ({{tool.agent}}, `{{tool.agentType}}: "omnilogic-labs:browser-buddy"`)
+   For a page, dispatch the browser-buddy agent ({{tool.agent}}, `{{tool.agentType}}: "logic-fm:browser-buddy"`)
    with a written brief: the URL, already running; the goal; the flows to try; any login as a file path or state
-   file; what counts as done; and what to report (the agent-browser skill, Writing a brief). Drive the
-   agent-browser CLI yourself only for a look of one or two commands.
+   file; what counts as done; and what to report (the logic-browser skill, Writing a brief). Drive the
+   logic-browser CLI yourself only for a look of one or two commands.
    <!-- @endif -->
    <!-- @if codex,agy -->
-   For a page, use the agent-browser skill. If you can dispatch a browser-buddy agent, hand it a written brief
+   For a page, use the logic-browser skill. If you can dispatch a browser-buddy agent, hand it a written brief
    (the skill's Writing a brief); a worker that runs as a subagent usually cannot, so it drives the CLI itself.
    <!-- @endif -->
 5. Stage explicit paths, not everything. Never `git stash`; the stash is shared by every worktree.

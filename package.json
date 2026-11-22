@@ -4,8 +4,8 @@
   "description": "Cross-platform agent skills for Claude Code, Codex, and Antigravity (agy).",
   "private": true,
   "workspaces": [
-    "plugins/omnilogic-labs/skills/artistic-vision",
-    "plugins/omnilogic-labs/skills/agent-browser"
+    "plugins/logic-fm/skills/artistic-vision",
+    "plugins/logic-fm/skills/logic-browser"
   ],
   "packageManager": "bun@1.3.5",
   "author": {
@@ -28,7 +28,7 @@
     "build": "bun scripts/build/build.ts",
     "build:check": "bun scripts/build/build.ts --check",
     "test": "bun test scripts/build tests",
-    "check": "prettier --check . && claude plugin validate --strict . && claude plugin validate --strict plugins/omnilogic-labs && claude plugin validate --strict plugins/omnilogic-labs-essentials"
+    "check": "prettier --check . && claude plugin validate --strict . && claude plugin validate --strict plugins/logic-fm && claude plugin validate --strict plugins/logic-fm-essentials"
   },
   "devDependencies": {
     "happy-dom": "^20.14.6",

@@ -2,23 +2,24 @@
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "omnikit",
   "version": "2.8.0",
-  "description": "Omnilogic Labs agent skills for Claude Code, Codex, and Antigravity (agy).",
+  "description": "logic.fm agent skills for Claude Code, Codex, and Antigravity (agy).",
   "owner": {
     "name": "Omnilogic Labs",
     "url": "https://github.com/omnilogic-labs"
   },
   "plugins": [
     {
-      "name": "omnilogic-labs",
-      "description": "Omnilogic Labs skills and agents for coordinated builds, browsing, images, secrets, hosting, and writing.",
-      "source": "./plugins/omnilogic-labs",
+      "name": "logic-fm",
+      "displayName": "logic.fm",
+      "description": "logic.fm skills and agents for coordinated builds, browsing, images, secrets, hosting, and writing.",
+      "source": "./plugins/logic-fm",
       "category": "development",
       "version": "2.8.0",
       "author": {
         "name": "Omnilogic Labs",
         "url": "https://github.com/omnilogic-labs"
       },
-      "homepage": "https://github.com/omnilogic-labs/omnikit/tree/main/plugins/omnilogic-labs",
+      "homepage": "https://github.com/omnilogic-labs/omnikit/tree/main/plugins/logic-fm",
       "keywords": [
         "browser",
         "automation",
@@ -32,16 +33,17 @@
       ]
     },
     {
-      "name": "omnilogic-labs-essentials",
-      "description": "A small Omnilogic Labs kit for people who are not developers: plain writing, images, and a real browser.",
-      "source": "./plugins/omnilogic-labs-essentials",
+      "name": "logic-fm-essentials",
+      "displayName": "logic.fm essentials",
+      "description": "A small logic.fm kit for people who are not developers: plain writing, images, and a real browser.",
+      "source": "./plugins/logic-fm-essentials",
       "category": "productivity",
       "version": "2.8.0",
       "author": {
         "name": "Omnilogic Labs",
         "url": "https://github.com/omnilogic-labs"
       },
-      "homepage": "https://github.com/omnilogic-labs/omnikit/tree/main/plugins/omnilogic-labs-essentials",
+      "homepage": "https://github.com/omnilogic-labs/omnikit/tree/main/plugins/logic-fm-essentials",
       "keywords": ["browser", "image", "gemini", "writing"]
     }
   ]

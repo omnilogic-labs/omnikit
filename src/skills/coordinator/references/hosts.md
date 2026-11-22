@@ -20,8 +20,8 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
 
 ## Claude Code
 
-- Dispatch the plugin agents by name with the {{tool.agent}} tool, `{{tool.agentType}}: "omnilogic-labs:<role>"`
-  (for example `omnilogic-labs:builder`).
+- Dispatch the plugin agents by name with the {{tool.agent}} tool, `{{tool.agentType}}: "logic-fm:<role>"`
+  (for example `logic-fm:builder`).
 - Set `model` on the call to the tier's model: `{{tier.deep}}` for deep, `{{tier.fast}}` for fast. The agents
   already default to the deep tier for the planner and the fast tier for the builder and verifier, so override the
   model only for a complicated build or a milestone review.
@@ -85,14 +85,14 @@ browser-buddy for a worker; a worker that needs the app running starts it.
 
 <!-- @if claude -->
 
-- Claude Code: the builder and verifier dispatch `omnilogic-labs:browser-buddy` themselves with a written brief
+- Claude Code: the builder and verifier dispatch `logic-fm:browser-buddy` themselves with a written brief
   (URL, goal, flows, login as a file path, what counts as done, what to report) and get a short report back.
 
 <!-- @endif -->
 
 <!-- @if codex,agy -->
 
-- {{host.label}}: a worker running as a subagent usually cannot start another, so it drives the agent-browser CLI
+- {{host.label}}: a worker running as a subagent usually cannot start another, so it drives the logic-browser CLI
   itself. Where a worker can dispatch the `browser-buddy` agent, it hands it a written brief instead.
 
 <!-- @endif -->
@@ -137,7 +137,7 @@ work.
 
 ## External workers
 
-Any role can be run by Codex or agy. Dispatch one `omnilogic-labs:external-runner` agent per job, in the
+Any role can be run by Codex or agy. Dispatch one `logic-fm:external-runner` agent per job, in the
 background when you run several. Tell it `engine` (`codex` or `agy`), the `task`, and the worktree path as `cwd`.
 Optional: `model`, `effort`, `timeoutSec`, and `sandbox` (`none`, the default, so the worker can commit in its
 worktree and reach the network; or `workspace-write`, `read-only`).
