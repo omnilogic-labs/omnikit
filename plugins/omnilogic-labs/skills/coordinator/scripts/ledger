@@ -372,7 +372,8 @@ gh_import() {
   [ -f "$plan" ] || die "no such plan: $plan"
   parse_plan "$plan" "$TMP"
   [ -s "$TMP/tasks.tsv" ] || die "no '## Task: <name>' sections in $plan"
-  if [ -z "$RUN" ] && ! run_number > /dev/null 2>&1 \
+  # run_number exits when no run is open, so it is asked in a subshell.
+  if [ -z "$RUN" ] && ! (run_number) > /dev/null 2>&1 \
     && [ -z "$(gh issue list -R "$REPO" --label run --state open --json number --jq '.[].number')" ]; then
     goal="$(grep -m1 '\*\*Goal:\*\*' "$TMP/preamble.md" | sed 's/.*\*\*Goal:\*\*[[:space:]]*//')"
     RUN="$(gh_init "${goal:-$(basename "$plan" .md)}")"
@@ -627,7 +628,7 @@ gh_grep() {
     select('"$closed"' == 1 or .state == "OPEN") | . as $i
     | ([.title, (.body | clean)] + [.comments.nodes[] | .body]) | map(split("\n")[]) | .[]
     | select(test($re; "i")) | "#\($i.number) \($i | tname): \(sub("^\\s*([-*>]\\s+)?"; "") | gsub("\\*\\*"; "") | .[:160])"' \
-    | awk '{ print } NR == 60 { print "[more matches; narrow the pattern]"; exit }'
+    | tr -d '\r' | awk '{ print } NR == 60 { print "[more matches; narrow the pattern]"; exit }'
 }
 
 INDEX="$MAIN/.agents/ledger-index.tsv"
@@ -677,7 +678,7 @@ gh_index() {
     # The reader's input, in one query: each stale task's key lines and last two results.
     run_tasks "$(run_number)" | jq -r --rawfile p "$PENDING" "$LEAN_DEFS"'
       (.number | tostring) as $n | select($p | split("\n") | any(.[]; split("\t")[0] == $n))
-      | "=== #\(.number) \(tname) [\(st)]", (.body | brief), (.comments.nodes[-2:][] | comment(10)), ""'
+      | "=== #\(.number) \(tname) [\(st)]", (.body | brief), (.comments.nodes[-2:][] | comment(10)), ""' | tr -d '\r'
     return 0
   fi
   awk -F'\t' 'FILENAME == ARGV[1] { at[$1] = $2; g[$1] = $3; next }
@@ -689,6 +690,17 @@ gh_ref() { echo "$REPO#$(task_number "$1")"; }
 gh_status() {
   local filter=""
   [ -z "$RUN" ] || filter="select(.number == ${RUN#\#}) |"
+  gh_status_text "$filter" > "$TMP/status.txt"
+  if [ -s "$TMP/status.txt" ]; then
+    cat "$TMP/status.txt"
+  else
+    say "no open run${RUN:+ #${RUN#\#}} in $REPO; start one with 'ledger init <goal>'"
+  fi
+  [ ! -s "$QUEUE" ] || echo "Queued GitHub writes: $(wc -l < "$QUEUE" | tr -d ' ') (run 'ledger sync')"
+}
+
+gh_status_text() {
+  local filter="$1"
   gq -f owner="$OWNER" -f name="$NAME" -f query='
     query($owner: String!, $name: String!) {
       repository(owner: $owner, name: $name) {
@@ -932,13 +944,23 @@ queue() {
     first=0
   done
   echo "{\"at\":\"$(date -u +%FT%TZ)\",\"args\":[$line]}" >> "$QUEUE"
-  say "GitHub is unreachable or rate limited; queued in $QUEUE (replay with 'ledger sync')"
+  say "$WHY; queued in $QUEUE (replay with 'ledger sync')"
 }
 
+# online: can gh reach GitHub with quota left? WHY says what it found when not.
+WHY=""
 online() {
   local r
-  r="$(gh api rate_limit --jq '"\(.resources.core.remaining) \(.resources.graphql.remaining)"' 2> /dev/null)" || return 1
-  case " $r " in *" 0 "*) return 1 ;; esac
+  if ! r="$(gh api rate_limit --jq '"\(.resources.core.remaining) \(.resources.graphql.remaining)"' 2> "$TMP/online.err")"; then
+    WHY="GitHub is unreachable (gh api rate_limit: $(tr -d '\r' < "$TMP/online.err" | grep -m1 . || echo 'no error text'))"
+    return 1
+  fi
+  r="$(printf '%s' "$r" | tr -d '\r')"
+  case " $r " in *" 0 "*)
+    WHY="GitHub is rate limited (core and graphql calls left: $r)"
+    return 1
+    ;;
+  esac
 }
 
 cmd_sync() {
@@ -1022,6 +1044,7 @@ case "$SUB" in
   init | import | state | note | ruling | land | now | labels)
     if [ "$MODE" = github ] && [ -z "${LEDGER_NO_QUEUE:-}" ]; then
       if [ -s "$QUEUE" ] && ! (cmd_sync); then
+        WHY="Earlier queued writes did not replay, so this one waits behind them"
         queue ${RUN:+--run "$RUN"} "$@"
         exit 0
       fi
@@ -1032,6 +1055,7 @@ case "$SUB" in
         queue ${RUN:+--run "$RUN"} "$@"
         exit 0
       fi
+      say "'$SUB' failed (exit $rc) and GitHub is reachable, so nothing was queued; see the error above"
       exit "$rc"
     fi
     ;;

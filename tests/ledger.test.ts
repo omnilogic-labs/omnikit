@@ -1,8 +1,19 @@
 // Runs the coordinator's ledger helper against a stub gh. No real GitHub repo is touched.
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
+
+// Each ledger call starts a dozen processes, which is slow on Windows.
+setDefaultTimeout(120_000);
 
 const LEDGER = join(import.meta.dir, "../src/skills/coordinator/scripts/ledger");
 
@@ -12,12 +23,16 @@ const STUB_GH = `#!/bin/bash
 echo "$*" >> "$STUB/calls.log"
 jq_arg() { while [ $# -gt 0 ]; do [ "$1" = --jq ] && { echo "$2"; return; }; shift; done; }
 J="$(jq_arg "$@")"
-out() { if [ -n "$J" ]; then jq -r "$J"; else cat; fi; }
+out() { if [ -n "$J" ]; then jq -r "$J" | tr -d '\\r'; else cat; fi; }
 case "$1 $2" in
   "auth token") echo token ;;
+  "api rate_limit")
+    if [ -n "$STUB_OFFLINE" ]; then echo "dial tcp: no route to host" >&2; exit 1; fi
+    echo '{"resources":{"core":{"remaining":4999},"graphql":{"remaining":4998}}}' | out ;;
   "issue list") if [ -n "$STUB_LAG" ]; then echo '[]' | out; else out < "$STUB/issues.json"; fi ;;
   "issue create")
-    n=$(( $(jq length "$STUB/issues.json") + 100 ))
+    [ -z "$STUB_OFFLINE" ] || { echo "dial tcp: no route to host" >&2; exit 1; }
+    n=$(( $(jq length "$STUB/issues.json" | tr -d '\\r') + 100 ))
     t=""; while [ $# -gt 0 ]; do [ "$1" = --title ] && t="$2"; shift; done
     jq --arg t "$t" --argjson n $n '. + [{number: $n, title: $t, body: ""}]' "$STUB/issues.json" > "$STUB/i.tmp" && mv "$STUB/i.tmp" "$STUB/issues.json"
     echo "https://github.com/o/r/issues/$n" ;;
@@ -55,7 +70,7 @@ function ledger(args: string[], stdin = "", extra: Record<string, string> = {}) 
     stdin: new TextEncoder().encode(stdin),
     env: {
       ...process.env,
-      PATH: `${join(stub, "bin")}:${process.env.PATH}`,
+      PATH: `${join(stub, "bin")}${delimiter}${process.env.PATH}`,
       STUB: stub,
       LEDGER_THROTTLE: "0",
       ...extra,
@@ -93,6 +108,51 @@ test("import fails loudly on a field line without bold markers", () => {
   expect(r.code).not.toBe(0);
   expect(r.err).toContain("Wave: G9");
   expect(creates()).toHaveLength(0);
+});
+
+test("import opens the run itself when none is open", () => {
+  // run_number exits when it finds no run; asked outside a subshell, that ended
+  // import with exit 1 and no message, which the caller then took for an outage.
+  const plan = join(root, "plan.md");
+  writeFileSync(plan, PLAN("- **Goal:** Do alpha"));
+  const r = ledger(["import", plan]);
+  expect(r.err).toContain("opened run");
+  expect(r.code).toBe(0);
+  expect(creates().filter((c) => c.includes("--label run"))).toHaveLength(1);
+  expect(creates().some((c) => c.includes("--title alpha: Do alpha"))).toBe(true);
+  expect(existsSync(join(root, "repo/.agents/ledger-queue.jsonl"))).toBe(false);
+});
+
+test("a write that fails while GitHub answers says so and queues nothing", () => {
+  const r = ledger(["state", "nosuch", "building"]);
+  expect(r.code).toBe(1);
+  expect(r.err).toContain("no task named 'nosuch'");
+  expect(r.err).toContain("GitHub is reachable, so nothing was queued");
+  expect(existsSync(join(root, "repo/.agents/ledger-queue.jsonl"))).toBe(false);
+});
+
+test("a write is queued, with gh's own error, only when GitHub does not answer", () => {
+  const r = ledger(["init", "Ship it"], "", { STUB_OFFLINE: "1" });
+  expect(r.code).toBe(0);
+  expect(r.err).toContain("GitHub is unreachable (gh api rate_limit: dial tcp: no route to host)");
+  const queued = readFileSync(join(root, "repo/.agents/ledger-queue.jsonl"), "utf8");
+  expect(queued.trim().split("\n")).toHaveLength(1);
+  // Back online, sync replays it.
+  expect(ledger(["sync"]).code).toBe(0);
+  const issues = JSON.parse(readFileSync(join(stub, "issues.json"), "utf8")) as unknown[];
+  expect(issues).toEqual([{ number: 100, title: "Run: Ship it", body: "" }]);
+  expect(readFileSync(join(root, "repo/.agents/ledger-queue.jsonl"), "utf8")).toBe("");
+});
+
+test("status says when no run is open", () => {
+  writeFileSync(
+    join(stub, "status.json"),
+    JSON.stringify({ data: { repository: { issues: { nodes: [] } } } })
+  );
+  const r = ledger(["status"]);
+  expect(r.code).toBe(0);
+  expect(r.out).toBe("");
+  expect(r.err).toContain("no open run in o/r; start one with 'ledger init <goal>'");
 });
 
 test("init reuses an open run with the same goal", () => {
