@@ -26,7 +26,13 @@ type WorldOptions = {
   jobs?: Record<string, string>;
   omsg?: (args: string[]) => string;
   mtimes?: Map<string, number>;
+  // A Windows machine with WSL: a bare `bash` is the WSL launcher, which
+  // drops the script's arguments; Git Bash sits at GIT_BASH.
+  wslBash?: boolean;
 };
+
+const GIT_BASH = "C:/Program Files/Git/bin/bash.exe";
+const WIN_TEMP = "C:/Users/me/AppData/Local/Temp";
 
 function world(on: On, options: WorldOptions = {}) {
   const files = new Map<string, string>();
@@ -34,6 +40,7 @@ function world(on: On, options: WorldOptions = {}) {
   const timeouts: (number | undefined)[] = [];
   const toasts: string[] = [];
   const omsg: string[][] = [];
+  const shells: string[] = [];
   on("session.id", async () => ({ value: SESSION }));
   on("session.root", async () => ({ value: "/repo" }));
   on("session.start", async (_$, e) => ({ cwd: e.cwd }));
@@ -44,6 +51,25 @@ function world(on: On, options: WorldOptions = {}) {
   on("tool.call", { tool: "Artifact" }, async () => ({ result: `Published ${FORM_URL}` }) as never);
   on("process.run", async (_$, e) => {
     const argv = e.argv;
+    const ok = (stdout: string, exitCode = 0, stderr = "") => ({
+      value: { exitCode, stdout, stderr, isStdoutTruncated: false, isStderrTruncated: false },
+    });
+    if (options.wslBash === true) {
+      if (argv[0] === "where") return ok("C:\\Program Files\\Git\\cmd\\git.exe\r\n");
+      // The launcher runs the script with "$1" empty, as on a real machine.
+      if (argv[0] === "bash") {
+        return argv[2] === 'printf %s "$1"'
+          ? ok("")
+          : ok("", 1, "mkdir: cannot create directory '': No such file or directory\n");
+      }
+      if (argv[0] !== GIT_BASH) return ok("", 1, "not found");
+      shells.push(argv[0]);
+      if (argv[2] === 'printf %s "$1"') return ok(argv[4] ?? "");
+      // Git Bash maps /tmp to %TEMP% and pwd -W prints the Windows form.
+      if (argv.length === 5) return ok(`${(argv[4] ?? "").replace(/^\/tmp/, WIN_TEMP)}\n`);
+    } else if (argv[0] === "bash" && argv[2] === 'printf %s "$1"') {
+      return ok(argv[4] ?? "");
+    }
     if (argv[0] === "bash" && (argv[1] ?? "").endsWith("/bin/omsg")) {
       const args = argv.slice(2);
       omsg.push(args);
@@ -105,7 +131,7 @@ function world(on: On, options: WorldOptions = {}) {
     state.jobs = e.value as WorkerJob[];
     return next(e);
   });
-  return { files, bash, timeouts, toasts, state, omsg };
+  return { files, bash, timeouts, toasts, state, omsg, shells };
 }
 
 test("a fake job moves from running to done when exit appears", async ($, on) => {
@@ -141,6 +167,26 @@ test("a fake job moves from running to done when exit appears", async ($, on) =>
   expect(done?.status).toBe("done");
   expect(done?.exitCode).toBe(0);
   expect(w.toasts).toEqual([`fake job ${job?.id} finished (exit 0)`]);
+});
+
+test("on Windows with WSL the job dir is made by Git Bash, under %TEMP%", async ($, on) => {
+  mock.clock(on, { now: 1_000 });
+  const w = world(on, { wslBash: true });
+  // A new session looks for bash again.
+  await $.session.start({ cwd: "/repo", surface: null, isInteractive: true } as never);
+
+  const started = await $.tool.call({ tool: TOOL, task: "x", engine: "fake", ...RUNNER });
+  expect(started.deny).toBeUndefined();
+  const [job] = w.state.jobs;
+  expect(job?.status).toBe("running");
+  // Never the bare `bash`, which is the WSL launcher there.
+  expect(w.shells.length).toBeGreaterThan(0);
+  expect(new Set(w.shells)).toEqual(new Set([GIT_BASH]));
+  // One path that $.fs, Git Bash and native programs all read.
+  expect(job?.dir).toBe(`${WIN_TEMP}/omnilogic-labs/workers/${SESSION}/${job?.id}`);
+  expect(w.files.get(key(`${job?.dir}/task.txt`))).toBe("x");
+  expect(w.bash[0]).toContain(`'${job?.dir}'`);
+  expect(String(started.result)).toContain(`/hooks/watch-worker.sh' '${job?.dir}'`);
 });
 
 test("a missing cwd fails the job with a non-zero exit and no Bash call", async ($, on) => {

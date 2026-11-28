@@ -59,6 +59,65 @@ const q = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 
 const optional = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 
+// Which bash $.process.run starts. On Windows a bare `bash` from a native
+// process is usually C:\Windows\System32\bash.exe, the WSL launcher: it
+// hands the script to a Linux shell with "$1" already expanded to nothing and
+// cannot read Windows paths. So the first call probes `bash` for an argument
+// that survives, and when it does not, looks for Git Bash, the same shell the
+// Bash tool uses there.
+const BASH_PROBE = 'printf %s "$1"';
+const BASH_PROBE_ARG = "omnilogic-bash-ok";
+// One probe per session: session.start clears it, so a reload looks again.
+let bashFound: Promise<string> | null = null;
+
+async function passesProbe($: EngineInterface, exe: string): Promise<boolean> {
+  try {
+    const ran = await $.process.run([exe, "-c", BASH_PROBE, "_", BASH_PROBE_ARG]);
+    return ran.exitCode === 0 && ran.stdout.trim() === BASH_PROBE_ARG;
+  } catch {
+    return false;
+  }
+}
+
+// Where Git for Windows keeps bash.exe: the path Claude Code itself is told
+// to use, the usual install folders, then next to whichever git is on PATH.
+async function gitBashCandidates($: EngineInterface): Promise<string[]> {
+  const env =
+    (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
+  const found: string[] = [];
+  const add = (path: string | undefined) => {
+    if (path !== undefined && path !== "" && !found.includes(path)) found.push(path);
+  };
+  add(env.CLAUDE_CODE_GIT_BASH_PATH);
+  for (const base of [env.ProgramFiles, env["ProgramFiles(x86)"], env.ProgramW6432]) {
+    if (base) add(`${base}/Git/bin/bash.exe`);
+  }
+  if (env.LOCALAPPDATA) add(`${env.LOCALAPPDATA}/Programs/Git/bin/bash.exe`);
+  add("C:/Program Files/Git/bin/bash.exe");
+  try {
+    const where = await $.process.run(["where", "git"]);
+    for (const line of where.exitCode === 0 ? where.stdout.split("\n") : []) {
+      const m = /^(.*)[\\/](?:cmd|bin|mingw64[\\/]bin)[\\/]git\.exe$/i.exec(line.trim());
+      if (m) add(`${m[1]}/bin/bash.exe`);
+    }
+  } catch {
+    // no `where`: not Windows, or git is not on PATH
+  }
+  return found;
+}
+
+function bashExe($: EngineInterface): Promise<string> {
+  bashFound ??= (async () => {
+    if (await passesProbe($, "bash")) return "bash";
+    for (const candidate of await gitBashCandidates($)) {
+      if (await passesProbe($, candidate)) return candidate;
+    }
+    // Nothing better: the caller's own error then says what bash printed.
+    return "bash";
+  })();
+  return bashFound;
+}
+
 const PANE = "workers";
 const TAIL_LINES = 40;
 
@@ -231,7 +290,7 @@ async function omsg(
   args: readonly string[]
 ): Promise<{ exitCode: number; stdout: string; stderr: string } | null> {
   try {
-    return await $.process.run(["bash", `${$.plugin.root}/bin/omsg`, ...args]);
+    return await $.process.run([await bashExe($), `${$.plugin.root}/bin/omsg`, ...args]);
   } catch {
     return null;
   }
@@ -338,6 +397,7 @@ const workerMailName = (engine: WorkerEngine, id: string) =>
 export const register: Register = (on) => {
   on("session.start", async ($, e, next) => {
     const started = await next(e);
+    bashFound = null;
     loaded = await snapshot($);
     await $.tool.register({
       name: TOOL_NAME,
@@ -530,7 +590,7 @@ export const register: Register = (on) => {
         // An earlier job, from any session: its thread id is in the first
         // stream line, its cwd on the second line of params.
         const found = await $.process.run([
-          "bash",
+          await bashExe($),
           "-c",
           'for d in "$1"/*/"$2"; do [ -f "$d/params" ] || continue; sed -n 2p "$d/params"; ' +
             'grep -m1 -o \'"thread_id":"[^"]*"\' "$d/stream.jsonl" | cut -d\'"\' -f4; exit 0; done; exit 1',
@@ -567,18 +627,22 @@ export const register: Register = (on) => {
 
     // Job dirs hold task text, which may carry secrets: create them 700.
     // bash prints the dir back as the path to use from here on. On Windows,
-    // Git Bash maps /tmp to %TEMP% while $.fs maps it to C:	mp, so the job
+    // Git Bash maps /tmp to %TEMP% while $.fs maps it to C:\tmp, so the job
     // files and run-worker.sh would see two different directories; pwd -W
     // gives C:/Users/.../Temp/..., which both read. Elsewhere it is plain pwd.
     const made = await $.process.run([
-      "bash",
+      await bashExe($),
       "-c",
       'umask 077 && mkdir -p -- "$1" && cd -- "$1" && { pwd -W 2> /dev/null || pwd; }',
       "_",
       dir,
     ]);
     if (made.exitCode !== 0) {
-      return { deny: `external_worker could not create ${dir}: ${made.stderr.trim()}` };
+      return {
+        deny:
+          `external_worker could not create ${dir}: ${made.stderr.trim()}. ` +
+          "On Windows this needs Git Bash; set CLAUDE_CODE_GIT_BASH_PATH to its bash.exe if it is not found.",
+      };
     }
     dir = made.stdout.trim() || dir;
 

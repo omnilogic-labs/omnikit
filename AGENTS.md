@@ -42,6 +42,7 @@ Cross-platform agent skills by Omnilogic Labs, for Claude Code, Codex, and Antig
 - Windows: where a SKILL.md tells the agent to run a bash helper, say to run it from Git Bash, or from PowerShell via `& "$env:ProgramFiles\Git\bin\bash.exe"`, never bare (an extensionless file opens an "Open with" dialog and hangs the agent). See README, Windows.
 - A script that finds files relative to itself resolves its path with `realpath "$0"` first: Codex and agy reach it through a symlink, and Git Bash's `cd -P` resolves only the last component.
 - Paths handed to `$.fs` in hooks are resolved by the engine, so `/tmp/x` is `<current drive>:\tmp\x` on Windows while bash sees `%TEMP%\x`. Share one path between them by having bash print it (`pwd -W` in Git Bash).
+- Hooks start bash through `bashExe($)` in `hooks/register.tsx`, never a bare `bash`: from a native Windows process that name is usually the WSL launcher, which drops the script's arguments and cannot read Windows paths.
 - Version bumps update marketplace.json (its own version and each plugin entry) and every plugin.json.
 - Use `bun`, never npm or pnpm. After adding or renaming a skill, run `bun run build` and `bash install.sh`.
 - Name no model outside `hosts.ts`; templates use `{{tier.deep}}` and similar.

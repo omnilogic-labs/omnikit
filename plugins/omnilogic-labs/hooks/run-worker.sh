@@ -41,6 +41,8 @@ if [ "$1" = "--fake" ]; then
 fi
 
 dir=$1
+# Resolved before the cd below, so a relative path to this script still works.
+self=$(realpath "$0" 2> /dev/null || echo "$0")
 if [ -z "$dir" ] || [ ! -f "$dir/task.txt" ] || [ ! -f "$dir/params" ]; then
   echo "run-worker: usage: run-worker.sh <job dir with task.txt and params>" >&2
   exit 2
@@ -85,6 +87,15 @@ if ! cd "$cwd" 2> /dev/null; then
   finish 2
 fi
 
+# Git Bash rewrites any argument that looks like a POSIX path before a native
+# program such as codex.exe or agy.exe sees it, so a task that starts with "/"
+# would arrive as C:/Program Files/Git/... Turn that off for the engines, and
+# hand them paths already in the form Windows reads (pwd -W; plain pwd elsewhere).
+native_path() { (cd "$1" && { pwd -W 2> /dev/null || pwd; }); }
+cwd=$(native_path "$cwd")
+dir=$(native_path "$dir")
+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
+
 task=$(cat "$dir/task.txt")
 # The worker sends and receives omsg mail under this name.
 [ -n "$omsg_name" ] && export OMSG_NAME=$omsg_name
@@ -120,10 +131,11 @@ case "$engine" in
     timeout "$timeout_sec" agy "${args[@]}" \
       < /dev/null > "$dir/stream.jsonl" 2> "$dir/stderr.log" || rc=$?
     if command -v jq > /dev/null 2>&1; then
+      # jq.exe on Windows ends its lines with CRLF.
       jq -rs '[.[] | select(.event == "result")] | last | .result.response // empty' \
-        "$dir/stream.jsonl" > "$dir/last.txt" 2>> "$dir/stderr.log" || true
+        "$dir/stream.jsonl" 2>> "$dir/stderr.log" | tr -d '\r' > "$dir/last.txt" || true
       status=$(jq -rs '[.[] | select(.event == "result")] | last | .result.status // empty' \
-        "$dir/stream.jsonl" 2> /dev/null || true)
+        "$dir/stream.jsonl" 2> /dev/null | tr -d '\r' || true)
       if [ "$rc" -eq 0 ] && [ -n "$status" ] && [ "$status" != "SUCCESS" ]; then
         echo "run-worker: agy result status $status" >> "$dir/stderr.log"
         rc=1
@@ -134,7 +146,7 @@ case "$engine" in
     fi
     ;;
   fake)
-    timeout "$timeout_sec" bash "$0" --fake "$dir" \
+    timeout "$timeout_sec" bash "$self" --fake "$dir" \
       < /dev/null > "$dir/stream.jsonl" 2> "$dir/stderr.log" || rc=$?
     ;;
   *)
