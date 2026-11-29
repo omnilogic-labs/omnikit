@@ -16,6 +16,10 @@ import { delimiter, join } from "node:path";
 setDefaultTimeout(120_000);
 
 const LEDGER = join(import.meta.dir, "../src/skills/coordinator/scripts/ledger");
+const WINDOWS = process.platform === "win32";
+const BASH = WINDOWS
+  ? join(process.env.ProgramFiles ?? "C:/Program Files", "Git/bin/bash.exe")
+  : "bash";
 
 // The stub keeps its state in $STUB: issues.json (open issues), status.json (graphql
 // status data), calls.log (one line per gh call). `--jq` is applied with the real jq.
@@ -37,7 +41,12 @@ case "$1 $2" in
     jq --arg t "$t" --argjson n $n '. + [{number: $n, title: $t, body: ""}]' "$STUB/issues.json" > "$STUB/i.tmp" && mv "$STUB/i.tmp" "$STUB/issues.json"
     echo "https://github.com/o/r/issues/$n" ;;
   "issue view") jq --argjson n "$3" '(map(select(.number == $n))[0] // {}) as $i | {id: "ID", state: "OPEN", title: ($i.title // ""), body: "<!-- ledger:rulings -->\\n<!-- /ledger:rulings -->"}' "$STUB/issues.json" | out ;;
-  "issue comment") echo "https://github.com/o/r/issues/1#c" ;;
+  "issue comment")
+    [ -z "$STUB_OFFLINE" ] || { echo "dial tcp: no route to host" >&2; exit 1; }
+    [ -z "$STUB_COMMENT_FAIL" ] || { echo "comment denied" >&2; exit 1; }
+    while [ $# -gt 0 ] && [ "$1" != --body-file ]; do shift; done
+    cat -- "$2" > "$STUB/comment.md" || exit 1
+    echo "https://github.com/o/r/issues/1#c" ;;
   "api graphql")
     if [[ "$*" == *"issues(first: 10"* ]]; then out < "$STUB/status.json"
     elif [[ "$*" == *'$c: Int!'* ]]; then out < "$STUB/issue.json"
@@ -65,7 +74,7 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 function ledger(args: string[], stdin = "", extra: Record<string, string> = {}) {
-  const p = Bun.spawnSync(["bash", LEDGER, ...args], {
+  const p = Bun.spawnSync([BASH, LEDGER, ...args], {
     cwd: join(root, "repo"),
     stdin: new TextEncoder().encode(stdin),
     env: {
@@ -73,6 +82,7 @@ function ledger(args: string[], stdin = "", extra: Record<string, string> = {}) 
       PATH: `${join(stub, "bin")}${delimiter}${process.env.PATH}`,
       STUB: stub,
       LEDGER_THROTTLE: "0",
+      ...(WINDOWS ? { MSYS_NO_PATHCONV: "1", MSYS2_ARG_CONV_EXCL: "*" } : {}),
       ...extra,
     },
   });
@@ -80,6 +90,8 @@ function ledger(args: string[], stdin = "", extra: Record<string, string> = {}) 
 }
 const calls = () => readFileSync(join(stub, "calls.log"), "utf8").split("\n");
 const creates = () => calls().filter((c) => c.startsWith("issue create"));
+const comments = () => calls().filter((c) => c.startsWith("issue comment"));
+const commentBody = () => readFileSync(join(stub, "comment.md"), "utf8");
 
 const PLAN = (fields: string) => `# Plan\n\n**Goal:** Ship it\n\n## Task: alpha\n\n${fields}\n`;
 
@@ -341,31 +353,141 @@ test("index caches gists by updatedAt and marks changed tasks stale", () => {
   expect(ledger(["index", "--stale"]).out).toContain("=== #5");
 });
 
-test("note --from posts the reply the worker saved, once", () => {
-  writeFileSync(
-    join(stub, "issues.json"),
-    JSON.stringify([{ number: 1, title: "Run: x", body: "" }])
-  );
-  const wt = join(root, "repo");
-  const saved = Bun.spawnSync([
-    "git",
-    "-C",
-    wt,
-    "rev-parse",
-    "--path-format=absolute",
-    "--git-path",
-    "ledger-reply.md",
-  ])
-    .stdout.toString()
-    .trim();
-  writeFileSync(saved, "wave/speed abc123\nPASS check\n");
-  const r = ledger(["note", "5", "--from", wt, "--head", "Builder (fast), wave/speed, abc123"]);
+function git(cwd: string, ...args: string[]) {
+  const p = Bun.spawnSync(["git", ...args], { cwd });
+  if (p.exitCode !== 0) throw new Error(p.stderr.toString());
+  return p.stdout.toString().trim();
+}
+
+const HEAD = "Builder (fast), independent-worker, abc123";
+const REPLY = "independent-worker abc123\nPASS check\n\n";
+const assertArchived = (file: string, body: string) => {
+  expect(existsSync(file)).toBe(false);
+  expect(readFileSync(file + ".posted", "utf8")).toBe(body);
+};
+
+for (const form of WINDOWS ? ["drive", "MSYS"] : ["native"]) {
+  test(`note --from finds replies in an independent linked worktree with ${form} paths`, () => {
+    const repo = join(root, "repo");
+    const worktree = join(root, "external checkouts", "worker checkout");
+    git(
+      repo,
+      "-c",
+      "user.name=Ledger Test",
+      "-c",
+      "user.email=ledger@example.test",
+      "commit",
+      "--allow-empty",
+      "--no-gpg-sign",
+      "-qm",
+      "Initial commit"
+    );
+    git(repo, "worktree", "add", "-qb", "independent-worker", worktree);
+    const privateReply = git(
+      worktree,
+      "rev-parse",
+      "--path-format=absolute",
+      "--git-path",
+      "ledger-reply.md"
+    );
+    const rootReply = join(worktree, "ledger-reply.md");
+    const nested = join(worktree, "nested dir");
+    mkdirSync(nested);
+    const pathArg = (file: string) => {
+      const path = file.replaceAll("\\", "/");
+      return form === "MSYS"
+        ? path.replace(/^([A-Za-z]):\//, (_, drive) => `/${drive.toLowerCase()}/`)
+        : path;
+    };
+
+    writeFileSync(privateReply, REPLY);
+    const fallback = "Fallback reply\nAnother line\n";
+    writeFileSync(rootReply, fallback);
+    const r = ledger(["note", "5", "--from", pathArg(worktree), "--head", HEAD]);
+    expect(r.code).toBe(0);
+    expect(r.out.trim()).toBe("https://github.com/o/r/issues/1#c");
+    expect(comments()[0]).toStartWith("issue comment 5 ");
+    expect(commentBody()).toBe(`**${HEAD}**\n\n${REPLY}`);
+    assertArchived(privateReply, REPLY);
+    expect(readFileSync(rootReply, "utf8")).toBe(fallback);
+
+    // The fallback is at the checkout root, even if the input is a subdirectory.
+    expect(ledger(["note", "5", "--from", pathArg(nested)]).code).toBe(0);
+    expect(commentBody()).toBe(fallback);
+    assertArchived(rootReply, fallback);
+    const again = ledger(["note", "5", "--from", pathArg(worktree)]);
+    expect(again.code).not.toBe(0);
+    expect(again.err).toContain("no saved reply");
+    expect(comments()).toHaveLength(2);
+
+    const explicit = join(worktree, "explicit reply.md");
+    writeFileSync(explicit, REPLY);
+    expect(ledger(["note", "5", "--from", pathArg(explicit)]).code).toBe(0);
+    expect(commentBody()).toBe(REPLY);
+    assertArchived(explicit, REPLY);
+    expect(comments()).toHaveLength(3);
+  });
+}
+
+test("note --from archives a relative file only after a successful file ledger write", () => {
+  const file = join(root, "saved reply.md");
+  const log = join(root, "repo/.agents/ledger.md");
+  writeFileSync(join(root, "repo/.agents/coordinator.md"), "- Ledger: file\n");
+  writeFileSync(file, REPLY);
+  const args = ["note", "alpha", "--from", "../saved reply.md", "--head", HEAD];
+
+  const failed = ledger(args);
+  expect(failed.code).not.toBe(0);
+  expect(failed.err).toContain("start one with");
+  expect(existsSync(file + ".posted")).toBe(false);
+  expect(readFileSync(file, "utf8")).toBe(REPLY);
+
+  expect(ledger(["init", "Ship it"]).code).toBe(0);
+  expect(ledger(args).code).toBe(0);
+  expect(readFileSync(log, "utf8")).toContain(`alpha: ${HEAD}\n\n${REPLY}`);
+  assertArchived(file, REPLY);
+
+  writeFileSync(file, "Positional reply\n");
+  expect(ledger(["note", "alpha", "../saved reply.md"]).code).toBe(0);
+  expect(ledger(["note", "alpha", "-"], "Stdin reply\n").code).toBe(0);
+  expect(readFileSync(file, "utf8")).toBe("Positional reply\n");
+  expect(readFileSync(file + ".posted", "utf8")).toBe(REPLY);
+  expect(readFileSync(log, "utf8")).toMatch(/Positional reply\n[\s\S]*Stdin reply\n/);
+});
+
+test("note --from leaves the source when a GitHub comment fails without queueing", () => {
+  const file = join(root, "saved reply.md");
+  writeFileSync(file, REPLY);
+  const r = ledger(["note", "5", "--from", file], "", { STUB_COMMENT_FAIL: "1" });
+  expect(r.code).not.toBe(0);
+  expect(r.err).toContain("nothing was queued");
+  expect(existsSync(join(root, "repo/.agents/ledger-queue.jsonl"))).toBe(false);
+  expect(existsSync(file + ".posted")).toBe(false);
+  expect(readFileSync(file, "utf8")).toBe(REPLY);
+});
+
+test("note --from queues the reply and heading and replays them without the source", () => {
+  const file = join(root, "saved reply.md");
+  const queue = join(root, "repo/.agents/ledger-queue.jsonl");
+  writeFileSync(file, REPLY);
+  const r = ledger(["note", "5", "--from", file, "--head", HEAD], "", { STUB_OFFLINE: "1" });
   expect(r.code).toBe(0);
-  expect(r.out.trim().split("\n")).toHaveLength(1);
-  expect(calls().some((c) => c.startsWith("issue comment 5 "))).toBe(true);
-  const again = ledger(["note", "5", "--from", wt]);
-  expect(again.code).not.toBe(0);
-  expect(again.err).toContain("no saved reply");
+  expect(r.err).toContain("queued in");
+  assertArchived(file, REPLY);
+  const pending = JSON.parse(readFileSync(queue, "utf8")) as { args: string[] };
+  const body = `data:${Buffer.from(REPLY).toString("base64")}`;
+  expect(pending.args.map((arg) => Buffer.from(arg, "base64").toString())).toEqual([
+    "note",
+    "5",
+    body,
+    "--head",
+    HEAD,
+  ]);
+  expect(existsSync(join(stub, "comment.md"))).toBe(false);
+  rmSync(file + ".posted");
+  expect(ledger(["sync"]).code).toBe(0);
+  expect(commentBody()).toBe(`**${HEAD}**\n\n${REPLY}`);
+  expect(readFileSync(queue, "utf8")).toBe("");
 });
 
 test("status shows each task's tier and round; brief keeps no stray markers", () => {

@@ -11,7 +11,7 @@ set -e
 #   ledger state <task> <state> [--round N]
 #                                    planned building verifying fixing passed
 #                                    blocked merged dropped
-#   ledger note <task|run> <file|-|--from WORKTREE> [--head TEXT]
+#   ledger note <task|run> <file|-|--from PATH> [--head TEXT]
 #                                    a result, as a comment; --from posts the
 #                                    reply the worker saved, then moves it aside
 #   ledger ruling <task|run> <file|-> --by WHO [--date YYYY-MM-DD]
@@ -130,6 +130,26 @@ text() {
   esac
   echo "$out"
 }
+
+# saved_reply <worktree-or-file>: prefer the worker's private Git path.
+saved_reply() (
+  local source="$1" top private
+  if [ -f "$source" ]; then
+    printf '%s\n' "$source"
+    return
+  fi
+  [ -d "$source" ] || die "no saved reply at $source"
+  CDPATH= cd -- "$source" > /dev/null || die "cannot enter worktree: $source"
+  top="$(git rev-parse --show-toplevel 2> /dev/null)" || die "not a worktree: $source"
+  private="$(git rev-parse --path-format=absolute --git-path ledger-reply.md)"
+  if [ -f "$private" ]; then
+    printf '%s\n' "$private"
+  elif [ -f "$top/ledger-reply.md" ]; then
+    printf '%s\n' "$top/ledger-reply.md"
+  else
+    die "no saved reply at $private or $top/ledger-reply.md"
+  fi
+)
 
 # quiet: escape every @mention so a post notifies nobody (a zero-width space after @).
 quiet() { sed -E "s/(^|[^A-Za-z0-9_.\`/-])@([A-Za-z0-9])/\1@$ZW\2/g"; }
@@ -472,7 +492,7 @@ gh_note() {
     [ -z "$head" ] || printf '**%s**\n\n' "$head"
     cat "$f"
   } | quiet > "$TMP/c.md"
-  gh issue comment "$n" -R "$REPO" --body-file "$TMP/c.md"
+  gh issue comment "$n" -R "$REPO" --body-file - < "$TMP/c.md"
 }
 
 gh_ruling() {
@@ -1005,6 +1025,30 @@ dispatch() {
   esac
 }
 
+dispatch_or_queue() {
+  local rc=0
+  case "${1:-}" in
+    init | import | state | note | ruling | land | now | labels)
+      if [ "$MODE" = github ] && [ -z "${LEDGER_NO_QUEUE:-}" ]; then
+        if [ -s "$QUEUE" ] && ! (cmd_sync); then
+          WHY="Earlier queued writes did not replay, so this one waits behind them"
+          queue ${RUN:+--run "$RUN"} "$@"
+          return
+        fi
+        LEDGER_NO_QUEUE=1 "$SELF" ${RUN:+--run "$RUN"} "$@" || rc=$?
+        [ "$rc" = 0 ] && return 0
+        if ! online; then
+          queue ${RUN:+--run "$RUN"} "$@"
+          return
+        fi
+        say "'$1' failed (exit $rc) and GitHub is reachable, so nothing was queued; see the error above"
+        return "$rc"
+      fi
+      ;;
+  esac
+  dispatch "$@"
+}
+
 ARGS=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -1020,19 +1064,19 @@ while [ $# -gt 0 ]; do
 done
 set -- "${ARGS[@]}"
 SUB="${1:-}"
+reply=""
 
 # Read text arguments once, so a queued write keeps them.
 case "$SUB" in
   import) [ "${2:-}" != - ] || set -- "$1" "$(text -)" "${@:3}" ;;
   now) [ -z "${2:-}" ] || set -- "$1" "$(text "$2")" "${@:3}" ;;
   note)
-    # --from <worktree>: post the reply the worker saved in its worktree's git dir, then set it aside.
     if [ "${3:-}" = --from ]; then
-      reply="$(git -C "${4:?--from needs a worktree}" rev-parse --path-format=absolute --git-path ledger-reply.md)" \
-        || die "not a worktree: $4"
+      reply="$(saved_reply "${4:?--from needs a worktree or file}")"
       [ -s "$reply" ] || die "no saved reply at $reply; post the reply on stdin instead"
-      set -- "$1" "$2" "$(text "$reply")" "${@:5}"
-      mv "$reply" "$reply.posted"
+      reply_copy="$(mktemp "$TMP/text.XXXXXX")"
+      cat < "$reply" > "$reply_copy"
+      set -- "$1" "$2" "$reply_copy" "${@:5}"
     elif [ -n "${3:-}" ]; then
       set -- "$1" "$2" "$(text "$3")" "${@:4}"
     fi
@@ -1040,24 +1084,7 @@ case "$SUB" in
   ruling) [ -z "${3:-}" ] || set -- "$1" "$2" "$(text "$3")" "${@:4}" ;;
 esac
 
-case "$SUB" in
-  init | import | state | note | ruling | land | now | labels)
-    if [ "$MODE" = github ] && [ -z "${LEDGER_NO_QUEUE:-}" ]; then
-      if [ -s "$QUEUE" ] && ! (cmd_sync); then
-        WHY="Earlier queued writes did not replay, so this one waits behind them"
-        queue ${RUN:+--run "$RUN"} "$@"
-        exit 0
-      fi
-      rc=0
-      LEDGER_NO_QUEUE=1 "$SELF" ${RUN:+--run "$RUN"} "$@" || rc=$?
-      [ "$rc" = 0 ] && exit 0
-      if ! online; then
-        queue ${RUN:+--run "$RUN"} "$@"
-        exit 0
-      fi
-      say "'$SUB' failed (exit $rc) and GitHub is reachable, so nothing was queued; see the error above"
-      exit "$rc"
-    fi
-    ;;
-esac
-dispatch "$@"
+dispatch_or_queue "$@"
+if [ -n "$reply" ]; then
+  mv -- "$reply" "$reply.posted"
+fi

@@ -23,7 +23,7 @@ It has two backends, picked by the `Ledger` setting in `.agents/coordinator.md` 
 |                                                  | and "blocked by" links; skips names that already exist, so a rescope plan adds to it |
 | `state <task> <state> [--round n]`               | swaps the `state:` label (silent); `merged` and `dropped` close the issue            |
 | `note <task\|run> <file\|-> [--head TEXT]`       | a comment: a builder report, a verdict, a blocked reason                             |
-| `note <task> --from <worktree> [--head TEXT]`    | the same, from the reply the worker saved in its worktree (see Writing cheaply)      |
+| `note <task\|run> --from <path> [--head TEXT]`   | a comment from a saved reply file or worktree directory (see Writing cheaply)        |
 | `ruling <task\|run> <file\|-> --by WHO [--date]` | a comment quoting the owner's words, and a link in the run's Rulings list            |
 | `land <wave> <sha> <task...> [--check TEXT]`     | adds `Landed: <sha>` to each task body, closes them, one result comment on the run   |
 | `now <file\|->`                                  | replaces the run's "Now" section (silent)                                            |
@@ -135,9 +135,12 @@ no envelope), or `ledger show <task> --last 0` if it has the helper.
 
 ## Writing cheaply
 
-- Builders and verifiers save their final reply to `$(git rev-parse --git-path ledger-reply.md)` in their
-  worktree. Post it with `ledger note <task> --from <worktree> --head ...`, which moves the file aside after
-  reading it, so you never retype a reply. Without a saved reply it fails; then pass the reply on stdin.
+- Post a saved reply with `ledger note <task> --from <path> --head ...`. Pass a reply file directly or pass a
+  worktree directory. In a directory, the helper first looks for the worker's saved reply at
+  `$(git rev-parse --git-path ledger-reply.md)` in that worktree's private Git directory. If the file is
+  missing, it looks for `ledger-reply.md` at the checkout root.
+- Once the note is posted or queued, the helper appends `.posted` to the reply's filename. A failed write
+  leaves the reply available to retry. If there is no saved reply, pass the note on stdin.
 - Every write confirms in one line (a comment URL, or `ledger: #n is building`). Do not read the issue back.
 
 ## The project board

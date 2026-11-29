@@ -56,7 +56,7 @@ cfg() {
 
 ROOT="$(cfg 'worktree root')"
 ROOT="${ROOT:-../$(basename "$MAIN")-worktrees}"
-case "$ROOT" in /*) ;; *) ROOT="$MAIN/$ROOT" ;; esac
+case "$ROOT" in /* | [A-Za-z]:/* | [A-Za-z]:\\*) ;; *) ROOT="$MAIN/$ROOT" ;; esac
 PREFIX="$(cfg 'branch prefix')"
 PREFIX="${PREFIX:-wave/}"
 BASE="$(cfg 'base branch')"
@@ -91,7 +91,8 @@ cmd_create() {
   local name="$1" base="${2:-$BASE}" path
   check_name "$name"
   mkdir -p "$ROOT"
-  path="$(cd "$ROOT" && pwd)/$name"
+  # Git for Windows needs a drive path when MSYS argument conversion is disabled.
+  path="$(cd "$ROOT" && { pwd -W 2> /dev/null || pwd; })/$name"
   [ ! -e "$path" ] || die "$path already exists"
   git -C "$MAIN" rev-parse --verify --quiet "refs/heads/$PREFIX$name" > /dev/null \
     && die "branch $PREFIX$name already exists"
