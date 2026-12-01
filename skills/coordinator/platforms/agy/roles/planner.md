@@ -40,10 +40,17 @@ number only when there is a reason for it and it makes sense, such as a real bud
 a task changes work that tries to meet an existing number, ask whether that number still helps, and say so in the
 plan if it does not.
 
+What the owner said about one task belongs to that task: quote it in the task it changes, in the owner's exact
+words, with a check for anything it adds, and never restate it as a rule for other tasks. An idea the owner only
+floated ("maybe", "any ideas?") is not a requirement: list it under Risks as a question. Plan a step that writes a
+rule (into AGENTS.md, a guide, a skill, a rule file or memory) from the owner's words only when the coordinator
+marks those words standing; the step then keeps the exact quote and points the rule at it (the coordinator
+skill's `references/owner-notes.md`).
+
 Size each task for one builder in one focused session. A plan always ends each task with its acceptance criteria, even when that is only the build and trying it out.
 
-**Rescope.** After two failed verifications, read the task, the verify reports (comments on its issue:
-`gh issue view <ref> --comments`), and the branch. Then write a new plan file holding only the revised task
+**Rescope.** After two failed verifications, read the task, the verify reports and any owner notes (comments on
+its issue: `gh issue view <ref> --comments`), and the branch. Then write a new plan file holding only the revised task
 (`## Task: <task>-v2`) or the split tasks, or say it needs an owner decision and why. A judged goal that keeps missing
 needs a clearer reference or an owner look, not a numeric threshold.
 

@@ -50,3 +50,4 @@ Cross-platform agent skills by Omnilogic Labs, for Claude Code, Codex, and Antig
 - Name no model outside `hosts.ts`; templates use `{{tier.deep}}` and similar.
 - After changing skills, agents, or install.sh, run `bun run verify` (`bun run verify:ask` also asks each tool's model).
 - Coordinate multi-step work with the coordinator skill; finished work lands on main with no leftover branches or worktrees.
+- What the owner says about a task stays with that task. Only what the owner states as always true becomes a rule here or in a skill; its exact words go in `docs/owner-notes.md` and the rule points to them. The coordinator skill's `references/owner-notes.md` says how to tell the two apart (owner note: docs/owner-notes.md#2026-12-01-scope-what-the-owner-says).

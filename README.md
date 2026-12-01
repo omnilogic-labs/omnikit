@@ -164,6 +164,7 @@ omnikit/
   install.sh                        # Installs into Claude Code, Codex, and agy
   scripts/verify-install.sh         # Checks what each tool registered
   scripts/skill-stats.sh            # Token and size budget check
+  docs/owner-notes.md               # The owner's exact words behind rules that rest on them
 ```
 
 ## Contributing

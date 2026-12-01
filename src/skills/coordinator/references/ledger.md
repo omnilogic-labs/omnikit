@@ -13,27 +13,31 @@ It has two backends, picked by the `Ledger` setting in `.agents/coordinator.md` 
 
 ## Commands
 
-| Command                                          | What it writes                                                                       |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------ |
-| `status`                                         | nothing; prints the resume view                                                      |
-| `config`                                         | nothing; prints mode, repo, run, project and plan dir                                |
-| `labels`                                         | creates the label set (idempotent; `init` and `import` call it)                      |
-| `init <goal>`                                    | opens the run epic                                                                   |
-| `import <plan.md>`                               | one task issue per `## Task: <name>` section, as sub-issues of the run, with labels  |
-|                                                  | and "blocked by" links; skips names that already exist, so a rescope plan adds to it |
-| `state <task> <state> [--round n]`               | swaps the `state:` label (silent); `merged` and `dropped` close the issue            |
-| `note <task\|run> <file\|-> [--head TEXT]`       | a comment: a builder report, a verdict, a blocked reason                             |
-| `note <task\|run> --from <path> [--head TEXT]`   | a comment from a saved reply file or worktree directory (see Writing cheaply)        |
-| `ruling <task\|run> <file\|-> --by WHO [--date]` | a comment quoting the owner's words, and a link in the run's Rulings list            |
-| `land <wave> <sha> <task...> [--check TEXT]`     | adds `Landed: <sha>` to each task body, closes them, one result comment on the run   |
-| `now <file\|->`                                  | replaces the run's "Now" section (silent)                                            |
-| `ref <task>`                                     | nothing; prints `owner/repo#n` (file mode: `<plan path>#<task>`) for a dispatch      |
-| `show <task> [--brief] [--last N] [--full]`      | nothing; the task as text: body (or `--brief`: its Goal, Tier, Wave, Depends lines)  |
-|                                                  | and its last N results (default 1), each trimmed to 15 lines unless `--full`         |
-| `comments <task> [--since DATE] [--heads]`       | nothing; the task's results; `--heads` gives one line each                           |
-| `grep <regex> [--closed]`                        | nothing; matching lines across the run's open tasks, as `#n task: line`              |
-| `index [--stale \| --save <file\|->]`            | nothing on GitHub; the cached one-line gists (see Reading cheaply)                   |
-| `sync`                                           | replays writes queued while GitHub was unreachable                                   |
+| Command                                         | What it writes                                                                       |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `status`                                        | nothing; prints the resume view                                                      |
+| `config`                                        | nothing; prints mode, repo, run, project and plan dir                                |
+| `labels`                                        | creates the label set (idempotent; `init` and `import` call it)                      |
+| `init <goal>`                                   | opens the run epic                                                                   |
+| `import <plan.md>`                              | one task issue per `## Task: <name>` section, as sub-issues of the run, with labels  |
+|                                                 | and "blocked by" links; skips names that already exist, so a rescope plan adds to it |
+| `state <task> <state> [--round n]`              | swaps the `state:` label (silent); `merged` and `dropped` close the issue            |
+| `note <task\|run> <file\|-> [--head TEXT]`      | a comment: a builder report, a verdict, a blocked reason                             |
+| `note <task\|run> --from <path> [--head TEXT]`  | a comment from a saved reply file or worktree directory (see Writing cheaply)        |
+| `owner <task\|run> <file\|-> --by WHO [--date]` | a comment quoting the owner's exact words on the task (or run) they are about        |
+| `owner ... --standing`                          | the same, marked standing, and a link in the run's Standing owner notes list         |
+| `land <wave> <sha> <task...> [--check TEXT]`    | adds `Landed: <sha>` to each task body, closes them, one result comment on the run   |
+| `now <file\|->`                                 | replaces the run's "Now" section (silent)                                            |
+| `ref <task>`                                    | nothing; prints `owner/repo#n` (file mode: `<plan path>#<task>`) for a dispatch      |
+| `show <task> [--brief] [--last N] [--full]`     | nothing; the task as text: body (or `--brief`: its Goal, Tier, Wave, Depends lines)  |
+|                                                 | and its last N results (default 1), each trimmed to 15 lines unless `--full`         |
+| `comments <task\|run> [--since DATE] [--heads]` | nothing; the task's (or run's) results; `--heads` gives one line each                |
+| `grep <regex> [--closed]`                       | nothing; matching lines across the run's open tasks, as `#n task: line`              |
+| `index [--stale \| --save <file\|->]`           | nothing on GitHub; the cached one-line gists (see Reading cheaply)                   |
+| `sync`                                          | replays writes queued while GitHub was unreachable                                   |
+
+`ruling` is the old name for `owner` and still works, with the same meaning: a note about its task unless
+`--standing` is passed. How to choose the reach, and what a standing note becomes, is in `owner-notes.md`.
 
 `<task>` is a task name, an issue number, `#n` or `owner/repo#n`. With more than one open run in the repo (two coordinators),
 pass `--run <n>` on every call, or set `LEDGER_RUN`. Each coordinator touches only its own run.
@@ -49,7 +53,7 @@ not planned. Other labels: `run`, `task`, `tier:deep`/`tier:fast`, and `wave:<na
 People who watch the repo get an email for every new issue and comment. So:
 
 - State changes are label and body edits, which notify no one.
-- Comments are only for results: builder reports, verdicts, wave results, owner rulings, blocked reasons.
+- Comments are only for results: builder reports, verdicts, wave results, owner notes, blocked reasons.
 - The helper escapes every `@name` it posts (a zero-width space after the `@`), so nothing it writes mentions
   anyone. Never mention people in the ledger by other means.
 - Bulk writes pause one second between creates (`LEDGER_THROTTLE` changes it), well under GitHub's limit of about
@@ -59,14 +63,16 @@ People who watch the repo get an email for every new issue and comment. So:
 
 The run epic body has four marked sections the helper edits in place: the goal, **Now** (what is in flight and
 what comes next; it replaces handoff notes), **Plan** (the plan's text outside its task sections: goal, waves,
-risks), and **Rulings** (one line per ruling, linking its comment).
+risks), and **Standing owner notes** (one line per standing note, linking its comment; notes about one task or
+the run are not listed, they stay on their ticket).
 
 A task issue's title is `<name>: <goal>` and its body is the planner's task section, verbatim. Comment headings:
 
 - `**Builder (<tier>), <branch>, <commit>**` then the builder's reply.
 - `**Verify round n: PASS**` (or FAIL) then the verifier's reply. `status` lists every line in a verdict that
   says CLOSE.
-- `**Owner ruling**, <date>, <how it arrived>` then the words as a quote block.
+- `**Owner note**, <date>, <how it arrived>, <reach>` then the words as a quote block. The reach is
+  `this task only`, `this run only` or `standing`.
 - On the run: `**Wave <w> landed:** <sha>`, the tasks, and the check result.
 
 ## Status
@@ -85,11 +91,21 @@ waiting: json-release #18 (fast)
 blocked: json-auth #19 (fast): Needs staging credentials (owner item posted)
 merged: 3, dropped: 1, open: 5
 CLOSE json-core #14 (fast): look CLOSE: table spacing tighter than the reference
-Rulings: 2 (in the run body)
+OWNER run, 2026-11-03, in chat, this run only: fix what the verifiers find tonight, do not wait for me
+OWNER json-docs #16 (fast, round 2), 2026-11-03, in chat, this task only: keep the old flag names in the examples
+Standing owner notes: 1 (in the run body)
+  2026-11-02, in chat: never print secrets, in any command
 ```
 
 Each task shows its builder tier and fix round. `ready` tasks have every "blocked by" task closed; `waiting` ones
 do not. Read this, not the issues.
+
+An `OWNER` line is an owner note with its reach: one line for each note among the run's last ten comments and each
+open task's last four, cut at 160 characters. A task's line is about that task alone: its words go to the task's
+next worker (after asking the owner, when they only float an idea) and apply nowhere else. A run note ends when its
+own words say, so read its date. Notes on finished tasks are not shown. Only the notes listed under
+`Standing owner notes` hold beyond the run. A run opened before notes had a reach gets one more line counting its
+old "rulings"; none of them is standing until the owner says so.
 
 ## Reading cheaply
 

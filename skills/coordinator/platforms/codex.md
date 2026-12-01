@@ -32,6 +32,10 @@ do that in their own contexts and send back short reports.
    never raw `gh issue view` or `gh api` output (`references/ledger.md`, Reading cheaply).
 8. **Stop only for an owner decision, a missing credential, or a broken base branch.** Else start what can run.
 9. **Do not dispatch duplicate workers.** Before dispatching, check what is already running.
+10. **Decide how far the owner's words reach before you record them.** A remark about a task is an owner note on that
+    task, in the owner's exact words (`ledger owner <task|run> - --by "in chat"`); it applies there and nowhere else.
+    Only what the owner states as always true, or asks to have made a rule, is `--standing`; only that becomes a rule,
+    with its quote kept. When you cannot tell, it is about the task. Read `references/owner-notes.md` first.
 
 ## Roles
 
@@ -97,9 +101,7 @@ Browser checks).
 7. **Review.** At a milestone, dispatch a verifier on the deep tier to check the milestone's criteria on
    the integrated base branch. For judged goals, also get a second independent look from another model when
    one is available, then show the owner the result next to the reference, with each CLOSE from the ledger (the
-   questionnaire skill builds that page). The owner's judgement decides. Record it, and every owner ruling, with
-   `ledger ruling <task|run> - --by "in chat"` (or `"relayed by <session>"`) in the owner's exact words, never
-   summarised. Durable product rulings also go in the repo's AGENTS.md.
+   questionnaire skill builds that page). The owner's judgement decides; record it as owner notes (rule 10).
 8. **Repeat** with the next wave. Push only as the push policy says. Keep the run's "Now" section current with
    `ledger now -` (a few lines: what is in flight, what is next), so a fresh context resumes from `status`.
 
@@ -119,8 +121,9 @@ or fewer: what merged, what is blocked and why, and the exact decision or creden
 
 When every task is `merged` and the milestone review passes:
 
-1. Commit every still-true fact the run found (an id, a setting, why a design is so) to a runbook, contract or
-   AGENTS.md. Then close the run with a one-line result and delete its plan files (and `.agents/ledger.md`).
+1. Commit every still-true fact the work turned up (an id, a setting, why the code is built so) to a runbook, contract
+   or AGENTS.md. Never commit what the owner said about a task as a rule: only standing owner notes become rules (rule
+   10). Then close the run with a one-line result and delete its plan files (and `.agents/ledger.md`).
 2. Report to the owner: what merged, and anything left for them.
 
 ## Reading worker replies
@@ -131,13 +134,13 @@ When every task is `merged` and the milestone review passes:
 
 ## Helpers
 
-`logic-wt` is on PATH; the worktrees skill documents it. `scripts/ledger` (in this SKILL.md's directory) is bash: on
-Windows run it from Git Bash. Its commands are in `references/ledger.md`.
+`logic-wt` is on PATH; the worktrees skill documents its commands, settings and Windows form. `scripts/ledger` (in
+this SKILL.md's directory) is bash: on Windows run it from Git Bash. Its commands are in `references/ledger.md`.
 
 ## References
 
 - `references/hosts.md`: how to dispatch each role on this host.
-- the worktrees skill: the `logic-wt` commands, settings and Windows form.
+- `references/owner-notes.md`: how far the owner's words reach, and how to record them.
 - `roles/`: the planner, builder and verifier prompts.
 - `references/models.md`: which model each tier means on each host.
 - `references/ledger.md`: the ledger helper, its labels, layouts and status output.

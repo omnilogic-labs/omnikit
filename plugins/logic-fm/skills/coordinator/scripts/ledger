@@ -14,8 +14,12 @@ set -e
 #   ledger note <task|run> <file|-|--from PATH> [--head TEXT]
 #                                    a result, as a comment; --from posts the
 #                                    reply the worker saved, then moves it aside
-#   ledger ruling <task|run> <file|-> --by WHO [--date YYYY-MM-DD]
-#                                    an owner ruling, verbatim, quoted
+#   ledger owner <task|run> <file|-> --by WHO [--standing] [--date YYYY-MM-DD]
+#                                    the owner's exact words, quoted, as a
+#                                    comment on the task they are about;
+#                                    --standing marks words the owner means
+#                                    to hold beyond the run, and links them
+#                                    from the run ("ruling" is the old name)
 #   ledger land <wave> <sha> <task...> [--check TEXT]
 #                                    close the tasks as landed; one run comment
 #   ledger now <file|->              replace the run's "Now" section
@@ -43,7 +47,7 @@ die() {
 say() { echo "ledger: $*" >&2; }
 
 usage() {
-  sed -n '3,37s/^# \{0,1\}//p' "$0" >&2
+  sed -n '3,41s/^# \{0,1\}//p' "$0" >&2
   exit "${1:-1}"
 }
 
@@ -182,6 +186,41 @@ section_get() {
     $0 == "<!-- ledger:" name " -->" { on = 1 }'
 }
 
+# An owner note is the owner's exact words on a task or the run. It applies to that
+# task (or that run) and nowhere else, unless the owner means it to hold beyond the
+# run: then it is "standing" and the run body links it.
+
+# owner_opts <args>: read --by, --date and --standing into BY, DAY and STANDING.
+owner_opts() {
+  BY=""
+  DAY="$(date +%F)"
+  STANDING=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --by) BY="${2:?}" && shift 2 ;;
+      --date) DAY="${2:?}" && shift 2 ;;
+      --standing) STANDING=1 && shift ;;
+      *) usage ;;
+    esac
+  done
+  [ -n "$BY" ] || die "owner needs --by: 'in chat', 'relayed by <session>', 'questionnaire'"
+}
+
+# owner_reach <target>: how far the note applies, in words, for its heading.
+owner_reach() {
+  if [ -n "$STANDING" ]; then
+    echo "standing"
+  elif [ "$1" = run ]; then
+    echo "this run only"
+  else
+    echo "this task only"
+  fi
+}
+
+# owner_list <body file>: the section that lists standing notes. A run opened
+# before notes had a reach calls it "rulings" and lists every note there.
+owner_list() { grep -qxF '<!-- /ledger:standing -->' "$1" && echo standing || echo rulings; }
+
 run_body() {
   cat << EOF
 <!-- ledger:run -->
@@ -199,10 +238,10 @@ Planning.
 Not imported yet.
 <!-- /ledger:plan -->
 
-## Rulings
+## Standing owner notes
 
-<!-- ledger:rulings -->
-<!-- /ledger:rulings -->
+<!-- ledger:standing -->
+<!-- /ledger:standing -->
 EOF
 }
 
@@ -326,7 +365,7 @@ gh_labels() {
   while IFS='|' read -r l c d; do
     gh label create "$l" -R "$REPO" --color "$c" --description "$d" --force > /dev/null
   done << 'EOF'
-run|5319e7|A coordinator run: goal, plan, now, rulings
+run|5319e7|A coordinator run: goal, plan, now, standing owner notes
 task|c5def5|A coordinator task
 state:planned|ededed|Planned, not started
 state:building|fbca04|A builder is on it
@@ -495,29 +534,28 @@ gh_note() {
   gh issue comment "$n" -R "$REPO" --body-file - < "$TMP/c.md"
 }
 
-gh_ruling() {
-  local n f by="" day run url first
+gh_owner() {
+  local n f target="$1" run url first
   n="$(task_number "$1")"
-  f="$(text "${2:?ruling needs a file or -}")"
+  f="$(text "${2:?owner needs a file or -}")"
   shift 2
-  day="$(date +%F)"
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --by) by="${2:?}" && shift 2 ;;
-      --date) day="${2:?}" && shift 2 ;;
-      *) usage ;;
-    esac
-  done
-  [ -n "$by" ] || die "ruling needs --by: 'in chat', 'relayed by <session>', 'questionnaire'"
+  owner_opts "$@"
   {
-    printf '**Owner ruling**, %s, %s\n\n' "$day" "$by"
+    printf '**Owner note**, %s, %s, %s\n\n' "$DAY" "$BY" "$(owner_reach "$target")"
     sed 's/^/> /' "$f"
   } | quiet > "$TMP/c.md"
   url="$(gh issue comment "$n" -R "$REPO" --body-file "$TMP/c.md")"
-  run="$(run_number)"
-  first="$(grep -m1 . "$f" | cut -c1-80 | tr -d '[]' | quiet)"
-  body_of "$run" | section_append rulings "- $day, $by: [$first]($url)" > "$TMP/run.md"
-  gh issue edit "$run" -R "$REPO" --body-file "$TMP/run.md" > /dev/null
+  if [ -n "$STANDING" ]; then
+    run="$(run_number)"
+    first="$(grep -m1 . "$f" | cut -c1-80 | tr -d '[]' | quiet)"
+    body_of "$run" > "$TMP/run-old.md"
+    # A run body edited by hand may have lost the list; put it back before adding to it.
+    grep -qE '^<!-- /ledger:(standing|rulings) -->$' "$TMP/run-old.md" \
+      || printf '\n## Standing owner notes\n\n<!-- ledger:standing -->\n<!-- /ledger:standing -->\n' >> "$TMP/run-old.md"
+    section_append "$(owner_list "$TMP/run-old.md")" "- $DAY, $BY, standing: [$first]($url)" \
+      < "$TMP/run-old.md" > "$TMP/run.md"
+    gh issue edit "$run" -R "$REPO" --body-file "$TMP/run.md" > /dev/null
+  fi
   echo "$url"
 }
 
@@ -726,6 +764,7 @@ gh_status_text() {
       repository(owner: $owner, name: $name) {
         issues(first: 10, states: OPEN, labels: ["run"]) { nodes {
           number title body
+          comments(last: 10) { nodes { body } }
           subIssues(first: 100) { nodes {
             number title state stateReason
             labels(first: 20) { nodes { name } }
@@ -738,6 +777,10 @@ gh_status_text() {
             else (lbl("state:")[0] // "planned") end;
     def ref: "\(name) #\(.number)" + ([lbl("tier:")[], (lbl("round:")[] | "round " + .)]
       | if length == 0 then "" else " (\(join(", ")))" end);
+    # An owner note among recent comments, as one line: who it is about, when, how it arrived, its reach, the
+    # words. A "ruling" from before notes had a reach is not shown; the count at the end covers those.
+    def owner($who): .comments.nodes[]?.body | select(startswith("**Owner note**, ")) | split("\n") as $l
+      | "OWNER \($who), \($l[0] | ltrimstr("**Owner note**, ")): \([$l[] | select(startswith("> ")) | .[2:]] | join(" ") | .[:160])";
     .data.repository.issues.nodes[] | '"$filter"' . as $r
     | [$r.subIssues.nodes[] | . + {s: st}] as $t
     | [$t[] | select(.s != "merged" and .s != "dropped")] as $open
@@ -759,7 +802,15 @@ gh_status_text() {
       "merged: \([$t[] | select(.s == "merged")] | length), dropped: \([$t[] | select(.s == "dropped")] | length), open: \($open | length)",
       ($t[] | . as $i | .comments.nodes[] | select(.body | startswith("**Verify"))
         | .body | split("\n")[] | select(test("\\bCLOSE\\b")) | "CLOSE \($i | ref): \(.[:120])"),
-      "Rulings: \(($r.body | [scan("\n- [0-9]{4}-[0-9]{2}-[0-9]{2}, ")] | length)) (in the run body)",
+      ($r | owner("run")),
+      ($open[] | owner(ref)),
+      ([($r.body | capture("<!-- ledger:(standing|rulings) -->\n(?<x>(?s:.*?))<!-- /ledger:").x // "")
+          | split("\n")[] | select(test("^- [0-9]{4}-[0-9]{2}-[0-9]{2}, "))] as $n
+        | [$n[] | select(test(", standing[:,]"))] as $s
+        | "Standing owner notes: \($s | length) (in the run body)",
+          ($s[] | "  " + (.[2:] | sub(", standing"; "") | gsub("\\[(?<t>[^\\]]*)\\]\\([^)]*\\)"; "\(.t)"))),
+          (($n | length) - ($s | length) | select(. > 0)
+            | "Owner notes with no reach recorded: \(.) (old \"rulings\"; each is about its own task unless the owner says it stands)")),
       ""'
 }
 
@@ -852,23 +903,21 @@ file_note() {
   file_log "$1${head:+: $head}" "$f"
 }
 
-file_ruling() {
-  local t="$1" f by="" day
-  f="$(text "${2:?ruling needs a file or -}")"
+file_owner() {
+  local t="$1" f reach
+  f="$(text "${2:?owner needs a file or -}")"
   shift 2
-  day="$(date +%F)"
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --by) by="${2:?}" && shift 2 ;;
-      --date) day="${2:?}" && shift 2 ;;
-      *) usage ;;
-    esac
-  done
-  [ -n "$by" ] || die "ruling needs --by: 'in chat', 'relayed by <session>', 'questionnaire'"
+  owner_opts "$@"
+  need_file
+  reach="$(owner_reach "$t")"
   sed 's/^/> /' "$f" > "$TMP/q.md"
-  file_log "$t: Owner ruling, $day, $by" "$TMP/q.md"
-  section_append rulings "- $day, $by, on $t: $(grep -m1 . "$f" | cut -c1-80)" < "$FILE" > "$TMP/f.md"
-  cat "$TMP/f.md" > "$FILE"
+  file_log "$t: Owner note, $DAY, $BY, $reach" "$TMP/q.md"
+  if [ -n "$STANDING" ]; then
+    section_append "$(owner_list "$FILE")" "- $DAY, $BY, standing, on $t: $(grep -m1 . "$f" | cut -c1-80)" \
+      < "$FILE" > "$TMP/f.md"
+    cat "$TMP/f.md" > "$FILE"
+  fi
+  say "$t has an owner note ($reach)"
 }
 
 file_land() {
@@ -919,7 +968,29 @@ file_status() {
       for (i = 1; i <= n; i++) if (by[order[i]] != "") print order[i] ": " by[order[i]]
       printf "merged: %d, dropped: %d, open: %d\n", done["merged"], done["dropped"], open
     }'
-  grep -c '^- [0-9]\{4\}-' "$FILE" | sed 's/^/Rulings: /' || true
+  # Owner notes on the run and on open tasks, newest last; a note with no reach is counted below instead.
+  awk '
+    function flush() {
+      if (who != "" && st[who] != "merged" && st[who] != "dropped")
+        printf "OWNER %s, %s: %s\n", who, how, substr(words, 1, 160)
+      who = ""
+    }
+    /^<!-- \/?ledger:tasks -->$/ { tbl = !tbl; next }
+    tbl { split($0, c, / *\| */); split(c[6], w, " "); st[c[2]] = w[1]; next }
+    /^### / {
+      flush()
+      if (match($0, /: Owner note, /)) { who = substr($0, 22, RSTART - 22); how = substr($0, RSTART + RLENGTH); words = "" }
+      next
+    }
+    who != "" && /^> / { words = words (words == "" ? "" : " ") substr($0, 3) }
+    END { flush() }' "$FILE" | tail -n 8
+  section_get "$(owner_list "$FILE")" < "$FILE" | awk '
+    /^- [0-9][0-9][0-9][0-9]-/ { if ($0 ~ /, standing[:,]/) { sub(/^- /, "  "); sub(/, standing/, ""); s[++n] = $0 } else o++ }
+    END {
+      printf "Standing owner notes: %d\n", n
+      for (i = 1; i <= n; i++) print s[i]
+      if (o) printf "Owner notes with no reach recorded: %d (old \"rulings\"; each is about its own task unless the owner says it stands)\n", o
+    }'
   [ ! -s "$QUEUE" ] || echo "Queued GitHub writes: $(wc -l < "$QUEUE") (run 'ledger sync')"
 }
 
@@ -1014,7 +1085,12 @@ dispatch() {
         "$MODE" "${REPO:--}" "${RUN:--}" "${PROJECT:--}" "$PLAN_DIR"
       ;;
     labels) [ "$MODE" = file ] && say "file mode has no labels" || gh_labels ;;
-    init | import | state | note | ruling | land | now | ref | status | show | comments | grep) "${MODE/github/gh}_$sub" "$@" ;;
+    init | import | state | note | owner | land | now | ref | status | show | comments | grep) "${MODE/github/gh}_$sub" "$@" ;;
+    ruling)
+      # The old name: running coordinators and queued writes still use it.
+      say "'ruling' is now 'owner': the note is about its task unless you pass --standing"
+      "${MODE/github/gh}_owner" "$@"
+      ;;
     index)
       [ "$MODE" = github ] || die "file mode has no index; read 'ledger status' and 'ledger show'"
       gh_index "$@"
@@ -1028,7 +1104,7 @@ dispatch() {
 dispatch_or_queue() {
   local rc=0
   case "${1:-}" in
-    init | import | state | note | ruling | land | now | labels)
+    init | import | state | note | owner | ruling | land | now | labels)
       if [ "$MODE" = github ] && [ -z "${LEDGER_NO_QUEUE:-}" ]; then
         if [ -s "$QUEUE" ] && ! (cmd_sync); then
           WHY="Earlier queued writes did not replay, so this one waits behind them"
@@ -1081,7 +1157,7 @@ case "$SUB" in
       set -- "$1" "$2" "$(text "$3")" "${@:4}"
     fi
     ;;
-  ruling) [ -z "${3:-}" ] || set -- "$1" "$2" "$(text "$3")" "${@:4}" ;;
+  owner | ruling) [ -z "${3:-}" ] || set -- "$1" "$2" "$(text "$3")" "${@:4}" ;;
 esac
 
 dispatch_or_queue "$@"

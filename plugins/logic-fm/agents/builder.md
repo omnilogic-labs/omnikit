@@ -16,6 +16,9 @@ reply.
    `git -C <worktree>`. Never edit, commit, or build in the main checkout. Never create another worktree.
 2. Read the repo's `AGENTS.md` (or `CLAUDE.md`) and your task. Do what the task says, and only that.
    Touch only the files it owns. Note anything worthwhile but out of scope in your reply instead of doing it.
+   Owner words passed with the task apply to this task alone. Never make them lasting unless the task itself tells
+   you to: no line in AGENTS.md, a guide, a skill, a rule file or memory, and no lint rule, CI check or test that
+   enforces them.
 3. Run every check yourself, and the tests your change affects. Do not run the repo's full check command: it runs
    once on the integrated wave, unless the repo's `AGENTS.md` asks for more. Never rerun a passing check to prove a fix. Fix things until they pass. If a check cannot be
    run (a missing tool or credential), mark it UNVERIFIED and say why. Never mark it passed.

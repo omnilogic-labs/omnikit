@@ -22,7 +22,9 @@ const BASH = WINDOWS
   : "bash";
 
 // The stub keeps its state in $STUB: issues.json (open issues), status.json (graphql
-// status data), calls.log (one line per gh call). `--jq` is applied with the real jq.
+// status data), calls.log (one line per gh call), body.md (every issue's body, when
+// present) and edit.md (the body the last `issue edit` wrote). `--jq` is applied with
+// the real jq.
 const STUB_GH = `#!/bin/bash
 echo "$*" >> "$STUB/calls.log"
 jq_arg() { while [ $# -gt 0 ]; do [ "$1" = --jq ] && { echo "$2"; return; }; shift; done; }
@@ -40,7 +42,14 @@ case "$1 $2" in
     t=""; while [ $# -gt 0 ]; do [ "$1" = --title ] && t="$2"; shift; done
     jq --arg t "$t" --argjson n $n '. + [{number: $n, title: $t, body: ""}]' "$STUB/issues.json" > "$STUB/i.tmp" && mv "$STUB/i.tmp" "$STUB/issues.json"
     echo "https://github.com/o/r/issues/$n" ;;
-  "issue view") jq --argjson n "$3" '(map(select(.number == $n))[0] // {}) as $i | {id: "ID", state: "OPEN", title: ($i.title // ""), body: "<!-- ledger:rulings -->\\n<!-- /ledger:rulings -->"}' "$STUB/issues.json" | out ;;
+  "issue view")
+    B="<!-- ledger:rulings -->
+<!-- /ledger:rulings -->"
+    [ ! -f "$STUB/body.md" ] || B="$(cat "$STUB/body.md")"
+    jq --argjson n "$3" --arg b "$B" '(map(select(.number == $n))[0] // {}) as $i | {id: "ID", state: "OPEN", title: ($i.title // ""), body: $b}' "$STUB/issues.json" | out ;;
+  "issue edit")
+    while [ $# -gt 0 ] && [ "$1" != --body-file ]; do shift; done
+    [ $# -eq 0 ] || cat -- "$2" > "$STUB/edit.md" ;;
   "issue comment")
     [ -z "$STUB_OFFLINE" ] || { echo "dial tcp: no route to host" >&2; exit 1; }
     [ -z "$STUB_COMMENT_FAIL" ] || { echo "comment denied" >&2; exit 1; }
@@ -92,6 +101,8 @@ const calls = () => readFileSync(join(stub, "calls.log"), "utf8").split("\n");
 const creates = () => calls().filter((c) => c.startsWith("issue create"));
 const comments = () => calls().filter((c) => c.startsWith("issue comment"));
 const commentBody = () => readFileSync(join(stub, "comment.md"), "utf8");
+const edits = () => calls().filter((c) => c.startsWith("issue edit"));
+const editedBody = () => readFileSync(join(stub, "edit.md"), "utf8");
 
 const PLAN = (fields: string) => `# Plan\n\n**Goal:** Ship it\n\n## Task: alpha\n\n${fields}\n`;
 
@@ -197,14 +208,104 @@ test("init then import opens one run while the label list lags", () => {
   expect(calls().some((c) => c.startsWith("issue view 100 "))).toBe(true);
 });
 
-test("ruling accepts run as the target", () => {
-  writeFileSync(
-    join(stub, "issues.json"),
-    JSON.stringify([{ number: 7, title: "Run: Ship it", body: "" }])
+// Owner notes: the owner's words go on the task they are about. Only a standing
+// note is linked from the run, so a remark about one task never reads as a rule.
+const RUN = [{ number: 7, title: "Run: Ship it", body: "" }];
+const STANDING_BODY =
+  "## Standing owner notes\n\n<!-- ledger:standing -->\n<!-- /ledger:standing -->";
+
+test("owner records the exact words on the task and leaves the run alone", () => {
+  writeFileSync(join(stub, "issues.json"), JSON.stringify(RUN));
+  const said = "lgtm push it\nand darken the wedges a little\n";
+  const r = ledger(["owner", "5", "-", "--by", "in chat", "--date", "2026-12-01"], said);
+  expect(r.code).toBe(0);
+  expect(comments()[0]).toStartWith("issue comment 5 ");
+  expect(commentBody()).toBe(
+    "**Owner note**, 2026-12-01, in chat, this task only\n\n> lgtm push it\n> and darken the wedges a little\n"
   );
+  expect(edits()).toHaveLength(0);
+});
+
+test("owner on the run without --standing ends with the run", () => {
+  writeFileSync(join(stub, "issues.json"), JSON.stringify(RUN));
+  const r = ledger(["owner", "run", "-", "--by", "in chat", "--date", "2026-12-01"], "Go ahead.\n");
+  expect(r.code).toBe(0);
+  expect(comments()[0]).toStartWith("issue comment 7 ");
+  expect(commentBody()).toStartWith("**Owner note**, 2026-12-01, in chat, this run only\n");
+  expect(edits()).toHaveLength(0);
+});
+
+test("owner --standing keeps the quote and links it from the run", () => {
+  writeFileSync(join(stub, "issues.json"), JSON.stringify(RUN));
+  writeFileSync(join(stub, "body.md"), STANDING_BODY);
+  const args = ["owner", "5", "-", "--by", "in chat", "--date", "2026-12-01", "--standing"];
+  const r = ledger(args, "never open a visible browser\n");
+  expect(r.code).toBe(0);
+  expect(commentBody()).toBe(
+    "**Owner note**, 2026-12-01, in chat, standing\n\n> never open a visible browser\n"
+  );
+  expect(edits()[0]).toStartWith("issue edit 7 ");
+  expect(editedBody()).toContain(
+    "<!-- ledger:standing -->\n- 2026-12-01, in chat, standing: [never open a visible browser](https://github.com/o/r/issues/1#c)\n<!-- /ledger:standing -->"
+  );
+});
+
+test("owner --standing uses the list of a run opened before notes had a reach", () => {
+  writeFileSync(join(stub, "issues.json"), JSON.stringify(RUN));
+  const args = ["owner", "run", "-", "--by", "in chat", "--date", "2026-12-01", "--standing"];
+  expect(ledger(args, "always rebase\n").code).toBe(0);
+  expect(editedBody()).toContain(
+    "<!-- ledger:rulings -->\n- 2026-12-01, in chat, standing: [always rebase]"
+  );
+});
+
+test("ruling, the old name, still records the words, as a note on its target only", () => {
+  writeFileSync(join(stub, "issues.json"), JSON.stringify(RUN));
   const r = ledger(["ruling", "run", "-", "--by", "in chat"], "Go ahead.\n");
   expect(r.code).toBe(0);
   expect(calls().some((c) => c.startsWith("issue comment 7 "))).toBe(true);
+  expect(commentBody()).toContain("this run only\n\n> Go ahead.\n");
+  expect(edits()).toHaveLength(0);
+});
+
+test("owner notes in a file ledger: logged on the task, listed only when standing", () => {
+  const log = join(root, "repo/.agents/ledger.md");
+  writeFileSync(join(root, "repo/.agents/coordinator.md"), "- Ledger: file\n");
+  expect(ledger(["init", "Ship it"]).code).toBe(0);
+  const at = ["--by", "in chat", "--date", "2026-12-01"];
+  expect(ledger(["owner", "alpha", "-", ...at], "use poem B\n").code).toBe(0);
+  expect(readFileSync(log, "utf8")).toContain(
+    "alpha: Owner note, 2026-12-01, in chat, this task only\n\n> use poem B\n"
+  );
+  expect(ledger(["status"]).out).toContain("Standing owner notes: 0\n");
+  expect(ledger(["owner", "run", "-", ...at, "--standing"], "never commit photos\n").code).toBe(0);
+  expect(readFileSync(log, "utf8")).toContain(
+    "<!-- ledger:standing -->\n- 2026-12-01, in chat, standing, on run: never commit photos\n<!-- /ledger:standing -->"
+  );
+  const out = ledger(["status"]).out;
+  expect(out).toContain("OWNER alpha, 2026-12-01, in chat, this task only: use poem B\n");
+  expect(out).toContain("OWNER run, 2026-12-01, in chat, standing: never commit photos\n");
+  expect(out).toContain(
+    "Standing owner notes: 1\n  2026-12-01, in chat, on run: never commit photos\n"
+  );
+  expect(out).not.toContain("no reach recorded");
+});
+
+test("status counts an old ledger's rulings as notes with no reach, not as standing", () => {
+  const log = join(root, "repo/.agents/ledger.md");
+  writeFileSync(join(root, "repo/.agents/coordinator.md"), "- Ledger: file\n");
+  expect(ledger(["init", "Ship it"]).code).toBe(0);
+  writeFileSync(
+    log,
+    readFileSync(log, "utf8").replace(
+      "## Standing owner notes\n\n<!-- ledger:standing -->\n<!-- /ledger:standing -->",
+      "## Rulings\n\n<!-- ledger:rulings -->\n- 2026-11-30, in chat, on run: lgtm push it\n- 2026-11-30, in chat, on run: use poem B\n<!-- /ledger:rulings -->"
+    )
+  );
+  const out = ledger(["status"]).out;
+  expect(out).not.toContain("OWNER");
+  expect(out).toContain("Standing owner notes: 0\n");
+  expect(out).toContain("Owner notes with no reach recorded: 2 ");
 });
 
 const task = (number: number, title: string, labels: string[], comment = "") => ({
@@ -216,14 +317,14 @@ const task = (number: number, title: string, labels: string[], comment = "") => 
   blockedBy: { nodes: [] },
   comments: { nodes: comment ? [{ body: comment }] : [] },
 });
-const status = (nodes: unknown[]) =>
+const status = (nodes: unknown[], body = "") =>
   writeFileSync(
     join(stub, "status.json"),
     JSON.stringify({
       data: {
         repository: {
           issues: {
-            nodes: [{ number: 1, title: "Run: Ship it", body: "", subIssues: { nodes } }],
+            nodes: [{ number: 1, title: "Run: Ship it", body, subIssues: { nodes } }],
           },
         },
       },
@@ -262,6 +363,66 @@ test("status shows a blocked task's reason, not its note heading", () => {
   const out = ledger(["status"]).out;
   expect(out).toContain("blocked: auth #2: Needs staging credentials from the owner.");
   expect(out).not.toContain("Blocked: needs credentials");
+});
+
+test("status shows each owner note with its reach, and lists only standing ones as standing", () => {
+  const list = (name: string, lines: string[]) =>
+    `## Now\n\n- 2026-12-01, not a note\n\n<!-- ledger:${name} -->\n${lines.join("\n")}\n<!-- /ledger:${name} -->`;
+  const note = (reach: string, words: string) =>
+    `**Owner note**, 2026-12-01, in chat, ${reach}\n\n> ${words}`;
+  const run = (body: string, runComments: string[], nodes: unknown[]) =>
+    writeFileSync(
+      join(stub, "status.json"),
+      JSON.stringify({
+        data: {
+          repository: {
+            issues: {
+              nodes: [
+                {
+                  number: 1,
+                  title: "Run: Ship it",
+                  body,
+                  comments: { nodes: runComments.map((b) => ({ body: b })) },
+                  subIssues: { nodes },
+                },
+              ],
+            },
+          },
+        },
+      })
+    );
+  run(
+    list("standing", ["- 2026-12-01, in chat, standing: [never commit photos](u)"]),
+    ["**Wave 1 landed:** abc", note("this run only", "fix what you find")],
+    [
+      task(2, "a: x", ["state:building"], note("this task only", "use poem B")),
+      task(3, "b: x", ["state:planned"], note("standing", "never commit photos")),
+      { ...task(4, "c: x", [], note("this task only", "lgtm push it")), state: "CLOSED" },
+    ]
+  );
+  let out = ledger(["status"]).out;
+  expect(out).toContain("OWNER run, 2026-12-01, in chat, this run only: fix what you find\n");
+  expect(out).toContain("OWNER a #2, 2026-12-01, in chat, this task only: use poem B\n");
+  expect(out).toContain("OWNER b #3, 2026-12-01, in chat, standing: never commit photos\n");
+  // A note on a finished task is history: it is not carried forward.
+  expect(out).not.toContain("lgtm push it");
+  expect(out).toContain(
+    "Standing owner notes: 1 (in the run body)\n  2026-12-01, in chat: never commit photos\n"
+  );
+  expect(out).not.toContain("no reach recorded");
+  // A run opened before notes had a reach: its list says nothing about reach.
+  run(
+    list("rulings", [
+      "- 2026-11-30, in chat: [lgtm push it](u)",
+      "- 2026-11-30, in chat: [use B](u)",
+    ]),
+    [],
+    [task(2, "a: x", ["state:building"], "**Owner ruling**, 2026-11-30, in chat\n\n> lgtm push it")]
+  );
+  out = ledger(["status"]).out;
+  expect(out).not.toContain("OWNER");
+  expect(out).toContain("Standing owner notes: 0 (in the run body)\n");
+  expect(out).toContain("Owner notes with no reach recorded: 2 ");
 });
 
 // Lean reads: plain text, no JSON envelope or URLs.

@@ -43,8 +43,10 @@ Say what you need back: "Answer what you can, then press Copy answers and paste 
 
 ## When the answers come back
 
-When a coordinator ledger tracks the work, first paste the Answers block verbatim into the issue it decides
-(`scripts/ledger ruling <task|run> - --by "questionnaire"`). Then act on each answer. For `I don't know`, apply
+When a coordinator ledger tracks the work, first paste the Answers block verbatim onto the task it decides, or
+the run when it covers several (`scripts/ledger owner <task|run> - --by "questionnaire"`). Then act on each answer.
+An answer settles the question that was asked, for that task. It is not a rule for later work unless the owner
+says so (the coordinator skill's `references/owner-notes.md`). For `I don't know`, apply
 the default the question stated. Read every `Note:` line: a note can
 change how you carry out an answer. Unanswered questions are listed at the top. Ask again only about those, and only
 if they block you.
