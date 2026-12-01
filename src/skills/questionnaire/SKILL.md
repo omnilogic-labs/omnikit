@@ -1,6 +1,6 @@
 ---
 name: questionnaire
-description: Build a decision questionnaire page from JSON: per-question background, what happened, images, options with consequences, and an "I don't know" default, plus a paste-back answer block. Use whenever the owner must decide something, instead of asking in chat.
+description: Build a decision questionnaire page from JSON: per-question background, what happened, images, options with consequences, an "I don't know" default and the outcome with no reply, plus a paste-back answer block. Use before asking the owner to decide anything; it also says when not to ask.
 ---
 
 # questionnaire
@@ -12,12 +12,14 @@ plain-text view for phones.
 
 ## When to use it
 
-- Any time the owner must make a decision you cannot make from the request, the code, or a sensible default.
+Before any ask of the owner, on a page or not, read `references/asking-the-owner.md`: if the owner never replies,
+what will you do, and what does that cost? Ask only what is left after that test.
+
 - Two or more decisions at once, or one decision that needs pictures, history, or trade-offs to judge.
 - Not for a yes/no the owner can answer from one sentence of context. Ask that in chat.
 
 Never ask a decision as a terse chat line ("A or B?"). Give each question its whole context: why it comes up, what
-happened, what each option costs, and what you will do if the owner does not know.
+happened, what each option costs, and what happens if the owner does not know or does not answer.
 
 ## Steps
 
@@ -54,7 +56,8 @@ Then show the page to the owner:
 
 <!-- @endif -->
 
-Say what you need back: "Answer what you can, then press Copy answers and paste the block here."
+Say what you need back and what happens if nothing comes back: "Only style holds work; the rest go ahead on the
+defaults shown. Answer what you can, then press Copy answers and paste the block here."
 
 ## When the answers come back
 
@@ -62,9 +65,9 @@ When a coordinator ledger tracks the work, first paste the Answers block verbati
 the run when it covers several (`scripts/ledger owner <task|run> - --by "questionnaire"`). Then act on each answer.
 An answer settles the question that was asked, for that task. It is not a rule for later work unless the owner
 says so (the coordinator skill's `references/owner-notes.md`). For `I don't know`, apply
-the default the question stated. Read every `Note:` line: a note can
-change how you carry out an answer. Unanswered questions are listed at the top. Ask again only about those, and only
-if they block you.
+the default the question stated. Read every `Note:` line: a note can change how you carry out an answer. An
+unanswered question shows its no-reply course in the block: follow it. Ask again only about one that blocks, and
+say again what waits on it. If no block ever comes back, every question takes its no-reply course.
 
 ## Spec shape
 
@@ -91,14 +94,15 @@ if they block you.
         { "label": "Smooth PBR", "value": "pbr", "description": "...", "images": ["pbr.png"] }
       ],
       "multi": false,
-      "idk": "What you will do if the owner picks I don't know."
+      "idk": "What you will do if the owner picks I don't know.",
+      "no_reply": "What waits, and what goes on, until the owner answers."
     }
   ]
 }
 ```
 
-Required: `title`, and per question `id` (unique), `title`, `options` (each with `label`), and `idk`. Everything
-else is optional. `before` and `after` are plain text placed above and below the answer block, so the
+Required: `title`, and per question `id` (unique), `title`, `options` (each with `label`), and `idk`; `no_reply`
+when `blocking` is true. Everything else is optional. `before` and `after` are plain text placed above and below the answer block, so the
 copied block can be a ready-to-paste brief for another agent. `value` defaults to `label`. An image is a path, or `{ "path", "caption", "alt" }`. `multi: true` makes the options checkboxes. Every question gets an
 optional note box and an "I don't know" choice. Markdown means paragraphs, `-` and `1.` lists, `**bold**`,
 `*italic*`, `` `code` ``, and `[links](https://...)`; HTML in the spec shows as text.
@@ -110,8 +114,9 @@ optional note box and an "I don't know" choice. Markdown means paragraphs, `-` a
 - `what_happened`: the facts you have, including what failed. Show pictures of anything visual. You must have
   looked at each image yourself.
 - Each option's `description` states its consequence: time, cost, risk, and what it rules out.
-- `idk` is a real plan you will carry out, never "we'll ask again".
-- Mark `blocking: true` only when work stops until it is answered.
+- `idk` is a real plan you will carry out, never "we'll ask again". It is also the default for an unanswered
+  question that does not block, unless `no_reply` says otherwise.
+- Mark `blocking: true` only when work stops until it is answered, and say in `no_reply` what waits and what goes on.
 - Use short, stable `id`s (`style`, `targets`); the answer block names questions by id.
 
 ## Answer block
@@ -128,7 +133,7 @@ targets. Which platforms must the first build run on?
   Answer: I don't know. Default applies: We ship Windows only and add the others when asked.
 
 names. Should the parts keep their placeholder names?
-  Answer: (no answer yet)
+  Answer: (none). With no reply: We keep the placeholders; renaming after the demo needs a save migration.
 ```
 
 A multi-select answer lists its choices in spec order, separated by `; `. The `[value]` follows the label when the

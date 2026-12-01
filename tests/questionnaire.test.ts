@@ -82,6 +82,40 @@ test("validate names each missing field", () => {
   expect(errs).toContain('questions[1].id: duplicate id "a"');
 });
 
+test("a blocking question must say what happens with no reply", () => {
+  const spec = sample();
+  delete spec.questions[0].no_reply;
+  spec.questions[1].no_reply = "";
+  const errs = validate(spec);
+  expect(errs.some((e) => e.startsWith("questions[0].no_reply: required"))).toBe(true);
+  expect(errs.some((e) => e.startsWith("questions[1].no_reply: must be"))).toBe(true);
+  spec.questions[0].blocking = false;
+  delete spec.questions[1].no_reply;
+  expect(validate(spec)).toEqual([]);
+});
+
+test("each question shows its no-reply outcome, and unanswered ones carry it into the block", async () => {
+  const spec = sample();
+  const { html } = render(spec, join(SKILL, "examples"));
+  const p = await open(html);
+  const shown = [...p.doc.querySelectorAll(".q-noreply")].map((el) => el.textContent ?? "");
+  // A blocking question shows its own no_reply; one that does not block falls back to idk.
+  expect(shown.length).toBe(3);
+  expect(shown[0]).toContain(spec.questions[0].no_reply);
+  expect(shown[1]).toContain(spec.questions[1].idk);
+  expect(shown[2]).toContain(spec.questions[2].idk);
+  expect(p.doc.getElementById("q-card-0")?.classList.contains("is-blocking")).toBe(true);
+
+  p.check("q-1-opt-0"); // targets: Windows; style and names stay open
+  const out = p.output();
+  expect(out).toContain("(1 of 3 answered; unanswered: style, names)");
+  expect(out).toContain(
+    "[blocking]\n  Answer: (none). With no reply: " + spec.questions[0].no_reply
+  );
+  expect(out).toContain("names?\n  Answer: (none). With no reply: " + spec.questions[2].idk);
+  expect(out).not.toContain("With no reply: " + spec.questions[1].idk);
+});
+
 test("remote images are refused", () => {
   const spec = sample();
   spec.questions[0].images = [{ path: "https://example.com/a.png" }];
@@ -113,9 +147,7 @@ test("every answer, note and I don't know reaches the answer block", async () =>
   // Multi-select keeps the spec's order, not the click order.
   expect(out).toContain("  Answer: Windows [win]; Web [web]");
   expect(out).toContain("  Note: Web is for the trade show.");
-  expect(out).toContain(
-    "  Answer: I don't know. Default applies: We keep the placeholders until the art pass ends."
-  );
+  expect(out).toContain("  Answer: I don't know. Default applies: " + sample().questions[2].idk);
   expect(out).toContain("  Note: Ask the modeler.");
   // The plain-text view shows the same block.
   expect(p.doc.getElementById("q-plain")?.textContent).toBe(out);
@@ -199,7 +231,8 @@ test("options show their own images, and enlarging one does not pick the option"
   (p.doc.querySelector(".opt:has(#q-0-opt-1) .zoom") as unknown as HTMLButtonElement).click();
   expect((p.doc.getElementById("q-0-opt-1") as unknown as HTMLInputElement).checked).toBe(false);
   expect(p.output()).toContain(
-    "style. Which look should the rover models use? [blocking]\n  Answer: (no answer yet)"
+    "style. Which look should the rover models use? [blocking]\n  Answer: (none). With no reply: " +
+      sample().questions[0].no_reply
   );
 
   const box = p.doc.getElementById("q-box") as unknown as HTMLDialogElement;

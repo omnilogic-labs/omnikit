@@ -29,6 +29,8 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
   notified when they finish.
 - Do not use `isolation: "worktree"` or `EnterWorktree`. Builders work in the worktree `logic-wt` made.
 - Ask a finished worker a follow-up with `{{tool.message}}` instead of reading its files.
+- Never put a run's decision to the owner with `AskUserQuestion`: it holds every lane until it is answered. Block
+  the task, send the omsg and keep dispatching (SKILL.md, Stopping).
 - To check what is already running before you dispatch, look at your live background agents.
 - A fork (`{{tool.agent}}` with `{{tool.agentType}}: "fork"`) inherits this conversation. Use it, instead of a fresh
   agent, only when the work needs the history.

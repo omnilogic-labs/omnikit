@@ -1,6 +1,6 @@
 {
   "title": "Rover art pass decisions",
-  "intro": "Three choices block the **art pass**. Each card says what happened and what each option costs. Pick *I don't know* to accept the stated default.",
+  "intro": "Only the **style** choice holds work: the art pass waits on it. The other two go ahead on the defaults shown if you skip them. Each card says what happened and what each option costs.",
   "questions": [
     {
       "id": "style",
@@ -44,7 +44,8 @@
           ]
         }
       ],
-      "idk": "We use low poly for the demo and revisit after it ships."
+      "idk": "We use low poly for the demo and revisit after it ships.",
+      "no_reply": "The art pass waits: no model is textured until you pick. Code and test tasks keep running."
     },
     {
       "id": "targets",
@@ -72,7 +73,7 @@
     {
       "id": "names",
       "title": "Should the parts keep their placeholder names?",
-      "background": "Parts are named `part_01` to `part_40` in the asset tree.",
+      "background": "Parts are named `part_01` to `part_40` in the asset tree. Demo save files store these names, so renaming after the demo needs a save migration.",
       "options": [
         {
           "label": "Rename now"
@@ -81,7 +82,7 @@
           "label": "Keep placeholders"
         }
       ],
-      "idk": "We keep the placeholders until the art pass ends."
+      "idk": "We keep the placeholders; renaming after the demo needs a save migration."
     }
   ]
 }

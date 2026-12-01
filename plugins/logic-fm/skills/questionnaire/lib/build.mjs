@@ -79,6 +79,10 @@ export function validate(spec) {
     if (!str(q.title)) errs.push(`${at}.title: required string`);
     if (!str(q.idk))
       errs.push(`${at}.idk: required, what happens if the owner answers "I don't know"`);
+    if (q.no_reply !== undefined && !str(q.no_reply))
+      errs.push(`${at}.no_reply: must be a non-empty string`);
+    else if (q.blocking === true && q.no_reply === undefined)
+      errs.push(`${at}.no_reply: required when blocking, what waits until the owner answers`);
     for (const k of ["tag", "background", "what_happened"]) {
       if (q[k] !== undefined && typeof q[k] !== "string") errs.push(`${at}.${k}: must be a string`);
     }
@@ -168,6 +172,8 @@ export function render(spec, baseDir, { embed = false } = {}) {
     background: q.background ?? "",
     what_happened: q.what_happened ?? "",
     idk: q.idk,
+    // What happens if the question is left unanswered: its own text, else the idk default.
+    no_reply: q.no_reply ?? q.idk,
     images: (q.images ?? []).map(image),
     options: q.options.map((o) => ({
       label: o.label,

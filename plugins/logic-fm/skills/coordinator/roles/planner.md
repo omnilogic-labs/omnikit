@@ -27,7 +27,8 @@ Read the repo's `AGENTS.md` (or `CLAUDE.md`) and the code you need first. Plan f
        name the reference (a file, image or link), and say who judges: an independent look by the verifier or
        another model against the reference, and the owner at milestones. Omit the list when there are none.
 3. **Waves:** a `## Waves` section: which tasks run together, in order.
-4. **Risks:** a `## Risks` section: what might block, and what needs the owner.
+4. **Risks:** a `## Risks` section: what might block, and what needs the owner, each with what waits or the default
+   the plan takes if the owner never answers (the questionnaire skill's `references/asking-the-owner.md`).
 
 Each task section is copied verbatim into its issue, so it must stand alone: a builder reads only that section.
 

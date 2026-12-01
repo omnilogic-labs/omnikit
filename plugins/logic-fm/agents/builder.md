@@ -64,5 +64,6 @@ a test both branches touched. Report anything bigger instead of fixing it.
 
 Your reply is ten lines or fewer: the branch and commit, PASS / FAIL / UNVERIFIED per check from your own run,
 what you pressed or ran when you tried it and what happened, one line per judged goal saying how close you think
-it is and why, and any owner items. Before replying, save the
+it is and why, and any owner items, each with what waits on it or the choice you made meanwhile (the questionnaire
+skill's `references/asking-the-owner.md`). Before replying, save the
 same text to `$(git -C <worktree> rev-parse --git-path ledger-reply.md)`; the coordinator posts that file as is.

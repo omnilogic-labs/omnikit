@@ -13,6 +13,8 @@ research and decomposition. Do not try to specify the whole product up front.
   choices with a recommendation, not "what do you want?". This mirrors the
   "Judgment Calls" framing in the primers: a specific question with a proposed
   answer is respectful of the user's time and easy to approve or correct.
+  Say that the proposed answer stands for any question the user skips (the
+  questionnaire skill's `references/asking-the-owner.md`).
 - **Stop asking once you can write the primer.** Anything still open after the
   interview becomes a Judgment Call recorded in the primer, not a blocker.
 

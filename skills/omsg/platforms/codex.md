@@ -37,6 +37,7 @@ An unknown or ambiguous address exits with code 2 and lists the candidates. Pick
 
 - A message is at most 4 KB. For more, write a file and send its path.
 - Keep it to one line when you can. Say what you need and which task it is about.
+- Before you ask `owner` anything, read the questionnaire skill's `references/asking-the-owner.md`: the line also says what waits, or what you will do, without a reply.
 - Answer a message with `omsg reply <id>`, not a new `send`.
 
 Windows: omsg is a bash script. Run it from Git Bash, or from PowerShell as `& "$env:ProgramFiles\Git\bin\bash.exe" <path to omsg> ...`, never bare.

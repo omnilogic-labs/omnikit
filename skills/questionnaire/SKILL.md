@@ -1,6 +1,6 @@
 ---
 name: questionnaire
-description: Build a decision questionnaire page from JSON: per-question background, what happened, images, options with consequences, and an "I don't know" default, plus a paste-back answer block. Use whenever the owner must decide something, instead of asking in chat.
+description: Build a decision questionnaire page from JSON: per-question background, what happened, images, options with consequences, an "I don't know" default and the outcome with no reply, plus a paste-back answer block. Use before asking the owner to decide anything; it also says when not to ask.
 ---
 
 # questionnaire

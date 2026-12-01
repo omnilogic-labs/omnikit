@@ -118,7 +118,7 @@
       var answer;
       if (a.idk) answer = "I don't know. Default applies: " + q.idk;
       else if (a.choices.length) answer = a.choices.map((v) => optionText(q, v)).join("; ");
-      else answer = "(no answer yet)";
+      else answer = "(none). With no reply: " + q.no_reply;
       out.push("  Answer: " + answer);
       if (a.note.trim()) out.push("  Note: " + a.note.trim().replace(/\s*\n\s*/g, " / "));
     });
@@ -163,12 +163,15 @@
     var multi = q.multi === true;
     var name = "q-" + i;
     var type = multi ? "checkbox" : "radio";
-    var html = '<article class="q" id="q-card-' + i + '">';
+    var html =
+      '<article class="q' + (q.blocking ? " is-blocking" : "") + '" id="q-card-' + i + '">';
     html += '<header class="q-head"><span class="q-id">' + esc(q.id) + "</span>";
     if (q.tag) html += '<span class="chip">' + esc(q.tag) + "</span>";
     if (q.blocking) html += '<span class="chip chip-block">Blocking</span>';
     html += '<span class="q-state" id="q-state-' + i + '"></span></header>';
     html += "<h2>" + esc(q.title) + "</h2>";
+    html +=
+      '<p class="q-noreply"><strong>If you do not answer:</strong> ' + inline(q.no_reply) + "</p>";
     if (q.background)
       html += '<section class="q-sec"><h3>Background</h3>' + md(q.background) + "</section>";
     if (q.what_happened)

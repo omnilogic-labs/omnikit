@@ -31,7 +31,7 @@ Then check the reading:
 
 - **When you cannot tell, it is about the task.** Ask only when the narrow reading would cost the owner something,
   such as making the same correction again on every later task. One line in chat is enough: "Is that for this task,
-  or always?" A correction that names a whole class of things without saying always ("stop writing tests that check
+  or always? Until you say, I am keeping it to this task." A correction that names a whole class of things without saying always ("stop writing tests that check
   copy wording") is the usual case to ask about. While the question is open, keep it in the run's Now section, so
   a new coordinator does not lose it.
 - **Go by the words, not the force.** An angry correction of one mistake is about that mistake, unless the owner
@@ -71,6 +71,9 @@ ledger owner <task|run> - --by "in chat" --standing   # standing; on `run` when 
   must deliver needs a check behind it: have a planner rescope the task, or plan a new one, quoting the note.
 - A task note is finished when its task is. Do not carry it into another task, the next run, a handoff, AGENTS.md
   or memory. The one exception is a rescope: post the note again on the task that replaces the dropped one.
+- Silence has no words to quote. A default you took because the owner did not answer, or did not need asking, is
+  a `ledger note` that says it is your choice, never `ledger owner` (the questionnaire skill's
+  `references/asking-the-owner.md`).
 - If the owner later says an earlier note stands, record that answer with `--standing` on the same ticket. The
   first note stays beside it, and the quote entry takes both.
 
