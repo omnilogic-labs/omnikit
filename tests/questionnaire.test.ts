@@ -84,6 +84,7 @@ test("validate names each missing field", () => {
 
 test("a blocking question must say what happens with no reply", () => {
   const spec = sample();
+  spec.questions[0].blocking = true;
   delete spec.questions[0].no_reply;
   spec.questions[1].no_reply = "";
   const errs = validate(spec);
@@ -96,10 +97,11 @@ test("a blocking question must say what happens with no reply", () => {
 
 test("each question shows its no-reply outcome, and unanswered ones carry it into the block", async () => {
   const spec = sample();
+  spec.questions[0].blocking = true;
   const { html } = render(spec, join(SKILL, "examples"));
   const p = await open(html);
   const shown = [...p.doc.querySelectorAll(".q-noreply")].map((el) => el.textContent ?? "");
-  // A blocking question shows its own no_reply; one that does not block falls back to idk.
+  // A question shows its own no_reply; without one it falls back to idk.
   expect(shown.length).toBe(3);
   expect(shown[0]).toContain(spec.questions[0].no_reply);
   expect(shown[1]).toContain(spec.questions[1].idk);
@@ -141,7 +143,7 @@ test("every answer, note and I don't know reaches the answer block", async () =>
   expect(out).toContain("Answers: Rover art pass decisions");
   expect(out).toContain("(3 of 3 answered)");
   expect(out).toContain(
-    "style. Which look should the rover models use? [blocking]\n  Answer: Smooth PBR [pbr]"
+    "style. Which look should the rover models use?\n  Answer: Smooth PBR [pbr]"
   );
   expect(out).toContain("  Note: Match the concept art. / Wheels first.");
   // Multi-select keeps the spec's order, not the click order.
@@ -231,7 +233,7 @@ test("options show their own images, and enlarging one does not pick the option"
   (p.doc.querySelector(".opt:has(#q-0-opt-1) .zoom") as unknown as HTMLButtonElement).click();
   expect((p.doc.getElementById("q-0-opt-1") as unknown as HTMLInputElement).checked).toBe(false);
   expect(p.output()).toContain(
-    "style. Which look should the rover models use? [blocking]\n  Answer: (none). With no reply: " +
+    "style. Which look should the rover models use?\n  Answer: (none). With no reply: " +
       sample().questions[0].no_reply
   );
 

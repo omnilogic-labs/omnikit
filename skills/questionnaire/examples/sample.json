@@ -1,12 +1,11 @@
 {
   "title": "Rover art pass decisions",
-  "intro": "Only the **style** choice holds work: the art pass waits on it. The other two go ahead on the defaults shown if you skip them. Each card says what happened and what each option costs.",
+  "intro": "Nothing here holds work: a skipped question takes the default on its card. **Style** is the one that is costly to change later. Each card says what happened and what each option costs.",
   "questions": [
     {
       "id": "style",
       "title": "Which look should the rover models use?",
       "tag": "Art direction",
-      "blocking": true,
       "background": "The rover kit has 14 models. They share one material set, so this choice applies to all of them.",
       "what_happened": "The first render pass mixed two styles:\n- the chassis is low poly with flat shading\n- the wheels use smooth normals and a PBR texture",
       "images": [
@@ -45,7 +44,7 @@
         }
       ],
       "idk": "We use low poly for the demo and revisit after it ships.",
-      "no_reply": "The art pass waits: no model is textured until you pick. Code and test tasks keep running."
+      "no_reply": "We texture low poly, the most reversible choice (2 days); switching to PBR later redoes about 6 days of work."
     },
     {
       "id": "targets",

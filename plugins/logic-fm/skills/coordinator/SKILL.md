@@ -42,7 +42,8 @@ do that in their own contexts and send back short reports.
 7. **Track state with `scripts/ledger` only:** a run issue and one issue per task (or `.agents/ledger.md`). Labels
    hold state; only results are comments. Read cheapest first: `status`, `index`, `show <task> --brief`, `show`;
    never raw `gh issue view` or `gh api` output (`references/ledger.md`, Reading cheaply).
-8. **Stop only for an owner decision no default covers, a missing credential, or a broken base branch.** Else start what can run.
+8. **Stop only for a missing credential or a broken base branch.** Else take the most reversible default and run
+   (questionnaire skill, `references/asking-the-owner.md`).
 9. **Do not dispatch duplicate workers.** Before dispatching, check what is already running.
 10. **Decide how far the owner's words reach before you record them.** A remark about a task is an owner note on that
     task, in the owner's exact words (`ledger owner <task|run> - --by "in chat"`); it applies there and nowhere else.
@@ -121,13 +122,12 @@ Browser checks).
 
 Stop only when one of these is true:
 
-- an owner decision no plan answers and no default covers (questionnaire skill, `references/asking-the-owner.md`);
 - a credential or account is missing;
 - the base branch is broken and a builder could not fix it.
 
 Set the task `blocked`, post the reason with `ledger note`, run `omsg send owner "<task ref>: <what you need; what waits>"`,
 and keep running every task that does not depend on it. When nothing runnable is left, report in five lines or fewer:
-what merged, what is blocked and why, what waits on it, and the exact decision or credential you need.
+what merged, what is blocked and why, what waits on it, and the exact credential or fix you need.
 
 ## Finishing
 

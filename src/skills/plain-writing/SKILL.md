@@ -22,9 +22,9 @@ request for clarity into an unsolicited change of style or scope.
 
 Put the answer or most useful finding near the start. Include any qualification
 needed to understand it correctly. When the answer depends on context, supply
-that context before asking the reader to accept the conclusion. When you ask the
-reader for something, say what happens if they do not answer; if nothing would,
-decide it yourself and say what you chose.
+that context before asking the reader to accept the conclusion. Prefer deciding
+and saying what you chose over asking; when you must ask, say what happens if
+the reader does not answer.
 
 Develop the explanation in the order the reader needs it: name the things
 involved, show how they relate, then explain the consequence. Keep necessary

@@ -1,6 +1,6 @@
 ---
 name: questionnaire
-description: Build a decision questionnaire page from JSON: per-question background, what happened, images, options with consequences, an "I don't know" default and the outcome with no reply, plus a paste-back answer block. Use before asking the owner to decide anything; it also says when not to ask.
+description: Build a decision questionnaire page from JSON: per-question background, what happened, images, options with consequences, an "I don't know" default, the outcome with no reply, plus a paste-back answer block. Use only for what a default cannot settle; its reference says to take a default instead.
 ---
 
 # questionnaire

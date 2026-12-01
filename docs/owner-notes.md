@@ -34,20 +34,16 @@ makes it standing for the toolkit.
 Rules that rest on it:
 
 - `src/skills/questionnaire/references/asking-the-owner.md`, the canonical rule, and the questionnaire skill's
-  `no_reply` field, its "When to use it" and "When the answers come back" lines.
+  `no_reply` field and its "When to use it" line.
 - The lines that point to it: the coordinator skill's core rule 8 and Stopping, and its `references/owner-notes.md`
   and `references/hosts.md`; the omsg skill's Rules; `src/skills/primer/references/interview.md`;
   `src/agents/planner.md` and `src/agents/builder.md`; the request sentence in `src/skills/plain-writing/SKILL.md`.
 
 Added by the agents who wrote the rule, not said by the owner, so the owner can strike any of them:
 
-- An ask whose no-reply outcome costs nothing is not sent; the agent takes the default and notes it. Going ahead
-  without waiting is only for a choice that is cheap to change later; a wrong guess that locks in heavy rework or
-  is hard to reverse (a data format, a public name) waits.
-- Silence never approves a step that deletes, spends, publishes, pushes, deploys or sends: its no-reply outcome is
-  always "not done", with no "unless you object" and no timer.
-- When unsure between "do not ask", "go ahead and tell" and "wait", take the later one.
-- A default taken on silence is the agent's choice, never an owner note, an approval or a precedent.
-- A question prompt that holds the turn is only for an ask that waits when nothing else can run.
-- A blocking questionnaire question must name what waits (`no_reply`); an unanswered one that does not block takes
-  its `idk` default.
+1. The default is not to ask: take the most reversible default, keep going, and report it, with the cost of
+   changing it later when that cost is real.
+2. Only a missing credential or account makes work wait for an answer; nothing else holds the turn or the run.
+3. A step nobody authorized (in the task, the push policy or the config) is skipped and reported, not asked about.
+4. A questionnaire question is `blocking` only in that missing-credential case; an unanswered question takes its
+   `no_reply`, else its `idk` default.

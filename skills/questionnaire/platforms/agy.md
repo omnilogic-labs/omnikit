@@ -7,8 +7,7 @@ plain-text view for phones.
 
 ## When to use it
 
-Before any ask of the owner, on a page or not, read `references/asking-the-owner.md`: if the owner never replies,
-what will you do, and what does that cost? Ask only what is left after that test.
+Most choices are not questions: take a default instead (`references/asking-the-owner.md`).
 
 - Two or more decisions at once, or one decision that needs pictures, history, or trade-offs to judge.
 - Not for a yes/no the owner can answer from one sentence of context. Ask that in chat.
@@ -38,8 +37,8 @@ Then show the page to the owner:
 - Give the owner the printed `page` path to open in a browser. The images sit beside it in `images/`, so keep the
   out dir together.
 
-Say what you need back and what happens if nothing comes back: "Only style holds work; the rest go ahead on the
-defaults shown. Answer what you can, then press Copy answers and paste the block here."
+Say what you need back and what happens if nothing comes back: "Nothing here holds work; a skipped question takes
+the default on its card. Answer what you can, then press Copy answers and paste the block here."
 
 ## When the answers come back
 
@@ -62,7 +61,6 @@ say again what waits on it. If no block ever comes back, every question takes it
       "id": "style",
       "title": "Which look should the rover models use?",
       "tag": "Art direction",
-      "blocking": true,
       "background": "Why this question exists. Markdown.",
       "what_happened": "What you tried or saw. Markdown.",
       "images": [{ "path": "ref.png", "caption": "Reference" }, "render.png"],
@@ -77,7 +75,7 @@ say again what waits on it. If no block ever comes back, every question takes it
       ],
       "multi": false,
       "idk": "What you will do if the owner picks I don't know.",
-      "no_reply": "What waits, and what goes on, until the owner answers."
+      "no_reply": "What happens if the owner does not answer. Defaults to idk."
     }
   ]
 }
@@ -98,7 +96,7 @@ optional note box and an "I don't know" choice. Markdown means paragraphs, `-` a
 - Each option's `description` states its consequence: time, cost, risk, and what it rules out.
 - `idk` is a real plan you will carry out, never "we'll ask again". It is also the default for an unanswered
   question that does not block, unless `no_reply` says otherwise.
-- Mark `blocking: true` only when work stops until it is answered, and say in `no_reply` what waits and what goes on.
+- Mark `blocking: true` only when a missing credential or account stops the work; say in `no_reply` what waits.
 - Use short, stable `id`s (`style`, `targets`); the answer block names questions by id.
 
 ## Answer block
@@ -107,7 +105,7 @@ optional note box and an "I don't know" choice. Markdown means paragraphs, `-` a
 Answers: Rover art pass decisions
 (2 of 3 answered; unanswered: names)
 
-style. Which look should the rover models use? [blocking]
+style. Which look should the rover models use?
   Answer: Smooth PBR [pbr]
   Note: Match the concept art.
 
