@@ -118,7 +118,7 @@ targets. Which platforms must the first build run on?
   Answer: I don't know. Default applies: We ship Windows only and add the others when asked.
 
 names. Should the parts keep their placeholder names?
-  Answer: (none). With no reply: We keep the placeholders; renaming after the demo needs a save migration.
+  Answer: (none). With no reply: We keep the placeholders; renaming later is one find-and-replace.
 ```
 
 A multi-select answer lists its choices in spec order, separated by `; `. The `[value]` follows the label when the

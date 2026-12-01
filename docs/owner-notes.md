@@ -41,14 +41,13 @@ Rules that rest on it:
 
 Added by the agents who wrote the rule, not said by the owner, so the owner can strike any of them:
 
-- An ask whose no-reply outcome costs nothing is not sent; the agent takes the default and notes it.
+- An ask whose no-reply outcome costs nothing is not sent; the agent takes the default and notes it. Going ahead
+  without waiting is only for a choice that is cheap to change later; a wrong guess that locks in heavy rework or
+  is hard to reverse (a data format, a public name) waits.
 - Silence never approves a step that deletes, spends, publishes, pushes, deploys or sends: its no-reply outcome is
   always "not done", with no "unless you object" and no timer.
 - When unsure between "do not ask", "go ahead and tell" and "wait", take the later one.
-- The stated cost must be true: no inflated stakes and no invented deadlines.
 - A default taken on silence is the agent's choice, never an owner note, an approval or a precedent.
-- A late answer is a change, applied if cheap; otherwise the agent says what it now costs.
 - A question prompt that holds the turn is only for an ask that waits when nothing else can run.
-- A judged look the owner has not yet seen is reported as not yet judged by the owner, never as approved.
 - A blocking questionnaire question must name what waits (`no_reply`); an unanswered one that does not block takes
   its `idk` default.

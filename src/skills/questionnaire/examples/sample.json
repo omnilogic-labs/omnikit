@@ -73,7 +73,7 @@
     {
       "id": "names",
       "title": "Should the parts keep their placeholder names?",
-      "background": "Parts are named `part_01` to `part_40` in the asset tree. Demo save files store these names, so renaming after the demo needs a save migration.",
+      "background": "Parts are named `part_01` to `part_40` in the asset tree. Nothing outside the tree uses the names yet, so renaming later is one find-and-replace.",
       "options": [
         {
           "label": "Rename now"
@@ -82,7 +82,7 @@
           "label": "Keep placeholders"
         }
       ],
-      "idk": "We keep the placeholders; renaming after the demo needs a save migration."
+      "idk": "We keep the placeholders; renaming later is one find-and-replace."
     }
   ]
 }
