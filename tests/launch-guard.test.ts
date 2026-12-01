@@ -2,7 +2,12 @@
 // logic-codex / logic-agy wrappers.
 import { expect, test } from "bun:test";
 
-import { launchDenial, rawLaunch } from "../plugins/logic-fm/hooks/launch-guard";
+import {
+  headedDenial,
+  headedLaunch,
+  launchDenial,
+  rawLaunch,
+} from "../plugins/logic-fm/hooks/launch-guard";
 
 test("raw codex and agy launches are flagged, in every shell position", () => {
   const codex = [
@@ -70,4 +75,45 @@ test("the denial names the wrapper and the external runner", () => {
   expect(launchDenial("codex")).toContain("logic-codex");
   expect(launchDenial("agy")).toContain("logic-agy");
   expect(launchDenial("agy")).toContain("external-runner");
+});
+
+test("headed browser launches are denied, headless ones allowed", () => {
+  const headed = [
+    "AGENT_BROWSER_HEADED=1 logic-browser open http://x",
+    "AGENT_BROWSER_HEADED=true agent-browser open x",
+    "export AGENT_BROWSER_HEADED=1 && logic-browser open x",
+    "export AGENT_BROWSER_HEADED=yes; logic-browser open x",
+    "env AGENT_BROWSER_HEADED=1 logic-browser open x",
+    "bash -c 'AGENT_BROWSER_HEADED=1 logic-browser open x'",
+    "logic-browser --headed open x",
+    "logic-browser open x --headed",
+    "agent-browser --headed=true open x",
+    "npx agent-browser --headed open x",
+    "~/.local/bin/logic-browser --session s --headed open x",
+    "chrome https://x",
+    "google-chrome --remote-debugging-port=9222",
+    "/usr/bin/chromium --user-data-dir=/tmp/p",
+    "cd /w && chromium-browser x",
+  ];
+  for (const c of headed) expect({ c, headed: headedLaunch(c) }).toEqual({ c, headed: true });
+  const ok = [
+    "logic-browser open http://x",
+    "agent-browser --session s snapshot -i",
+    "logic-browser --headed false open x",
+    "AGENT_BROWSER_HEADED=0 logic-browser open x",
+    "export AGENT_BROWSER_HEADED=false",
+    "unset AGENT_BROWSER_HEADED",
+    "chrome --headless=new --remote-debugging-port=9222 x",
+    "google-chrome --headless --disable-gpu x",
+    "chromium --version",
+    "which google-chrome",
+    "pgrep chrome",
+    'git commit -m "never set AGENT_BROWSER_HEADED=1 or pass --headed"',
+    "echo 'logic-browser --headed open x'",
+    "grep -rn headed plugins",
+    "ls",
+  ];
+  for (const c of ok) expect({ c, headed: headedLaunch(c) }).toEqual({ c, headed: false });
+  expect(headedDenial).toContain("swiftshader");
+  expect(headedDenial).toContain("headless");
 });

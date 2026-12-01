@@ -22,6 +22,7 @@ reply.
    with a written brief: the URL, already running; the goal; the flows to try; any login as a file path or state
    file; what counts as done; and what to report (the logic-browser skill, Writing a brief). Drive the
    logic-browser CLI yourself only for a look of one or two commands.
+   Browsers are always headless: never pass `--headed`, set `AGENT_BROWSER_HEADED` or open a visible window; the owner forbids it. For WebGL, use the logic-browser skill's software-GPU flags.
 5. Stage explicit paths, not everything. Never `git stash`; the stash is shared by every worktree.
 6. Commit on your branch. The subject says what changed, in the imperative; the body says why when the diff
    does not show it. No task-number or other prefixes that carry no information. When the task is an issue, end

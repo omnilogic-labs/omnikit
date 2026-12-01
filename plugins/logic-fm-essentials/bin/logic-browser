@@ -21,6 +21,12 @@
 # guard that blocks real work is worse than the litter it prevents.
 #
 # Escape hatch: AGENT_BROWSER_SKIP_FLAG_CHECK=1
+#
+# It also keeps every browser headless. The owner forbids visible browser
+# windows, so this wrapper (the one launch point for logic-browser and the
+# agent-browser link) refuses --headed, drops AGENT_BROWSER_HEADED, and passes
+# `--headed false` first so a "headed": true in any agent-browser config file
+# loses too. There is no escape hatch.
 set -e
 
 SOURCE="${BASH_SOURCE[0]}"
@@ -199,9 +205,15 @@ _flag_guard() {
   # Could not learn the valid set: fail open.
   [ -n "$allowed" ] || return 0
 
-  local bad=() seen_ddash=0 tok
+  local bad=() seen_ddash=0 tok skip_next=0
   for tok in "$@"; do
     if [ "$seen_ddash" = 1 ]; then continue; fi
+    # The value of --args is a list of browser flags (--ignore-gpu-blocklist,...), not CLI flags.
+    if [ "$skip_next" = 1 ]; then
+      skip_next=0
+      continue
+    fi
+    [ "$tok" = "--args" ] && skip_next=1
     if [ "$tok" = "--" ]; then
       seen_ddash=1
       continue
@@ -242,6 +254,50 @@ _flag_guard() {
   exit 2
 }
 
+# ---------------------------------------------------------------------------
+# Headless guard
+# ---------------------------------------------------------------------------
+
+for _a in "$@"; do
+  [ "$_a" = "--" ] && break
+  case "$_a" in
+    --headed | --headed=*)
+      echo "logic-browser: --headed is refused. Browsers are always headless; the owner forbids visible browser windows." >&2
+      echo "For WebGL use: AGENT_BROWSER_ARGS=\"--ignore-gpu-blocklist,--use-angle=swiftshader,--enable-unsafe-swiftshader\" (exported for every call)" >&2
+      exit 2
+      ;;
+  esac
+done
+unset AGENT_BROWSER_HEADED
+
 _flag_guard "$@"
 
-exec "$AB" "$@"
+# Headless Chrome reports (hover: none) and (pointer: coarse), so `@media (hover: hover)`
+# styles never apply. Launch it as a desktop mouse: add these blink settings to the
+# browser launch args, merged into the caller's --args (a --args flag replaces the env var).
+_mouse="--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"
+_argv=()
+_merged=0
+_next=0
+for _a in "$@"; do
+  if [ "$_next" = 1 ]; then
+    _argv+=("$_a,$_mouse")
+    _next=0
+    _merged=1
+    continue
+  fi
+  case "$_a" in
+    --args) _next=1 ;;
+    --args=*)
+      _a="$_a,$_mouse"
+      _merged=1
+      ;;
+  esac
+  _argv+=("$_a")
+done
+if [ "$_merged" = 0 ]; then
+  export AGENT_BROWSER_ARGS="${AGENT_BROWSER_ARGS:+$AGENT_BROWSER_ARGS,}$_mouse"
+fi
+
+# `--headed false` overrides "headed": true from any config file; env is cleared above.
+exec "$AB" --headed false ${_argv[@]+"${_argv[@]}"}

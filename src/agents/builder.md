@@ -38,6 +38,7 @@ reply.
    For a page, use the logic-browser skill. If you can dispatch a browser-buddy agent, hand it a written brief
    (the skill's Writing a brief); a worker that runs as a subagent usually cannot, so it drives the CLI itself.
    <!-- @endif -->
+   Browsers are always headless: never pass `--headed`, set `AGENT_BROWSER_HEADED` or open a visible window; the owner forbids it. For WebGL, use the logic-browser skill's software-GPU flags.
 5. Stage explicit paths, not everything. Never `git stash`; the stash is shared by every worktree.
 6. Commit on your branch. The subject says what changed, in the imperative; the body says why when the diff
    does not show it. No task-number or other prefixes that carry no information. When the task is an issue, end

@@ -16,7 +16,7 @@ import {
   questionnaireTitle,
   type MailPaths,
 } from "./mail";
-import { launchDenial, rawLaunch } from "./launch-guard";
+import { headedDenial, headedLaunch, launchDenial, rawLaunch } from "./launch-guard";
 
 // The plugin's name, as .claude-plugin/plugin.json gives it. The tool is listed
 // as mcp__<plugin>__<name>; the tool.call matcher below spells the full name as
@@ -569,6 +569,8 @@ export const register: Register = (on) => {
     // unsandboxed, logged); a raw launch is denied, whoever asks.
     const raw = rawLaunch(command);
     if (raw !== null) return { decision: "deny", reason: launchDenial(raw) };
+    // Browsers never run headed: a visible window on the owner's desktop is forbidden.
+    if (headedLaunch(command)) return { decision: "deny", reason: headedDenial };
     const known =
       e.agentId !== undefined &&
       (await read($, jobs)).some((j) => watchCommand($.plugin.root, j.dir) === command);

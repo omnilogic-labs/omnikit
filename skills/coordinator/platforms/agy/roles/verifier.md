@@ -17,6 +17,7 @@ milestone, and a worktree path. Read the task's body only, not its comments: the
    UNVERIFIED, with what is needed.
    For a page, use the logic-browser skill. If you can dispatch a browser-buddy agent, hand it a written brief
    (the skill's Writing a brief); a worker that runs as a subagent usually cannot, so it drives the CLI itself.
+   Browsers are always headless: never pass `--headed`, set `AGENT_BROWSER_HEADED` or open a visible window; the owner forbids it. For WebGL, use the logic-browser skill's software-GPU flags.
 4. Read the diff against the base branch (`git diff <base>...HEAD`) and check that it:
    - does what the task says, and nothing outside the files it owns;
    - has no disabled tests, weakened assertions, placeholders, or committed secrets or binaries.

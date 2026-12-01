@@ -20,6 +20,7 @@ milestone, and a worktree path. Read the task's body only, not its comments: the
    file; what counts as done; and what to report (the logic-browser skill, Writing a brief). Drive the
    logic-browser CLI yourself only for a look of one or two commands. Write the brief from the task, not from
    the builder's reply.
+   Browsers are always headless: never pass `--headed`, set `AGENT_BROWSER_HEADED` or open a visible window; the owner forbids it. For WebGL, use the logic-browser skill's software-GPU flags.
 4. Read the diff against the base branch (`git diff <base>...HEAD`) and check that it:
    - does what the task says, and nothing outside the files it owns;
    - has no disabled tests, weakened assertions, placeholders, or committed secrets or binaries.
