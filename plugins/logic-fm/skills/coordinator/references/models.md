@@ -20,9 +20,9 @@ Not used by default: Claude `fable` (more capable than `opus`) and `haiku` (ligh
 
 - Claude Code: the `model` on the Agent call, and the `model:` line in each `agents/<role>.md` (planner `opus`;
   builder and verifier `sonnet`). Keep those lines in step with this table.
-- Codex: `codex exec -m <model> -c model_reasoning_effort=<effort>`, or the `model` and `effort` fields of the
+- Codex: `logic-codex exec -m <model> -c model_reasoning_effort=<effort>`, or the `model` and `effort` fields of the
   `external_worker` tool (external reviews use `gpt-6.2-sol` at effort `xhigh`).
-- agy: `agy --model <model>`, or the `model` field of the `external_worker` tool. The CLI model slugs already pin the
+- agy: `logic-agy --model <model>`, or the `model` field of the `external_worker` tool. The CLI model slugs already pin the
   reasoning effort, so never pass `--effort` with them. `agy models` lists what the account has. An agy subagent
   file's `model:` field (and `invoke_subagent`'s `Model`) takes only `inherit`, `flash_lite`, `flash` or
   `pro`; because `pro` and `flash` are unnamed Gemini models, agent files and worker dispatches use `inherit`

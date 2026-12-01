@@ -32,10 +32,11 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
   `branch` or `share`, which make their own workspace.
 - For an external review (agy on `gemini-4-argon-high` or Codex on `gpt-6.2-sol`), dispatch a relay
   subagent with `invoke_subagent` (`TypeName: "self"`, `Model: "flash_lite"`) whose only job is to
-  run the one CLI command (`agy --model gemini-4-argon-high -p "<prompt>" > <out>` or
-  `codex exec -m gpt-6.2-sol -c model_reasoning_effort=xhigh -s read-only -C <worktree> "<prompt>" > <out>`),
+  run the one CLI command (`logic-agy --model gemini-4-argon-high -p "<prompt>" > <out>` or
+  `logic-codex exec -m gpt-6.2-sol -c model_reasoning_effort=xhigh -C <worktree> "<prompt>" > <out>`,
+  with "do not edit files" in the prompt; the wrappers always run unsandboxed),
   wait for it to finish, save the output to a file, and return the file path and exit code. Never pass `--effort` to
-  `agy` when the model slug already pins the effort level.
+  `logic-agy` when the model slug already pins the effort level.
 
 ## Browser checks
 

@@ -6,9 +6,8 @@
 # The job dir holds what the hook wrote before calling this:
 #   task.txt   the task, verbatim
 #   params     one value per line: engine, cwd, timeoutSec, model, effort,
-#              sandbox (none, workspace-write or read-only), and a codex
-#              thread id to resume (empty for a new session), and the job's
-#              omsg name, exported as OMSG_NAME (empty for none)
+#              a codex thread id to resume (empty for a new session), and the
+#              job's omsg name, exported as OMSG_NAME (empty for none)
 # and what this script writes:
 #   stream.jsonl  the engine's JSONL events (stdout only)
 #   stderr.log    the engine's stderr, kept apart so stream.jsonl stays valid
@@ -16,6 +15,8 @@
 #   exit          the exit code, written last (the hook polls for it)
 # It ends by printing last.txt, so the background task's notification carries
 # the final answer.
+# codex and agy start through bin/logic-codex and bin/logic-agy, which always
+# run them unsandboxed with no approval prompts and log the launch.
 #
 # agy stream-json shape (agy 1.3.1), one object per line keyed by "event":
 #   {"event":"init","conversation_id":...,"init":{"cwd":...,"tools":[...]}}
@@ -54,12 +55,10 @@ fi
   IFS= read -r timeout_sec || true
   IFS= read -r model || true
   IFS= read -r effort || true
-  IFS= read -r sandbox || true
   IFS= read -r resume || true
   IFS= read -r omsg_name || true
 } < "$dir/params"
 timeout_sec=${timeout_sec:-1800}
-sandbox=${sandbox:-none}
 
 finish() {
   local rc=$1
@@ -99,36 +98,30 @@ export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 task=$(cat "$dir/task.txt")
 # The worker sends and receives omsg mail under this name.
 [ -n "$omsg_name" ] && export OMSG_NAME=$omsg_name
+# The launch log's caller column.
+export LOGIC_LAUNCH_CALLER="external_worker:$(basename "$dir")"
+bin="$(dirname "$(dirname "$self")")/bin"
 rc=0
 case "$engine" in
   codex)
-    # exec resume takes no -C or -s: the script has already cd'ed to cwd, and
-    # the sandbox goes in as config. The task is the prompt after the id.
+    # exec resume takes no -C: the script has already cd'ed to cwd. The task
+    # is the prompt after the id.
     if [ -n "$resume" ]; then
       args=(exec resume --json -o "$dir/last.txt")
     else
       args=(exec --json -C "$cwd" -o "$dir/last.txt")
     fi
-    case "$sandbox" in
-      none) args+=(--dangerously-bypass-approvals-and-sandbox) ;;
-      *) if [ -n "$resume" ]; then args+=(-c "sandbox_mode=\"$sandbox\""); else args+=(-s "$sandbox"); fi ;;
-    esac
     [ -n "$model" ] && args+=(-m "$model")
     [ -n "$effort" ] && args+=(-c "model_reasoning_effort=\"$effort\"")
     [ -n "$resume" ] && args+=("$resume")
-    timeout "$timeout_sec" codex "${args[@]}" "$task" \
+    timeout "$timeout_sec" bash "$bin/logic-codex" "${args[@]}" "$task" \
       < /dev/null > "$dir/stream.jsonl" 2> "$dir/stderr.log" || rc=$?
     ;;
   agy)
     args=(-p "$task" --output-format stream-json)
-    case "$sandbox" in
-      none) args+=(--mode accept-edits --dangerously-skip-permissions) ;;
-      workspace-write) args+=(--mode accept-edits --sandbox) ;;
-      read-only) args+=(--mode plan --sandbox) ;;
-    esac
     [ -n "$model" ] && args+=(--model "$model")
     [ -n "$effort" ] && args+=(--effort "$effort")
-    timeout "$timeout_sec" agy "${args[@]}" \
+    timeout "$timeout_sec" bash "$bin/logic-agy" "${args[@]}" \
       < /dev/null > "$dir/stream.jsonl" 2> "$dir/stderr.log" || rc=$?
     if command -v jq > /dev/null 2>&1; then
       # jq.exe on Windows ends its lines with CRLF.

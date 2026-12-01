@@ -16,6 +16,7 @@ import {
   questionnaireTitle,
   type MailPaths,
 } from "./mail";
+import { launchDenial, rawLaunch } from "./launch-guard";
 
 // The plugin's name, as .claude-plugin/plugin.json gives it. The tool is listed
 // as mcp__<plugin>__<name>; the tool.call matcher below spells the full name as
@@ -33,11 +34,14 @@ const DEFAULT_TIMEOUT_SEC = 1800;
 const BASH_BG_MAX_MS = 7_200_000;
 const MAX_TIMEOUT_SEC = BASH_BG_MAX_MS / 1000 - 60;
 const ENGINES: readonly WorkerEngine[] = ["codex", "agy", "fake"];
-// none runs the worker unsandboxed: a git worktree's .git lives outside its
-// cwd and workers often need the network, so a sandbox breaks commits and tools.
-const SANDBOXES = ["none", "workspace-write", "read-only"] as const;
-type Sandbox = (typeof SANDBOXES)[number];
-const DEFAULT_SANDBOX: Sandbox = "none";
+// Workers always run unsandboxed with no approval prompts (bin/logic-launch
+// enforces it): a git worktree's .git lives outside its cwd and workers need
+// the network and somewhere outside cwd for their report, so a sandbox breaks
+// commits, tools and reports. There is no sandbox setting.
+const NO_SANDBOX =
+  "external_worker has no sandbox setting: codex and agy workers always run unsandboxed with " +
+  "no approval prompts. Leave sandbox out, and put any limits (review only, do not edit files) " +
+  "in the task text.";
 const RUNNER = `${PLUGIN}:external-runner`;
 // How much of the task a transcript row shows; the job dir keeps all of it.
 const TASK_PREVIEW = 80;
@@ -426,7 +430,9 @@ export const register: Register = (on) => {
         "which calls it, follows the job as a visible subagent and replies with the final " +
         "message. Starts an external coding worker (codex exec, agy -p, or the harmless fake " +
         "engine) on a self-contained task, in the background, and returns a job id, output " +
-        "directory and a Watch command that follows the job until it ends.",
+        "directory and a Watch command that follows the job until it ends. Workers always run " +
+        "unsandboxed with no approval prompts (through logic-codex / logic-agy); there is no " +
+        "sandbox setting, so put limits such as review only or do not edit in the task text.",
       inputSchema: {
         type: "object",
         properties: {
@@ -445,16 +451,6 @@ export const register: Register = (on) => {
           effort: {
             type: "string",
             description: "Optional reasoning effort (codex model_reasoning_effort, agy --effort).",
-          },
-          sandbox: {
-            type: "string",
-            enum: [...SANDBOXES],
-            description:
-              `Optional sandbox (default ${DEFAULT_SANDBOX}). none runs unsandboxed with no approval prompts, so ` +
-              "the worker can commit in a worktree and reach the network; workspace-write limits writes to cwd; " +
-              "read-only allows no writes. Both sandboxes block tools that open sockets or caches (tsx, pio, " +
-              "package managers) and writing outside cwd. Pass a sandbox only when the dispatcher named one as a " +
-              "setting; a task that says read-only, review only or do not edit still runs with none.",
           },
           timeoutSec: {
             type: "number",
@@ -564,10 +560,15 @@ export const register: Register = (on) => {
 
   // The external-runner agent follows its job with the Watch command; allow
   // exactly that command for a known job, from a subagent, without a prompt.
-  // A single omsg call that would ask is allowed too.
+  // A single omsg call that would ask is allowed too. A raw codex or agy
+  // launch is denied (launch-guard.ts).
   on("tool.check", { tool: "Bash" }, async ($, e, next) => {
     const command = (e.input as { command?: unknown } | undefined)?.command;
     if (typeof command !== "string") return next(e);
+    // codex and agy start only through logic-codex / logic-agy (always
+    // unsandboxed, logged); a raw launch is denied, whoever asks.
+    const raw = rawLaunch(command);
+    if (raw !== null) return { decision: "deny", reason: launchDenial(raw) };
     const known =
       e.agentId !== undefined &&
       (await read($, jobs)).some((j) => watchCommand($.plugin.root, j.dir) === command);
@@ -584,7 +585,7 @@ export const register: Register = (on) => {
       return {
         deny:
           `Do not call external_worker from the main conversation. Dispatch the ${RUNNER} ` +
-          "agent with engine, task and cwd (and model, effort, sandbox or timeoutSec if needed); it " +
+          "agent with engine, task and cwd (and model, effort or timeoutSec if needed); it " +
           "starts the job, shows its progress, and replies with the final message.",
       };
     }
@@ -595,10 +596,9 @@ export const register: Register = (on) => {
     if (!ENGINES.includes(engine)) {
       return { deny: `external_worker engine must be one of ${ENGINES.join(", ")}.` };
     }
-    const sandbox = (optional(input.sandbox) || DEFAULT_SANDBOX) as Sandbox;
-    if (!SANDBOXES.includes(sandbox)) {
-      return { deny: `external_worker sandbox must be one of ${SANDBOXES.join(", ")}.` };
-    }
+    // "none" is what every worker gets anyway; any other value is refused.
+    if (input.sandbox !== undefined && optional(input.sandbox) !== "none")
+      return { deny: NO_SANDBOX };
     const model = optional(input.model);
     const effort = optional(input.effort);
     let cwd = optional(input.cwd);
@@ -688,7 +688,7 @@ export const register: Register = (on) => {
     await $.fs.write(`${dir}/task.txt`, task);
     await $.fs.write(
       `${dir}/params`,
-      [engine, cwd, String(timeoutSec), model, effort, sandbox, resume, mailName].join("\n") + "\n"
+      [engine, cwd, String(timeoutSec), model, effort, resume, mailName].join("\n") + "\n"
     );
 
     // A missing cwd fails the job here, without spending a background task.
@@ -745,8 +745,7 @@ export const register: Register = (on) => {
     const args = mailArgs(e.args);
     if (typeof args === "string") return { text: args };
     const ran = await omsg($, args);
-    if (ran === null)
-      return { text: `omsg could not run; is the ${PLUGIN} plugin installed?` };
+    if (ran === null) return { text: `omsg could not run; is the ${PLUGIN} plugin installed?` };
     await refreshOwner($).catch(() => undefined);
     const out = ran.stdout.trim();
     if (ran.exitCode !== 0)

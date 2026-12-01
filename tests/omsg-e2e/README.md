@@ -27,6 +27,6 @@ Each run makes its own scratch dir under `$OMSG_E2E_TMP` (default `$TMPDIR` or `
 - `work/` is the git repo the jobs run in, with project-local `.codex/hooks.json` and `.agents/hooks.json` calling this checkout's omsg by absolute path through `hooks/tap.sh`, which keeps a copy of every byte the hooks print in `hooks/<host>.out` and `hooks/<host>.<event>.out`.
 - `runs/<tag>.jsonl` is each job's event stream, `<tag>.last` its final answer.
 
-HOME stays real so the hosts stay signed in. No global hook file is written: codex runs with `--dangerously-bypass-hook-trust` and agy reads the project's `.agents/hooks.json`. Codex and agy also run without approvals or sandbox (`--dangerously-bypass-approvals-and-sandbox`, `--dangerously-skip-permissions`), and Claude with `--permission-mode bypassPermissions`; the prompts ask only for `sleep`, `echo` and `omsg` commands. Use these flags in this harness only.
+HOME stays real so the hosts stay signed in. No global hook file is written: codex runs with `--dangerously-bypass-hook-trust` and agy reads the project's `.agents/hooks.json`. Codex and agy start through `logic-codex` and `logic-agy`, which always run them without approvals or sandbox, and Claude runs with `--permission-mode bypassPermissions`; the prompts ask only for `sleep`, `echo` and `omsg` commands.
 
 Every message carries a fresh random nonce, and the checks read the nonce from the final answer, so a pass cannot come from a cached or invented reply.

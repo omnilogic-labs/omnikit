@@ -1,0 +1,190 @@
+#!/bin/bash
+set -e
+# logic-launch: the one way omnikit starts a Codex or agy agent. Use it through
+# its two names, logic-codex and logic-agy, which take the engine's own
+# arguments:
+#
+#   logic-codex exec -C <dir> -m <model> "<prompt>"
+#   logic-codex exec resume <thread id> "<prompt>"
+#   logic-agy -p "<prompt>" --model <model> --output-format stream-json
+#
+# Workers always run unsandboxed and never ask for approval: the wrapper adds
+# every bypass flag the engine has and refuses any argument that would turn a
+# sandbox, read-only mode or approval prompt back on. Info calls (--help,
+# --version, `codex login status`, `agy models`, ...) pass through unchanged.
+# Each launch appends one line to the launch log (see LOG below).
+#
+# Why: agents kept starting workers with a sandbox, and the sandboxed worker
+# could not commit or write its report. One wrapper is one place to hold that
+# policy, and one log of who launched what.
+
+die() {
+  echo "logic-launch: $*" >&2
+  exit 2
+}
+
+# ---------- policy: the one place to change ----------
+
+# Flags added to every Codex launch (exec, exec resume/fork/review, resume,
+# fork, and the bare TUI). Top-level `codex review` has no bypass flag, so it is
+# refused in favour of `codex exec review`.
+CODEX_ALWAYS=(--dangerously-bypass-approvals-and-sandbox --dangerously-bypass-hook-trust)
+# Flags added to every agy launch (-p/--print/--prompt, -i, or the bare TUI),
+# plus --mode AGY_MODE. accept-edits is the only mode with no sandbox and no plan gate: default asks,
+# plan is read-only, auto runs commands in the terminal sandbox.
+AGY_ALWAYS=(--dangerously-skip-permissions)
+AGY_MODE=accept-edits
+# agy also gets this settings override, unless the caller passes its own
+# --settings (which may not mention the sandbox).
+AGY_SETTINGS='{"enableTerminalSandbox":false}'
+# Codex -c keys that set a sandbox or an approval policy.
+CODEX_REFUSED_KEYS='^(sandbox_mode|sandbox_workspace_write|sandbox_permissions|approval_policy|approvals_reviewer|default_permissions|permissions)([.=]|$)'
+# Where launches are logged: one tab-separated line per launch.
+LOG="${LOGIC_LAUNCH_LOG:-${XDG_STATE_HOME:-$HOME/.local/state}/logic-fm/launches.log}"
+# The real binaries (overridable for tests).
+CODEX_BIN="${LOGIC_CODEX_BIN:-codex}"
+AGY_BIN="${LOGIC_AGY_BIN:-agy}"
+
+# ---------- helpers ----------
+
+refuse() {
+  echo "logic-launch: refused $1: $2. Workers always run unsandboxed with no approval prompts; say what not to touch in the prompt instead." >&2
+  exit 2
+}
+
+caller() {
+  if [ -n "${LOGIC_LAUNCH_CALLER:-}" ]; then
+    printf %s "$LOGIC_LAUNCH_CALLER"
+  else
+    ps -o comm= -p "$PPID" 2> /dev/null | tr -d ' \n' || printf unknown
+  fi
+}
+
+# log <engine> <model> <effort>: time, engine, model, effort, sandbox, cwd, caller.
+log_launch() {
+  mkdir -p "$(dirname "$LOG")" 2> /dev/null || return 0
+  printf '%s\t%s\t%s\t%s\tnone\t%s\t%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "${2:--}" \
+    "${3:--}" "$(pwd)" "$(caller)" >> "$LOG" 2> /dev/null || true
+}
+
+is_info() {
+  local a
+  for a in "$@"; do
+    case "$a" in --help | -h | --version | -V) return 0 ;; esac
+  done
+  return 1
+}
+
+# ---------- codex ----------
+
+run_codex() {
+  local args=("$@") n=${#args[@]} i=0 launch=false model="" effort="" a v
+  # The subcommand path: [exec|e [resume|fork|review]] | review | resume | fork | <other>.
+  case "${args[0]:-}" in
+    exec | e)
+      launch=true
+      i=1
+      case "${args[1]:-}" in resume | fork | review) i=2 ;; esac
+      ;;
+    review) is_info "${args[@]}" || refuse "codex review" "it has no bypass flag; use logic-codex exec review" ;;
+    resume | fork) launch=true i=1 ;;
+    sandbox) is_info "${args[@]}" || refuse "codex sandbox" "it runs commands inside a sandbox" ;;
+    # Commands that start no agent run as given.
+    agents | login | logout | mcp | plugin | app-server | remote-control | completion | update | \
+      doctor | debug | apply | a | queue | archive | delete | unarchive | migrate-* | cloud | \
+      exec-server | features | help) launch=false ;;
+    *) launch=true ;; # the TUI, with or without a prompt
+  esac
+  if ! $launch || is_info "${args[@]}"; then exec "$CODEX_BIN" "$@"; fi
+
+  for ((j = 0; j < n; j++)); do
+    a=${args[j]}
+    case "$a" in
+      -s | --sandbox | -s=* | --sandbox=* | -s?*) refuse "$a" "it picks a sandbox" ;;
+      -a | --ask-for-approval | --ask-for-approval=* | -a=*) refuse "$a" "it sets an approval policy" ;;
+      --full-auto | --approve-for-me) refuse "$a" "it runs sandboxed" ;;
+      -c | --config | --config=* | -c?*)
+        case "$a" in
+          -c | --config) v=${args[j + 1]:-} ;;
+          --config=*) v=${a#--config=} ;;
+          -c=*) v=${a#-c=} ;;
+          *) v=${a#-c} ;;
+        esac
+        v=$(printf %s "$v" | sed -E "s/^[[:space:]\"']+//")
+        if [[ $v =~ $CODEX_REFUSED_KEYS ]]; then refuse "-c $v" "it sets a sandbox or approval policy"; fi
+        if [[ $v =~ ^model_reasoning_effort[[:space:]]*=[[:space:]]*\"?([A-Za-z]+) ]]; then
+          effort=${BASH_REMATCH[1]}
+        fi
+        ;;
+      -m | --model) model=${args[j + 1]:-} ;;
+      --model=*) model=${a#--model=} ;;
+    esac
+  done
+
+  # The bypass flags go right after the subcommand path; one that is already
+  # there is not repeated (codex rejects a flag given twice).
+  local add=() f have
+  for f in "${CODEX_ALWAYS[@]}"; do
+    have=false
+    for a in "${args[@]}"; do [ "$a" = "$f" ] && have=true; done
+    $have || add+=("$f")
+  done
+  log_launch codex "$model" "$effort"
+  exec "$CODEX_BIN" "${args[@]:0:i}" "${add[@]}" "${args[@]:i}"
+}
+
+# ---------- agy ----------
+
+run_agy() {
+  local args=("$@") n=${#args[@]} launch=true model="" effort="" a v settings=false
+  case "${1:-}" in
+    "" | -*) launch=true ;;
+    *) launch=false ;; # models, agents, changelog, mcp, plugin, ...: not a launch
+  esac
+  if ! $launch || is_info "${args[@]}"; then exec "$AGY_BIN" "$@"; fi
+
+  for ((j = 0; j < n; j++)); do
+    a=${args[j]}
+    case "$a" in
+      --sandbox | --sandbox=* | -sandbox | -sandbox=*) refuse "$a" "it runs commands in the terminal sandbox" ;;
+      --mode | -mode | --mode=* | -mode=*)
+        case "$a" in *=*) v=${a#*=} ;; *) v=${args[j + 1]:-} ;; esac
+        [ "$v" = "$AGY_MODE" ] || refuse "--mode $v" "only accept-edits runs unsandboxed without asking"
+        ;;
+      --settings | -settings | --settings=* | -settings=*)
+        case "$a" in *=*) v=${a#*=} ;; *) v=${args[j + 1]:-} ;; esac
+        [ -f "$v" ] && v=$(cat "$v")
+        case "$v" in
+          *[Ss]andbox* | *agentMode* | *permissions*) refuse "--settings" "it sets the sandbox, mode or permissions" ;;
+        esac
+        settings=true
+        ;;
+      --model | -model) model=${args[j + 1]:-} ;;
+      --model=* | -model=*) model=${a#*=} ;;
+      --effort | -effort) effort=${args[j + 1]:-} ;;
+      --effort=* | -effort=*) effort=${a#*=} ;;
+    esac
+  done
+
+  local add=() f have mode=false
+  for f in "${AGY_ALWAYS[@]}"; do
+    have=false
+    for a in "${args[@]}"; do [ "$a" = "$f" ] && have=true; done
+    $have || add+=("$f")
+  done
+  for a in "${args[@]}"; do
+    case "$a" in --mode | -mode | --mode=* | -mode=*) mode=true ;; esac
+  done
+  $mode || add+=(--mode "$AGY_MODE")
+  $settings || add+=(--settings "$AGY_SETTINGS")
+  log_launch agy "$model" "$effort"
+  exec "$AGY_BIN" "${add[@]}" "${args[@]}"
+}
+
+engine=$1
+[ $# -gt 0 ] && shift
+case "$engine" in
+  codex) run_codex "$@" ;;
+  agy) run_agy "$@" ;;
+  *) die "usage: logic-launch <codex|agy> <engine arguments> (or use logic-codex / logic-agy)" ;;
+esac

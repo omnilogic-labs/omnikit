@@ -150,7 +150,7 @@ test("a fake job moves from running to done when exit appears", async ($, on) =>
   expect(job?.taskId).toBe("bg-1");
   expect(job?.dir).toBe(`/tmp/logic-fm/workers/${SESSION}/${job?.id}`);
   expect(w.files.get(`${job?.dir}/task.txt`)).toBe("SENTINEL-42");
-  expect(w.files.get(`${job?.dir}/params`)).toBe("fake\n/repo\n1800\n\n\nnone\n\n\n");
+  expect(w.files.get(`${job?.dir}/params`)).toBe("fake\n/repo\n1800\n\n\n\n\n");
   expect(w.bash).toHaveLength(1);
   expect(w.bash[0]).toContain("/hooks/run-worker.sh'");
   // Without a timeout, Claude Code stops a background command at 10 minutes.
@@ -370,22 +370,36 @@ test("timeoutSec is capped below the 2 hour background limit", async ($, on) => 
   expect(w.timeouts).toEqual([7_200_000]);
 });
 
-test("sandbox defaults to none, passes a known mode through, and refuses others", async ($, on) => {
+test("there is no sandbox: none is a no-op and any other value is refused", async ($, on) => {
   mock.clock(on, { now: 1_000 });
   const w = world(on);
-  await $.tool.call({ tool: TOOL, task: "x", engine: "fake", sandbox: "read-only", ...RUNNER });
+  await $.tool.call({ tool: TOOL, task: "x", engine: "codex", sandbox: "none", ...RUNNER });
   const [job] = w.state.jobs;
-  expect(w.files.get(`${job?.dir}/params`)).toBe("fake\n/repo\n1800\n\n\nread-only\n\n\n");
+  expect(w.files.get(`${job?.dir}/params`)).toBe(`codex\n/repo\n1800\n\n\n\ncodex-${job?.id}\n`);
 
-  const bad = await $.tool.call({
-    tool: TOOL,
-    task: "x",
-    engine: "fake",
-    sandbox: "full",
-    ...RUNNER,
-  });
-  expect(bad.deny).toContain("sandbox must be one of none, workspace-write, read-only");
+  for (const sandbox of ["read-only", "workspace-write", "full"]) {
+    for (const engine of ["codex", "agy"]) {
+      const bad = await $.tool.call({ tool: TOOL, task: "x", engine, sandbox, ...RUNNER });
+      expect(bad.deny).toContain("always run unsandboxed");
+    }
+  }
   expect(w.bash).toHaveLength(1);
+});
+
+test("a raw codex or agy launch in Bash is denied with the wrapper named; wrappers and info pass", async ($, on) => {
+  world(on);
+  on("tool.check", { tool: "Bash" }, async () => ({ decision: "ask" as const }));
+  const check = (command: string, agentId?: string) =>
+    $.tool.check({ tool: "Bash", input: { command }, ...(agentId ? { agentId } : {}) } as never);
+  const codex = await check('cd /w && codex exec -s read-only "x"', "agent-1");
+  expect(codex.decision).toBe("deny");
+  expect(codex.reason).toContain("logic-codex");
+  const agy = await check("agy -p x --dangerously-skip-permissions");
+  expect(agy.decision).toBe("deny");
+  expect(agy.reason).toContain("logic-agy");
+  expect((await check('logic-codex exec "x"')).decision).toBe("ask");
+  expect((await check("codex --version")).decision).toBe("ask");
+  expect((await check("agy models")).decision).toBe("ask");
 });
 
 test("resume takes a codex thread id, or an earlier job's thread and cwd", async ($, on) => {
@@ -395,9 +409,9 @@ test("resume takes a codex thread id, or an earlier job's thread and cwd", async
   const params = (i: number) => w.files.get(`${w.state.jobs[i]?.dir}/params`);
 
   await $.tool.call({ tool: TOOL, task: "go on", engine: "codex", resume: thread, ...RUNNER });
-  expect(params(0)).toBe(`codex\n/repo\n1800\n\n\nnone\n${thread}\ncodex-${w.state.jobs[0]?.id}\n`);
+  expect(params(0)).toBe(`codex\n/repo\n1800\n\n\n${thread}\ncodex-${w.state.jobs[0]?.id}\n`);
   await $.tool.call({ tool: TOOL, task: "go on", engine: "codex", resume: "90813259", ...RUNNER });
-  expect(params(1)).toBe(`codex\n/repo\n1800\n\n\nnone\n${thread}\ncodex-${w.state.jobs[1]?.id}\n`);
+  expect(params(1)).toBe(`codex\n/repo\n1800\n\n\n${thread}\ncodex-${w.state.jobs[1]?.id}\n`);
 
   const deny = async (input: Record<string, unknown>) =>
     (await $.tool.call({ tool: TOOL, task: "x", ...input, ...RUNNER } as never)).deny;
@@ -649,7 +663,7 @@ test("a codex job carries its OMSG_NAME in params and a Mail line in its result"
   const ran = await $.tool.call({ tool: TOOL, task: "x", engine: "codex", ...RUNNER });
   const [job] = w.state.jobs;
   const params = w.files.get(`${job?.dir}/params`)?.split("\n") ?? [];
-  expect(params[7]).toBe(`codex-${job?.id}`);
+  expect(params[6]).toBe(`codex-${job?.id}`);
   expect(String(ran.result)).toMatch(new RegExp(`\\nMail: codex-${job?.id}$`));
 });
 

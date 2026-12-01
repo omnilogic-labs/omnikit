@@ -21,6 +21,7 @@ One plugin carrying every logic.fm skill and agent.
 
 - `agents/`: `planner`, `builder`, `verifier`, `external-runner`, `bughunter` (finds, fixes and retests one bug in its own worktree), and `browser-buddy`, a browser operator that returns a concise findings report.
 - `bin/logic-browser`: bash shim that resolves the vendored `agent-browser` binary and guards one footgun (below). Claude Code puts `bin/` on `PATH` while the plugin is enabled.
+- `bin/logic-codex`, `bin/logic-agy` (and `.cmd` shims): the only way agents start Codex and agy. Both hand off to `bin/logic-launch`, which always adds every bypass flag (no sandbox, no approval prompts), refuses any argument that would bring one back, and logs each launch to `~/.local/state/logic-fm/launches.log`. The policy is at the top of `bin/logic-launch`; see the root README, Starting Codex and agy. `hooks/launch-guard.ts` denies a raw `codex` or `agy` launch in Claude Code's Bash tool.
 
 ## Dependencies
 

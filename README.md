@@ -71,6 +71,16 @@ What the agents need to know, and the skills now say it where the scripts are ca
 
 Checked on Windows 11 with Claude Code 2.1.294, Codex CLI 0.161.0, and agy 1.3.1: `bun run verify:ask` passes 17 of 17, each tool runs `art info` through its skill link, and `external_worker` completes jobs for the `fake`, `codex`, and `agy` engines.
 
+### Starting Codex and agy
+
+Agents start Codex and agy only through `logic-codex` and `logic-agy` (in `plugins/logic-fm/bin`, linked into `~/.local/bin` by the install, with `.cmd` shims on Windows). They take the engine's own arguments, and the `external_worker` tool uses them too. Your own terminal is untouched: `codex` and `agy` are not shadowed.
+
+- Workers always run unsandboxed with no approval prompts. `logic-codex` adds `--dangerously-bypass-approvals-and-sandbox` and `--dangerously-bypass-hook-trust`; `logic-agy` adds `--dangerously-skip-permissions`, `--mode accept-edits` and `--settings '{"enableTerminalSandbox":false}'`. Any argument that would bring a sandbox, read-only mode or approval prompt back (`-s`, `--sandbox`, `--full-auto`, `-a`, `-c sandbox_mode=...`, `-c approval_policy=...`, agy `--sandbox`, `--mode plan|auto|default`, `--settings` naming the sandbox, mode or permissions) is refused with exit 2. Put limits such as "do not edit files" in the prompt instead.
+- Info calls (`--help`, `--version`, `codex login status`, `agy models`) and commands that start no agent pass through unchanged.
+- In Claude Code, the logic-fm plugin's Bash check denies a raw `codex` or `agy` launch and points at the wrapper.
+- The policy lives in one place, the top of `plugins/logic-fm/bin/logic-launch`.
+- Each launch appends one tab-separated line to `~/.local/state/logic-fm/launches.log` (`$XDG_STATE_HOME/logic-fm/launches.log` when that is set; `LOGIC_LAUNCH_LOG` overrides): UTC time, engine, model, effort, sandbox (always `none`), cwd, and caller (`external_worker:<job id>`, `$LOGIC_LAUNCH_CALLER`, or the parent process name).
+
 ## Verify
 
 ```bash
@@ -88,8 +98,8 @@ Success is exit 0 and a last stdout line of `summary pass=<n> fail=0 skip=0`. Ea
 What each tool should see:
 
 - Claude Code: all 8 skills and 5 agents (`planner`, `builder`, `verifier`, `browser-buddy`, `external-runner`).
-- Codex: the 8 skills, as linked from `dist/codex`, and 4 agents (no `external-runner`, which is Claude only). Ask with `codex exec -s read-only "list your skills" </dev/null`.
-- Antigravity: the 8 skills, unprefixed, and the same 4 agents. Ask with `agy -p "list your skills" --mode plan --sandbox </dev/null`.
+- Codex: the 8 skills, as linked from `dist/codex`, and 4 agents (no `external-runner`, which is Claude only). Ask with `logic-codex exec "list your skills; do not use tools" </dev/null`.
+- Antigravity: the 8 skills, unprefixed, and the same 4 agents. Ask with `logic-agy -p "list your skills; do not use tools" </dev/null`.
 
 `bun run build` on its own writes `dist/` for `OMNIKIT_OS` if set, else the OS already recorded in `dist/*/.os`, else the detected OS, so `install-check` does not report `wrong-os` after it. `--os` overrides all three (`--os any` keeps every OS block). The committed trees (the Claude plugin and root `skills/`) are always any-OS.
 

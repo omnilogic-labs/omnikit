@@ -46,7 +46,8 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
 - Pick each worker's model and effort by tier: deep is `{{tier.deep}}` with effort `{{effort.deep}}`, fast is
   `{{tier.fast}}` with effort `{{effort.fast}}`.
 - Without spawn tools, run a worker as a separate process from inside the worktree:
-  `codex exec -C <worktree> --dangerously-bypass-approvals-and-sandbox -m <model> "<role prompt + task>"`.
+  `logic-codex exec -C <worktree> -m <model> "<role prompt + task>"`. Start Codex and agy only through
+  `logic-codex` and `logic-agy`: they always run the worker unsandboxed with no approval prompts and log the launch.
 - Codex has no fork: every worker starts fresh, so put what it needs in the prompt.
 - Do not use Codex's own worktree mode. Builders work in the worktree `logic-wt` made.
 
@@ -70,10 +71,11 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
   `branch` or `share`, which make their own workspace.
 - For an external review (agy on `{{agy.review.model}}` or Codex on `{{codex.review.model}}`), dispatch a relay
   subagent with `{{tool.agent}}` (`TypeName: "{{tool.selfType}}"`, `Model: "{{runner.model}}"`) whose only job is to
-  run the one CLI command (`agy --model {{agy.review.model}} -p "<prompt>" > <out>` or
-  `codex exec -m {{codex.review.model}} -c model_reasoning_effort={{codex.review.effort}} -s read-only -C <worktree> "<prompt>" > <out>`),
+  run the one CLI command (`logic-agy --model {{agy.review.model}} -p "<prompt>" > <out>` or
+  `logic-codex exec -m {{codex.review.model}} -c model_reasoning_effort={{codex.review.effort}} -C <worktree> "<prompt>" > <out>`,
+  with "do not edit files" in the prompt; the wrappers always run unsandboxed),
   wait for it to finish, save the output to a file, and return the file path and exit code. Never pass `--effort` to
-  `agy` when the model slug already pins the effort level.
+  `logic-agy` when the model slug already pins the effort level.
 
 <!-- @endif -->
 
@@ -139,13 +141,11 @@ work.
 
 Any role can be run by Codex or agy. Dispatch one `logic-fm:external-runner` agent per job, in the
 background when you run several. Tell it `engine` (`codex` or `agy`), the `task`, and the worktree path as `cwd`.
-Optional: `model`, `effort`, `timeoutSec`, and `sandbox` (`none`, the default, so the worker can commit in its
-worktree and reach the network; or `workspace-write`, `read-only`).
+Optional: `model`, `effort` and `timeoutSec`.
 
-Keep `sandbox` at `none` for reviews and other read-only work too. Say "do not edit files" in the task text,
-and never write "read-only" near the dispatch settings: the runner may take it as `sandbox: read-only`. A
-sandboxed worker cannot run `tsx`, `pio` or the repo's check command, and cannot save its report outside `cwd`.
-Name a sandbox only when you actually want one, and write it as an explicit setting: `sandbox: workspace-write`.
+Workers always run unsandboxed with no approval prompts, so they can commit in their worktree, reach the network and
+save a report anywhere. There is no sandbox setting. For a review or other read-only work, say "do not edit files"
+in the task text.
 
 The runner shows as a subagent row: open it to see the worker's progress, or run `/workers`. It replies with the
 worker's exit code, job dir and final message, so its reply is the answer. Ignore the separate background task

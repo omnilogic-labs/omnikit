@@ -20,9 +20,9 @@ Not used by default: Claude `{{claude.alt.stronger}}` (more capable than `{{clau
 
 - Claude Code: the `model` on the Agent call, and the `model:` line in each `agents/<role>.md` (planner `{{claude.tier.deep}}`;
   builder and verifier `{{claude.tier.fast}}`). Keep those lines in step with this table.
-- Codex: `codex exec -m <model> -c model_reasoning_effort=<effort>`, or the `model` and `effort` fields of the
+- Codex: `logic-codex exec -m <model> -c model_reasoning_effort=<effort>`, or the `model` and `effort` fields of the
   `external_worker` tool (external reviews use `{{codex.review.model}}` at effort `{{codex.review.effort}}`).
-- agy: `agy --model <model>`, or the `model` field of the `external_worker` tool. The CLI model slugs already pin the
+- agy: `logic-agy --model <model>`, or the `model` field of the `external_worker` tool. The CLI model slugs already pin the
   reasoning effort, so never pass `--effort` with them. `agy models` lists what the account has. An agy subagent
   file's `model:` field (and `{{agy.tool.agent}}`'s `Model`) takes only `inherit`, `{{agy.runner.model}}`, `flash` or
   `pro`; because `pro` and `flash` are unnamed Gemini models, agent files and worker dispatches use `{{agy.tier.deep}}`

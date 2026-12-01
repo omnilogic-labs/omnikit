@@ -25,7 +25,8 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
 - Pick each worker's model and effort by tier: deep is `gpt-6.2-sol` with effort `high`, fast is
   `gpt-6-luna` with effort `medium`.
 - Without spawn tools, run a worker as a separate process from inside the worktree:
-  `codex exec -C <worktree> --dangerously-bypass-approvals-and-sandbox -m <model> "<role prompt + task>"`.
+  `logic-codex exec -C <worktree> -m <model> "<role prompt + task>"`. Start Codex and agy only through
+  `logic-codex` and `logic-agy`: they always run the worker unsandboxed with no approval prompts and log the launch.
 - Codex has no fork: every worker starts fresh, so put what it needs in the prompt.
 - Do not use Codex's own worktree mode. Builders work in the worktree `logic-wt` made.
 

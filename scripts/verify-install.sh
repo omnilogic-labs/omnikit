@@ -489,8 +489,10 @@ check_ask() {
   say ""
   say "Model queries"
   ask ask-claude claude claude -p "$QUESTION" --output-format json --no-session-persistence
-  ask ask-codex codex codex exec -s read-only "$QUESTION"
-  ask ask-agy agy agy -p "$QUESTION" --mode plan --sandbox
+  # Codex and agy start only through their wrappers (always unsandboxed); the
+  # question says not to use tools.
+  ask ask-codex codex bash "$REPO_ROOT/plugins/logic-fm/bin/logic-codex" exec "$QUESTION"
+  ask ask-agy agy bash "$REPO_ROOT/plugins/logic-fm/bin/logic-agy" -p "$QUESTION"
 }
 
 say "Omnikit install verification"

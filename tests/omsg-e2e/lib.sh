@@ -88,8 +88,9 @@ run_host() {
   [ "$name" != - ] && envs=(OMSG_NAME="$name")
   cd "$S/work"
   if [ "$host" = codex ]; then
-    env "${envs[@]}" timeout "$limit" codex exec --dangerously-bypass-hook-trust \
-      --dangerously-bypass-approvals-and-sandbox --json -o "$S/runs/$tag.last" "$prompt" \
+    # logic-codex adds the bypass flags (sandbox, approvals, hook trust).
+    env "${envs[@]}" LOGIC_LAUNCH_CALLER=omsg-e2e timeout "$limit" \
+      bash "$REPO/plugins/logic-fm/bin/logic-codex" exec --json -o "$S/runs/$tag.last" "$prompt" \
       < /dev/null > "$S/runs/$tag.jsonl" 2> "$S/runs/$tag.err"
   elif [ "$host" = claude ]; then
     # This checkout's plugin, with the installed copy disabled for the run.
@@ -99,8 +100,10 @@ run_host() {
       < /dev/null > "$S/runs/$tag.jsonl" 2> "$S/runs/$tag.err"
     jq -r 'select(.type == "result") | .result // ""' "$S/runs/$tag.jsonl" > "$S/runs/$tag.last" 2> /dev/null || true
   else
-    env "${envs[@]}" timeout "$limit" agy -p "$prompt" --dangerously-skip-permissions \
-      --output-format stream-json < /dev/null > "$S/runs/$tag.jsonl" 2> "$S/runs/$tag.err"
+    # logic-agy adds --dangerously-skip-permissions and the unsandboxed mode.
+    env "${envs[@]}" LOGIC_LAUNCH_CALLER=omsg-e2e timeout "$limit" \
+      bash "$REPO/plugins/logic-fm/bin/logic-agy" -p "$prompt" --output-format stream-json \
+      < /dev/null > "$S/runs/$tag.jsonl" 2> "$S/runs/$tag.err"
     jq -rs '[.[] | select(.event == "result")] | last | .result.response // ""' \
       "$S/runs/$tag.jsonl" > "$S/runs/$tag.last" 2> /dev/null || true
   fi
