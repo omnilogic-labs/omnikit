@@ -433,7 +433,7 @@ const MAIL = [
 async function started(
   $: Engine,
   on: On,
-  extra: { ownerCount?: string; readGate?: Promise<void> } = {},
+  extra: { ownerCount?: string; readGate?: Promise<void> } = {}
 ) {
   const clock = mock.clock(on, { now: 1_000 });
   const stored = new Map<string, unknown>();

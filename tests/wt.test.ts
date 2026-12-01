@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 setDefaultTimeout(120_000);
 
-const WT = join(import.meta.dir, "../src/skills/coordinator/scripts/wt");
+const WT = join(import.meta.dir, "../plugins/logic-fm/bin/logic-wt");
 const WINDOWS = process.platform === "win32";
 const BASH = WINDOWS
   ? join(process.env.ProgramFiles ?? "C:/Program Files", "Git/bin/bash.exe")
