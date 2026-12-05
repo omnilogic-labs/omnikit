@@ -672,3 +672,167 @@ test("session.end unregisters from omsg", async ($, on) => {
   await $.session.end({ reason: "other", sessionId: SESSION, resume: {} } as never);
   expect(w.omsg.at(-1)).toEqual(["hook", "end", "--host", "claude", "--sid", SESSION]);
 });
+
+// ---------- finished agents still listed ----------
+
+const SWEEP_MS = 20 * 60_000;
+
+type Listed = {
+  id: string;
+  kind: string;
+  type: string;
+  status: string;
+  taskStatus: string;
+  description: string;
+};
+
+// An agent that ended its turn and is listed for what it left running.
+const held = (id: string, type = "general-purpose"): Listed => ({
+  id,
+  kind: "local_agent",
+  type,
+  status: "waiting",
+  taskStatus: "completed",
+  description: `task of ${id}`,
+});
+
+// The engine's agent list and TaskStop beneath the plugin. A stopped agent
+// leaves the list, as the engine drops it; with refuse, TaskStop answers as it
+// does for an agent that is not running.
+function agents(on: On, list: Listed[], options: { refuse?: boolean } = {}) {
+  const stops: string[] = [];
+  on("agent.list", async () => ({ value: [...list] }) as never);
+  on("tool.call", { tool: "TaskStop" }, async (_$, e) => {
+    const id = String((e as unknown as { task_id?: string }).task_id);
+    stops.push(id);
+    if (options.refuse === true) {
+      return { result: `Error: Task ${id} is not running`, isError: true } as never;
+    }
+    list.splice(
+      list.findIndex((a) => a.id === id),
+      1
+    );
+    return { result: { message: "stopped", task_id: id, task_type: "local_agent" } } as never;
+  });
+  on("turn.start", async (_$, e) => ({ turnId: e.turnId }) as never);
+  on("turn.complete", async (_$, e) => ({ text: e.answer }));
+  return stops;
+}
+
+const band = ($: Engine, view: { agentId?: string }) =>
+  $.ui.mount({
+    plugin: "logic-fm",
+    surface: "terminal",
+    component: "AbovePrompt",
+    props: { ...(PROPS as object), view } as never,
+  });
+
+test("a finished agent still listed is stopped at the first sweep, a running one is not", async ($, on) => {
+  const stops = agents(on, [
+    held("agent-held"),
+    { ...held("agent-run"), status: "running", taskStatus: "running" },
+  ]);
+  const { clock, session, w } = await started($, on);
+
+  await clock.advance(SWEEP_MS - 1_000);
+  await clock.settle();
+  expect(stops).toEqual([]);
+
+  await clock.advance(1_000);
+  await clock.settle();
+  expect(stops).toEqual(["agent-held"]);
+  // A toast and a kept notice for the person, a note for the model: each names
+  // what was stopped and nothing else.
+  const rows = session.appended().map((r) => r.message as { type: string; content: unknown });
+  const about = rows.filter((m) => JSON.stringify(m.content).includes("task of agent-held"));
+  expect(about.map((m) => m.type).sort()).toEqual(["system", "user"]);
+  expect(JSON.stringify(about.find((m) => m.type === "user"))).toContain("agent-held (");
+  expect(w.toasts.filter((t) => t.includes("task of agent-held"))).toHaveLength(1);
+  expect([...texts(session), ...w.toasts].some((t) => t.includes("agent-run"))).toBe(false);
+
+  // Nothing is left to stop, and nothing more is said.
+  await clock.advance(SWEEP_MS);
+  await clock.settle();
+  expect(stops).toEqual(["agent-held"]);
+  expect(session.appended()).toHaveLength(rows.length);
+});
+
+test("an agent whose turn ended lately waits for the next sweep", async ($, on) => {
+  const stops = agents(on, [held("agent-held")]);
+  const { clock } = await started($, on);
+
+  await clock.advance(15 * 60_000);
+  await $.turn.complete({
+    agentId: "agent-held",
+    turnId: "t1",
+    answer: "done",
+    durationMs: 1,
+    isAborted: false,
+    reason: "answer",
+  } as never);
+  await clock.advance(5 * 60_000);
+  await clock.settle();
+  expect(stops).toEqual([]);
+
+  // A turn of its own starting just before a sweep holds it back again.
+  await clock.advance(SWEEP_MS - 60_000);
+  await $.turn.start({ agentId: "agent-held", turnId: "t2", text: "" } as never);
+  await clock.advance(60_000);
+  await clock.settle();
+  expect(stops).toEqual([]);
+
+  await clock.advance(SWEEP_MS);
+  await clock.settle();
+  expect(stops).toEqual(["agent-held"]);
+});
+
+test("the agent on screen is kept while the person looks and just after", async ($, on) => {
+  const stops = agents(on, [held("agent-held")]);
+  const { clock } = await started($, on);
+
+  const looking = await band($, { agentId: "agent-held" });
+  await clock.advance(SWEEP_MS);
+  await clock.settle();
+  expect(stops).toEqual([]);
+  await looking.unmount();
+
+  // Back on the main conversation a minute before the next sweep.
+  await clock.advance(SWEEP_MS - 60_000);
+  const main = await band($, {});
+  await clock.advance(60_000);
+  await clock.settle();
+  expect(stops).toEqual([]);
+  await main.unmount();
+
+  await clock.advance(SWEEP_MS);
+  await clock.settle();
+  expect(stops).toEqual(["agent-held"]);
+});
+
+test("an external-runner is kept while a worker job runs", async ($, on) => {
+  const stops = agents(on, [held(RUNNER.agentId, "logic-fm:external-runner")]);
+  const { clock, w } = await started($, on);
+  await $.tool.call({ tool: TOOL, task: "x", engine: "fake", ...RUNNER });
+  const [job] = w.state.jobs;
+  expect(job?.status).toBe("running");
+
+  await clock.advance(SWEEP_MS);
+  await clock.settle();
+  expect(stops).toEqual([]);
+
+  w.files.set(`${job?.dir}/exit`, "0\n");
+  await clock.advance(SWEEP_MS);
+  await clock.settle();
+  expect(w.state.jobs[0]?.status).toBe("done");
+  expect(stops).toEqual([RUNNER.agentId]);
+});
+
+test("a stop the engine refuses is not reported", async ($, on) => {
+  const stops = agents(on, [held("agent-held")], { refuse: true });
+  const { clock, session, w } = await started($, on);
+
+  await clock.advance(SWEEP_MS);
+  await clock.settle();
+  expect(stops).toEqual(["agent-held"]);
+  expect([...texts(session), ...w.toasts].some((t) => t.includes("agent-held"))).toBe(false);
+});

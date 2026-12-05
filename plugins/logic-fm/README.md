@@ -23,6 +23,16 @@ One plugin carrying every logic.fm skill and agent.
 - `bin/logic-browser`: bash shim that resolves the vendored `agent-browser` binary and guards one footgun (below). Claude Code puts `bin/` on `PATH` while the plugin is enabled.
 - `bin/logic-codex`, `bin/logic-agy` (and `.cmd` shims): the only way agents start Codex and agy. Both hand off to `bin/logic-launch`, which always adds every bypass flag (no sandbox, no approval prompts), refuses any argument that would bring one back, and logs each launch to `~/.local/state/logic-fm/launches.log`. The policy is at the top of `bin/logic-launch`; see the root README, Starting Codex and agy. `hooks/launch-guard.ts` denies a raw `codex` or `agy` launch in Claude Code's Bash tool.
 
+## Finished agents still listed
+
+Claude Code drops a finished subagent from its list 30 seconds after its turn ends, unless something the agent started is still there: a background shell such as a dev server, a monitor, or a child agent. Such an agent stays listed as "waiting on its own background work" until something stops it, for hours when nothing does.
+
+Every 20 minutes each session looks for those agents and stops the ones whose last turn ended at least 10 minutes ago. It calls the TaskStop tool itself, so no model turn runs. The background work the agent left running stops with it. A sweep that stops something shows a toast, keeps a notice in the detailed transcript (ctrl+o), and tells the model which agents went.
+
+A sweep leaves alone: running agents, an agent with a running or lately active agent under it, teammates, agents another plugin spawned, the agent whose transcript is on screen, and an `external-runner` while a worker job runs. It cannot remove an agent that is finished and parked because the person talked to it: TaskStop refuses that one.
+
+The rules are in `hooks/sweep.ts`, with both periods as constants at its top; `hooks/register.tsx` runs them.
+
 ## Dependencies
 
 Run `bun install` at the repo root to install the workspace dependencies (`skills/artistic-vision` and `skills/logic-browser` are the two workspaces). For browser automation, `./setup-browser-buddy.sh` also downloads Chrome for Testing.

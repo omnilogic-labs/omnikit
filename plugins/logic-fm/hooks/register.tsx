@@ -17,6 +17,7 @@ import {
   type MailPaths,
 } from "./mail";
 import { headedDenial, headedLaunch, launchDenial, rawLaunch } from "./launch-guard";
+import { SWEEP_EVERY_MS, sweepable, sweptNote, sweptNotice, type SweepAgent } from "./sweep";
 
 // The plugin's name, as .claude-plugin/plugin.json gives it. The tool is listed
 // as mcp__<plugin>__<name>; the tool.call matcher below spells the full name as
@@ -418,6 +419,87 @@ async function mailLine($: EngineInterface): Promise<string | null> {
 const workerMailName = (engine: WorkerEngine, id: string) =>
   engine === "fake" ? "" : `${engine}-${id}`;
 
+// ---------- finished agents still listed (rules in sweep.ts) ----------
+
+// When each subagent was last active, by id: one of its turns started or
+// ended, or the person opened or left its transcript. An agent met with no
+// time here gets the time it was met. Module-local: a reload starts over, so
+// session.start meets the listed agents again.
+const lastActive = new Map<string, number>();
+// The agent whose transcript the person has on screen, as the band last heard.
+let viewed: string | undefined;
+let sweepTimer: { cancel: () => void } | null = null;
+let sweeping = false;
+
+async function active($: EngineInterface, agentId: string | undefined): Promise<void> {
+  if (agentId !== undefined) lastActive.set(agentId, await $.clock.now());
+}
+
+// The band is drawn again when the person opens an agent's transcript or goes
+// back to the main one: both ends of a visit count as that agent being active.
+async function watching($: EngineInterface, agentId: string | undefined): Promise<void> {
+  if (agentId === viewed) return;
+  const left = viewed;
+  viewed = agentId;
+  await active($, left);
+  await active($, agentId);
+}
+
+// The session's agents. Each one met for the first time, and the one on
+// screen, is active as of `now`; times of agents no longer listed are dropped.
+async function listed($: EngineInterface, now: number): Promise<SweepAgent[]> {
+  const agents = await $.agent.list();
+  const ids = new Set(agents.map((a) => a.id));
+  for (const id of ids) if (!lastActive.has(id) || id === viewed) lastActive.set(id, now);
+  for (const id of [...lastActive.keys()]) if (!ids.has(id)) lastActive.delete(id);
+  return agents;
+}
+
+// Stops each finished agent the rules name with the TaskStop tool, one at a
+// time, and lists the agents again before the next: a stop can wake or end
+// another agent. An external-runner is kept while a worker job runs, since its
+// job outlives a turn of its own.
+async function sweep($: EngineInterface): Promise<void> {
+  const working = (await read($, jobs)).some((j) => j.status === "running");
+  const keep = (a: SweepAgent) => working && a.type === RUNNER;
+  const tried = new Set<string>();
+  const stopped: SweepAgent[] = [];
+  for (;;) {
+    const now = await $.clock.now();
+    const agent = sweepable(await listed($, now), lastActive, now, keep).find(
+      (a) => !tried.has(a.id)
+    );
+    if (agent === undefined) break;
+    tried.add(agent.id);
+    const ran = await $.tool.call({ tool: "TaskStop", task_id: agent.id }).catch(() => null);
+    if (ran !== null && ran.deny === undefined && ran.isError !== true) stopped.push(agent);
+  }
+  if (stopped.length === 0) return;
+  // The person gets a toast now and a notice kept in the detailed transcript.
+  // The model reads its note at its next turn; no turn starts for it.
+  const notice = sweptNotice(stopped);
+  $.ui.toast(notice, { timeoutMs: 15_000 });
+  await $.session
+    .append({ message: { type: "system", content: [{ type: "text", text: notice }] } })
+    .catch(() => undefined);
+  await $.session
+    .append({ message: { type: "user", content: [{ type: "text", text: sweptNote(stopped) }] } })
+    .catch(() => undefined);
+}
+
+// One sweep at a time, and a failed one is quiet: the next looks again.
+async function safeSweep($: EngineInterface): Promise<void> {
+  if (sweeping) return;
+  sweeping = true;
+  try {
+    await sweep($);
+  } catch {
+    // Quiet.
+  } finally {
+    sweeping = false;
+  }
+}
+
 export const register: Register = (on) => {
   on("session.start", async ($, e, next) => {
     const started = await next(e);
@@ -481,7 +563,22 @@ export const register: Register = (on) => {
     });
     // omsg starts Bun; the first prompt does not wait on it.
     void mailStart($).catch(() => undefined);
+    // Never cancelled: a /clear ends the session with no start after it, and
+    // the agents it left listed still want sweeping. Agents already listed (a
+    // reload, a resumed session) are met now, so the first sweep can stop them.
+    if (sweepTimer === null) sweepTimer = $.clock.every(SWEEP_EVERY_MS, () => void safeSweep($));
+    void (async () => listed($, await $.clock.now()))().catch(() => undefined);
     return started;
+  });
+
+  // A turn of a subagent's starting or ending is that agent being active.
+  on("turn.start", async ($, e, next) => {
+    await active($, e.agentId).catch(() => undefined);
+    return next(e);
+  });
+  on("turn.complete", async ($, e, next) => {
+    await active($, e.agentId).catch(() => undefined);
+    return next(e);
   });
 
   on("command.run", { command: "workers" }, async ($, e) => {
@@ -496,6 +593,7 @@ export const register: Register = (on) => {
   });
 
   on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
+    await watching($, e.props.view?.agentId).catch(() => undefined);
     const running = (await read($, jobs)).filter((j) => j.status === "running");
     const mail = await mailLine($);
     if (e.props.hasSurvey || (running.length === 0 && mail === null)) return next(e);
