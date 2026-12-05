@@ -29,4 +29,4 @@ Not used by default: Claude `{{claude.alt.stronger}}` (more capable than `{{clau
   for both tiers so the parent session's model decides, and `{{agy.runner.model}}` for a subagent that only runs a CLI
   command.
 
-Last checked 2026-11-17 against `agy models` and Codex's model list (Codex deep and review moved to gpt-6.2-sol, launched 2026-11-17).
+Last checked 2026-12-05 against `agy models` (agy deep and review moved to gemini-4-neon-xhigh, fast to gemini-4-carbon-medium; Codex unchanged since 2026-11-17, deep and review gpt-6.2-sol).

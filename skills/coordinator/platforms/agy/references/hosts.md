@@ -30,9 +30,9 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
 - agy has no fork: every worker starts fresh, so put what it needs in the prompt.
 - Leave `Workspace` at `inherit` (the current directory) and point the worker at its worktree path. Do not use
   `branch` or `share`, which make their own workspace.
-- For an external review (agy on `gemini-4-argon-high` or Codex on `gpt-6.2-sol`), dispatch a relay
+- For an external review (agy on `gemini-4-neon-xhigh` or Codex on `gpt-6.2-sol`), dispatch a relay
   subagent with `invoke_subagent` (`TypeName: "self"`, `Model: "flash_lite"`) whose only job is to
-  run the one CLI command (`logic-agy --model gemini-4-argon-high -p "<prompt>" > <out>` or
+  run the one CLI command (`logic-agy --model gemini-4-neon-xhigh -p "<prompt>" > <out>` or
   `logic-codex exec -m gpt-6.2-sol -c model_reasoning_effort=xhigh -C <worktree> "<prompt>" > <out>`,
   with "do not edit files" in the prompt; the wrappers always run unsandboxed),
   wait for it to finish, save the output to a file, and return the file path and exit code. Never pass `--effort` to

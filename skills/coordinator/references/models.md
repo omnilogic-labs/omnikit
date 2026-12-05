@@ -8,10 +8,10 @@ it when a host ships new models.
 - **fast:** the model for rote building and per-task verification. It is cheaper and quicker, not necessarily
   the smallest model the host offers.
 
-| Tier | Claude Code | Codex                         | Antigravity (agy)         |
-| ---- | ----------- | ----------------------------- | ------------------------- |
-| deep | `opus`      | `gpt-6.2-sol`, effort `high`  | `gemini-4-argon-high`     |
-| fast | `sonnet`    | `gpt-6-luna`, effort `medium` | `gemini-3.8-flash-medium` |
+| Tier | Claude Code | Codex                         | Antigravity (agy)        |
+| ---- | ----------- | ----------------------------- | ------------------------ |
+| deep | `opus`      | `gpt-6.2-sol`, effort `high`  | `gemini-4-neon-xhigh`    |
+| fast | `sonnet`    | `gpt-6-luna`, effort `medium` | `gemini-4-carbon-medium` |
 
 Not used by default: Claude `fable` (more capable than `opus`) and `haiku` (lighter than `sonnet`); Codex
 `gpt-6-astra` (frontier). Use one only when the owner asks for it.
@@ -29,4 +29,4 @@ Not used by default: Claude `fable` (more capable than `opus`) and `haiku` (ligh
   for both tiers so the parent session's model decides, and `flash_lite` for a subagent that only runs a CLI
   command.
 
-Last checked 2026-11-17 against `agy models` and Codex's model list (Codex deep and review moved to gpt-6.2-sol, launched 2026-11-17).
+Last checked 2026-12-05 against `agy models` (agy deep and review moved to gemini-4-neon-xhigh, fast to gemini-4-carbon-medium; Codex unchanged since 2026-11-17, deep and review gpt-6.2-sol).

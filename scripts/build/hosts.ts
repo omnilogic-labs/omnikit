@@ -85,8 +85,8 @@ export const HOSTS: Record<HostName, Host> = {
     tier: { deep: "inherit", fast: "inherit" },
     allowedModels: ["pro", "flash", "inherit"],
     // CLI slugs pin the effort level, so never pass --effort with them.
-    cli: { deep: "gemini-4-argon-high", fast: "gemini-3.8-flash-medium" },
-    review: { model: "gemini-4-argon-high" },
+    cli: { deep: "gemini-4-neon-xhigh", fast: "gemini-4-carbon-medium" },
+    review: { model: "gemini-4-neon-xhigh" },
     tool: { agent: "invoke_subagent", message: "send_message", selfType: "self" },
     runner: "flash_lite",
     // agy's internal tool names, checked 2026-10-23 with agy 1.4.6 by running a subagent with each

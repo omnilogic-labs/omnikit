@@ -48,14 +48,14 @@ describe("vars", () => {
     expect(ok("{{tier.deep}} {{effort.deep}} {{effort.fast}}", "codex")).toBe(
       "gpt-6.2-sol high medium"
     );
-    expect(ok("{{tier.deep}} {{cli.fast}}", "agy")).toBe("inherit gemini-3.8-flash-medium");
+    expect(ok("{{tier.deep}} {{cli.fast}}", "agy")).toBe("inherit gemini-4-carbon-medium");
     expect(ok("{{tool.agent}} {{tool.agentType}}", "claude")).toBe("Agent subagent_type");
     expect(ok("{{tool.agent}}", "codex")).toBe("spawn_agent");
     expect(ok("{{tool.agent}} {{tool.message}} {{tool.selfType}} {{runner.model}}", "agy")).toBe(
       "invoke_subagent send_message self flash_lite"
     );
     expect(ok("{{review.model}} {{review.effort}}", "codex")).toBe("gpt-6.2-sol xhigh");
-    expect(ok("{{review.model}}", "agy")).toBe("gemini-4-argon-high");
+    expect(ok("{{review.model}}", "agy")).toBe("gemini-4-neon-xhigh");
     expect(ok("{{host.name}} {{agents.dir}}", "agy")).toBe("agy ../../agents");
     expect(ok("{{ tier.deep }}", "claude")).toBe("opus");
   });
@@ -64,7 +64,7 @@ describe("vars", () => {
     for (const h of HOST_NAMES) {
       expect(
         ok("{{claude.tier.deep}}|{{codex.tier.fast}}|{{codex.effort.deep}}|{{agy.cli.deep}}", h)
-      ).toBe("opus|gpt-6-luna|high|gemini-4-argon-high");
+      ).toBe("opus|gpt-6-luna|high|gemini-4-neon-xhigh");
     }
   });
 });
