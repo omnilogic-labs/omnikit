@@ -85,7 +85,7 @@ export const HOSTS: Record<HostName, Host> = {
     tier: { deep: "inherit", fast: "inherit" },
     allowedModels: ["pro", "flash", "inherit"],
     // CLI slugs pin the effort level, so never pass --effort with them.
-    cli: { deep: "gemini-4-neon-xhigh", fast: "gemini-4-carbon-medium" },
+    cli: { deep: "gemini-4-neon-xhigh", fast: "gemini-4-neon-xhigh" },
     review: { model: "gemini-4-neon-xhigh" },
     tool: { agent: "invoke_subagent", message: "send_message", selfType: "self" },
     runner: "flash_lite",

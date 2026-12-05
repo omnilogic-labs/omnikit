@@ -48,7 +48,7 @@ describe("vars", () => {
     expect(ok("{{tier.deep}} {{effort.deep}} {{effort.fast}}", "codex")).toBe(
       "gpt-6.2-sol high medium"
     );
-    expect(ok("{{tier.deep}} {{cli.fast}}", "agy")).toBe("inherit gemini-4-carbon-medium");
+    expect(ok("{{tier.deep}} {{cli.fast}}", "agy")).toBe("inherit gemini-4-neon-xhigh");
     expect(ok("{{tool.agent}} {{tool.agentType}}", "claude")).toBe("Agent subagent_type");
     expect(ok("{{tool.agent}}", "codex")).toBe("spawn_agent");
     expect(ok("{{tool.agent}} {{tool.message}} {{tool.selfType}} {{runner.model}}", "agy")).toBe(
