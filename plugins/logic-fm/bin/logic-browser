@@ -275,7 +275,10 @@ _flag_guard "$@"
 # Headless Chrome reports (hover: none) and (pointer: coarse), so `@media (hover: hover)`
 # styles never apply. Launch it as a desktop mouse: add these blink settings to the
 # browser launch args, merged into the caller's --args (a --args flag replaces the env var).
-_mouse="--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"
+# agent-browser splits launch args on commas, so only one comma-free setting fits: a
+# four-setting value reached Chrome as bare URLs and headless Chrome exited 13
+# ("Multiple targets are not supported in headless mode"). Hover is the one that matters.
+_mouse="--blink-settings=primaryHoverType=2"
 _argv=()
 _merged=0
 _next=0
