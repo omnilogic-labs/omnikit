@@ -55,6 +55,9 @@ export function whoAmI(as?: string, entries?: Entry[]): Me {
     if (t.entry) return fromAgent(t.entry);
     return { name: t.name, key: keyOf(t.name), names: [t.name] };
   }
+  const mailbox = process.env.OMSG_JOB_MAILBOX;
+  const job = mailbox ? readAgent(keyOf(mailbox)) : null;
+  if (job?.tool === "codex" && job.sid === process.env.CODEX_THREAD_ID) return fromAgent(job);
   const anc = byAncestor();
   if (anc) return anc;
   const alias = process.env.OMSG_NAME;

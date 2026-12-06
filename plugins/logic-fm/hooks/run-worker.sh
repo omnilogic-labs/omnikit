@@ -132,6 +132,11 @@ export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 task=$(cat "$dir/task.txt")
 # The worker sends and receives omsg mail under this name.
 [ -n "$omsg_name" ] && export OMSG_NAME=$omsg_name
+unset OMSG_JOB_MAILBOX
+if [ -n "$resume" ] && [ -f "$dir/mailbox" ]; then
+  IFS= read -r OMSG_JOB_MAILBOX < "$dir/mailbox"
+  export OMSG_JOB_MAILBOX
+fi
 # The launch log's caller column.
 export LOGIC_LAUNCH_CALLER="external_worker:$(basename "$dir")"
 bin="$(dirname "$(dirname "$self")")/bin"

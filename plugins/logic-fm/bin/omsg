@@ -47,6 +47,10 @@ if [ "$1" = hook ]; then
         [ -n "$omsg_gp" ] && [ -r "$omsg_root/live/$omsg_gp" ] \
           && { read -r omsg_key < "$omsg_root/live/$omsg_gp" || true; }
       fi
+      # Only a live mapping for this job can take the no-mail shortcut.
+      if [[ $omsg_host = codex && -n $OMSG_JOB_MAILBOX && $omsg_key != *."$OMSG_NAME" ]]; then
+        omsg_key=
+      fi
       if [ -n "$omsg_key" ] && ! [ "$omsg_root/notify/$omsg_key" -nt "$omsg_root/seen/$omsg_key" ]; then
         [ -t 0 ] || cat > /dev/null
         exit 0

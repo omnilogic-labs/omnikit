@@ -4,13 +4,17 @@
 // --pid <this pid>, codex hooks run as our children and agy hooks under sh -c,
 // as the real hosts run them.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { main } from "../plugins/logic-fm/omsg/cli";
 import { HOOK_BUDGET, HOOK_MAX } from "../plugins/logic-fm/omsg/hook";
 import { fullName, localHost } from "../plugins/logic-fm/omsg/paths";
 
+const BASH =
+  process.platform === "win32"
+    ? join(process.env.ProgramFiles || "C:/Program Files", "Git/bin/bash.exe")
+    : "bash";
 const SHIM = join(import.meta.dir, "../plugins/logic-fm/bin/omsg");
 const FIX = join(import.meta.dir, "fixtures/omsg");
 const fixture = (n: string) => readFileSync(join(FIX, `${n}.json`), "utf8");
@@ -27,6 +31,7 @@ beforeEach(() => {
   process.env.OMSG_DIR = dir;
   env = { ...process.env, OMSG_DIR: dir };
   delete env.OMSG_NAME;
+  delete env.OMSG_JOB_MAILBOX;
 });
 afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
@@ -38,7 +43,7 @@ type Run = { code: number | null; out: string; err: string };
 
 /** Run bin/omsg as the host would: codex as our child, agy through `sh -c`. */
 function hook(host: "codex" | "agy" | "claude", args: string[], stdin = "", extra = {}): Run {
-  const argv = ["bash", SHIM, "hook", ...args.slice(0, 1), "--host", host, ...args.slice(1)];
+  const argv = [BASH, SHIM, "hook", ...args.slice(0, 1), "--host", host, ...args.slice(1)];
   const cmd =
     host === "agy"
       ? ["sh", "-c", argv.map((a) => `'${a.replace(/'/g, "'\\''")}'`).join(" ")]
@@ -173,6 +178,64 @@ test("a restarted session gets its queued mail with the rule", async () => {
   const text = JSON.parse(start("codex").out).hookSpecificOutput.additionalContext;
   expect(text).toContain("never poll for it");
   expect(text).toContain("while you were out");
+});
+
+test("mail sent to a resumed job before its first Codex hook reaches the resumed thread", async () => {
+  const prior = { OMSG_NAME: "codex-01234567" };
+  const resumed = { OMSG_NAME: "codex-89abcdef", OMSG_JOB_MAILBOX: "" };
+  const sid = ["--sid", CODEX_SID, "--cwd", "/work/proj"];
+  const oldPid = String(process.ppid);
+  const newPid = String(process.pid);
+  hook("codex", ["start", ...sid, "--pid", oldPid], "", prior);
+  const hold = hook("codex", ["reserve", ...sid, "--alias", resumed.OMSG_NAME]);
+  expect([hold.code, hold.err]).toEqual([0, ""]);
+  resumed.OMSG_JOB_MAILBOX = hold.out.trim();
+  await send(resumed.OMSG_NAME, "after resume");
+
+  // The resumed process gets PostToolUse without a new SessionStart.
+  const native = (p: string) => p.replaceAll("\\", "/");
+  const engine = join(dir, "test-codex");
+  writeFileSync(
+    engine,
+    `#!/bin/bash
+set -e
+[[ $1 = exec && $2 = resume && \${@: -2:1} = "$CODEX_THREAD_ID" ]]
+bash "$TEST_SHIM" hook post-tool --host codex --sid "$CODEX_THREAD_ID" --pid "$TEST_PID" > "$TEST_JOB/last.txt"
+bash "$TEST_SHIM" path
+`,
+    { mode: 0o755 }
+  );
+  writeFileSync(
+    join(dir, "params"),
+    ["codex", native(dir), "20", "", "", CODEX_SID, resumed.OMSG_NAME, ""].join("\n")
+  );
+  writeFileSync(join(dir, "task.txt"), "go on");
+  writeFileSync(join(dir, "mailbox"), hold.out);
+  const worker = Bun.spawnSync(
+    [BASH, join(import.meta.dir, "../plugins/logic-fm/hooks/run-worker.sh"), native(dir)],
+    {
+      env: {
+        ...env,
+        CODEX_THREAD_ID: CODEX_SID,
+        LOGIC_CODEX_BIN: native(engine),
+        LOGIC_LAUNCH_LOG: native(join(dir, "launches")),
+        TEST_SHIM: native(SHIM),
+        TEST_JOB: native(dir),
+        TEST_PID: newPid,
+      },
+    }
+  );
+  expect(worker.exitCode).toBe(0);
+  expect(worker.stdout.toString()).toContain("after resume");
+  expect(JSON.parse(readFileSync(join(dir, "stream.jsonl"), "utf8")).name).toBe(hold.out.trim());
+  // A delayed SessionEnd for the old process must leave the new alias reachable.
+  await send(resumed.OMSG_NAME, "still here");
+  expect(hook("codex", ["stop", ...sid, "--pid", oldPid], "", prior).out).toBe("");
+  hook("codex", ["end", ...sid, "--pid", oldPid], "", prior);
+  await send(resumed.OMSG_NAME, "after old session ended");
+  const next = hook("codex", ["post-tool", ...sid, "--pid", newPid], "", resumed);
+  expect(next.out).toContain("still here");
+  expect(next.out).not.toContain("after resume");
 });
 
 test("an injection holds at most HOOK_MAX messages and ends with (+N more", async () => {

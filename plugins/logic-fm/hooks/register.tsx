@@ -913,7 +913,7 @@ export const register: Register = (on) => {
     const id = crypto.randomUUID().slice(0, 8);
     let dir = `${ROOT}/${sessionId}/${id}`;
     const mailName = workerMailName(engine, id);
-    const mailLine = mailName === "" ? "" : `\nMail: ${mailName}`;
+    let workerMailLine = mailName === "" ? "" : `\nMail: ${mailName}`;
 
     // Job dirs hold task text, which may carry secrets: create them 700.
     // bash prints the dir back as the path to use from here on. On Windows,
@@ -976,6 +976,18 @@ export const register: Register = (on) => {
       return { result: `external_worker job ${id} failed: ${error}. Output: ${dir}.` };
     }
 
+    // A resumed thread can skip SessionStart. Make its new alias addressable
+    // before announcing the job, including before its first delivery hook.
+    const mailbox = ["--host", "codex", "--sid", resume, "--cwd", cwd, "--alias", mailName];
+    if (resume) {
+      const reserved = await omsg($, ["hook", "reserve", ...mailbox]);
+      if (reserved?.exitCode === 0 && reserved.stdout.trim()) {
+        await $.fs.write(`${dir}/mailbox`, reserved.stdout.trim() + "\n");
+      } else {
+        workerMailLine = `\nMail unavailable: ${reserved?.stderr.trim() || "omsg could not reserve the job alias"}`;
+      }
+    }
+
     const ran = await $.tool.call({
       tool: "Bash",
       command: `bash ${q(`${$.plugin.root}/hooks/run-worker.sh`)} ${q(dir)}`,
@@ -984,6 +996,7 @@ export const register: Register = (on) => {
       timeout: (timeoutSec + 60) * 1000,
     });
     if (ran.deny !== undefined || ran.isError) {
+      if (resume) await omsg($, ["hook", "cancel", ...mailbox]);
       const error =
         ran.deny !== undefined ? `Bash call denied: ${ran.deny}` : `Bash call failed: ${ran.text}`;
       await addJob($, { ...job, status: "failed", error, endedAt: startedAt });
@@ -1009,7 +1022,7 @@ export const register: Register = (on) => {
         `Relay diagnostics before the final-message marker on DONE or STALE.${await staleWarning($)}\n` +
         `Output dir: ${dir}\n` +
         `Stop: ${stopCommand($.plugin.root, dir)}\n` +
-        `Watch: ${watchCommand($.plugin.root, dir)}${mailLine}`,
+        `Watch: ${watchCommand($.plugin.root, dir)}${workerMailLine}`,
     };
   }).catch(() => ({
     deny: "external_worker failed to start the job (hook error or timeout); see the debug log.",

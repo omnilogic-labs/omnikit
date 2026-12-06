@@ -555,13 +555,26 @@ test("a command bash cannot parse is denied only when bash says a quote is left 
 test("resume takes a codex thread id, or an earlier job's thread and cwd", async ($, on) => {
   mock.clock(on, { now: 1_000 });
   const thread = "01a12831-5b9c-74c0-bce5-a117c6a4cd80";
-  const w = world(on, { jobs: { "90813259": `/repo\n${thread}\n` } });
-  const params = (i: number) => w.files.get(`${w.state.jobs[i]?.dir}/params`);
-
-  await $.tool.call({ tool: TOOL, task: "go on", engine: "codex", resume: thread, ...RUNNER });
-  expect(params(0)).toBe(`codex\n/repo\n1800\n\n\n${thread}\ncodex-${w.state.jobs[0]?.id}\n`);
-  await $.tool.call({ tool: TOOL, task: "go on", engine: "codex", resume: "90813259", ...RUNNER });
-  expect(params(1)).toBe(`codex\n/repo\n1800\n\n\n${thread}\ncodex-${w.state.jobs[1]?.id}\n`);
+  const w = world(on, {
+    jobs: { "90813259": `/repo\n${thread}\n` },
+    omsg: (args) => `codex@host/repo#cd80.${args.at(-1)}\n`,
+  });
+  for (const resume of [thread, "90813259"]) {
+    const launch = await $.tool.call({
+      tool: TOOL,
+      task: "go on",
+      engine: "codex",
+      resume,
+      ...RUNNER,
+    });
+    const job = w.state.jobs.at(-1);
+    const alias = `codex-${job?.id}`;
+    expect(w.files.get(`${job?.dir}/params`)).toBe(`codex\n/repo\n1800\n\n\n${thread}\n${alias}\n`);
+    expect(String(launch.result)).toContain(`\nMail: ${alias}`);
+    expect(w.files.get(`${job?.dir}/mailbox`)).toBe(`codex@host/repo#cd80.${alias}\n`);
+    const target = ["--host", "codex", "--sid", thread, "--cwd", "/repo", "--alias", alias];
+    expect(w.omsg.at(-1)).toEqual(["hook", "reserve", ...target]);
+  }
 
   const deny = async (input: Record<string, unknown>) =>
     (await $.tool.call({ tool: TOOL, task: "x", ...input, ...RUNNER } as never)).deny;

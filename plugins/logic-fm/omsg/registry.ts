@@ -34,6 +34,8 @@ import { isAlive, pidStart } from "./proc";
 export type Agent = {
   name: string;
   alias?: string;
+  /** A resumed external job owns its mailbox independently of other runs on this sid. */
+  workerJob?: boolean;
   tool: Tool;
   host: string;
   project: string;
@@ -253,6 +255,8 @@ export type RegisterInput = {
   project?: string;
   host?: string;
   alias?: string;
+  /** The already allocated mailbox for a resumed external job on this thread. */
+  mailbox?: string;
   /** Codex: what codex.ts found about the session's TUI. */
   codex?: { daemon: boolean; codexHome: string; tuiPid?: number; tuiStart?: string | null };
 };
@@ -266,7 +270,7 @@ export function register(input: RegisterInput): Agent {
   ensureDirs();
   const host = input.host || localHost();
   const project = input.project || projectOf(input.cwd);
-  const name = fullName(input.tool, host, project, input.sid);
+  const name = input.mailbox || fullName(input.tool, host, project, input.sid);
   const prev = readAgent(keyOf(name));
   const now = new Date().toISOString();
   let a: Agent = {
@@ -283,6 +287,7 @@ export function register(input: RegisterInput): Agent {
     lastSeen: now,
     inherits: prev?.inherits,
   };
+  if (input.mailbox) a.workerJob = true;
   if (input.codex) {
     const c = input.codex;
     a = { ...a, daemon: c.daemon, codexHome: c.codexHome };
@@ -292,7 +297,7 @@ export function register(input: RegisterInput): Agent {
   if (!a.alias) delete a.alias;
   if (!a.inherits) delete a.inherits;
   saveAgent(a);
-  writeAtomic(paths.live(input.pid), keyOf(name) + "\n");
+  if (input.pid) writeAtomic(paths.live(input.pid), keyOf(name) + "\n");
   if (!existsSync(paths.seen(keyOf(name)))) startSeenAtEnd(keyOf(name));
   if (input.alias && input.alias !== a.alias) {
     try {
