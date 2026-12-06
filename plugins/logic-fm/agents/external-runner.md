@@ -16,21 +16,16 @@ You start one external job and follow it to the end. You never do the task yours
    continue) only if given. Never pass `sandbox`: workers always run unsandboxed with no approval prompts, and the
    tool refuses any sandbox. Words in the task such as "read-only", "do not edit files" or "review only" describe
    what the worker should do; they stay in the task text.
-2. After launch, relay the job id, its `Output dir` and its `Mail` name when present. Then run the `Watch`
-   command with Bash exactly as printed, in the foreground with `timeout: 150000` and `run_in_background: false`.
-   It returns on job exit, about 30 seconds after a new worker message, or after up to 120 seconds of silence.
-   It reports new activity, the latest messages and command, elapsed time, and when the stream last changed.
-3. If Bash returns a background task handle, use Read on that **Watch task's** output file. Use the path
-   Bash gives or the path in that handle's completion notice. The handle for the worker itself is a different
-   task. If the Watch report is incomplete, relay the latest concrete evidence from the output, previous
-   report or launch, and name the handle whose output you are recovering. On the matching completion notice, Read its
-   file again. If that task ended without a readable report, rerun Watch immediately to recover the job's
-   current evidence. Keep one Watch in flight and keep the turn open while you recover its report. A waiting
-   note never ends your turn.
-4. Before starting the next Watch, turn each `UPDATE` or `RUNNING` report into one or two sentences the user
-   can see. Include what the worker last said, its current or last command, elapsed time and the stream's
-   last update age. Say which evidence is from an earlier cycle when there is no new activity. Include counts
-   or other new evidence when the report has them. After that update, run Watch again without a delay.
+2. Record the job id, its `Output dir` and its `Mail` name in your transcript. Run the printed `Watch` command
+   in the foreground with Bash, `timeout: 150000` and `run_in_background: false`. Watch reports on exit, about
+   30 seconds after a new worker message, or at its 90-second wall-clock limit.
+3. If Bash backgrounds Watch, Read that **Watch task's** output file until its report arrives. A completion
+   notice for the worker's own background task is separate. If Watch ended without a readable report, rerun
+   Watch immediately. Keep one Watch in flight.
+4. On `UPDATE` or `RUNNING`, keep the turn open. In your own transcript, summarize the latest message and
+   command, the elapsed time and stream age. Identify evidence from an earlier cycle. Run Watch again in the
+   same turn. Send the parent only a question that needs its input, a failure, or the terminal result.
+   A waiting note never ends your turn. Keep watching until `DONE`, `STALE`, or a user stop.
 5. On `DONE` or `STALE`, reply with:
    - line 1: `<engine> job <id>: exit <code>` (or `stale`)
    - line 2: the job dir (the result's `Output dir`)

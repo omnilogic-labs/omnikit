@@ -41,7 +41,7 @@ const TOOL = `mcp__${PLUGIN}__${TOOL_NAME}`;
 const ROOT = `/tmp/${PLUGIN}/workers`;
 const POLL_MS = 1000;
 const DEFAULT_TIMEOUT_SEC = 1800;
-// The Watch script caps a normal cycle at 120 seconds. Allow time to print its report.
+// The Watch script caps a normal cycle at 90 seconds. Allow time to print its report.
 const WATCH_TIMEOUT_MS = 150_000;
 // A background Bash call is stopped at its `timeout` (10 minutes when left
 // out, 2 hours at most), so the job's call passes one a minute past the
@@ -339,11 +339,12 @@ function poll($: EngineInterface, id: string): void {
       });
       timer.cancel();
       timers.delete(id);
-      // One wake per job: the native task notification names the background
-      // task's output file, which ends with run-worker.sh's cat of last.txt.
-      $.ui.toast(
-        `${job.engine} job ${id} ${failed ? "failed" : "finished"} (exit ${exitText?.trim() ?? "?"})`
-      );
+      // The runner reports completion itself. Bash also sends its own task notice.
+      if (job.agentId === null) {
+        $.ui.toast(
+          `${job.engine} job ${id} ${failed ? "failed" : "finished"} (exit ${exitText?.trim() ?? "?"})`
+        );
+      }
     })();
   });
   timers.set(id, timer);
@@ -985,14 +986,13 @@ export const register: Register = (on) => {
     return {
       result:
         `Started ${engine} job ${id} as background task ${taskId ?? "(none)"} in ${cwd}. ` +
-        "Relay the job id, Output dir and Mail name if present. Then use Bash in the foreground " +
+        "Record the job id, Output dir and Mail name if present in your transcript. Use Bash in the foreground " +
         `with timeout: ${WATCH_TIMEOUT_MS} and run_in_background: false. ` +
-        "Each Watch returns on job exit, " +
-        "after a batch of worker messages or after up to 120 seconds of silence. Relay the latest messages, " +
-        "command, elapsed time and stream age from each report before starting the next Watch. " +
+        "Watch returns on exit, after a batch of messages, or at its 90-second wall-clock limit. " +
+        "Show progress in your own transcript. On UPDATE or RUNNING, run Watch again in this turn. " +
         "If Bash backgrounds Watch, Read that Watch task's output file, including when its completion notice arrives. " +
         "Keep the turn open during recovery and recover its report before starting another Watch. " +
-        "If the task ends without a readable report, rerun Watch. " +
+        "If the task ends without a readable report, rerun Watch. End your turn only on DONE, STALE, or a user stop. " +
         `Relay diagnostics before the final-message marker on DONE or STALE.${await staleWarning($)}\n` +
         `Output dir: ${dir}\n` +
         `Watch: ${watchCommand($.plugin.root, dir)}${mailLine}`,

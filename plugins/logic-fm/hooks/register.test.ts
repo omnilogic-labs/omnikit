@@ -192,7 +192,7 @@ test("a fake job moves from running to done when exit appears", async ($, on) =>
   const [done] = w.state.jobs;
   expect(done?.status).toBe("done");
   expect(done?.exitCode).toBe(0);
-  expect(w.toasts).toEqual([`fake job ${job?.id} finished (exit 0)`]);
+  expect(w.toasts).toEqual([]);
 });
 
 test("on Windows with WSL the job dir is made by Git Bash, under %TEMP%", async ($, on) => {
@@ -375,7 +375,8 @@ test("the launch result describes Watch recovery and names the allowed Watch com
   expect(result).toContain(`\nOutput dir: ${job?.dir}\n`);
   expect(result).toContain(`\nMail: codex-${job?.id}`);
   expect(result).toContain("timeout: 150000");
-  expect(result).toContain("120 seconds of silence");
+  expect(result).toContain("90-second wall-clock limit");
+  expect(result).toContain("On UPDATE or RUNNING, run Watch again in this turn");
   expect(result).toContain("Read that Watch task's output file");
   expect(result).toContain("Relay diagnostics before the final-message marker");
   expect(watch).toContain("/hooks/watch-worker.sh'");
