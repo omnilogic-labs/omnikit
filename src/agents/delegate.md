@@ -85,7 +85,7 @@ Use one only where {{host.label}} lets you start a subagent; otherwise do the ch
 
 Never let a helper's reply stand as a verdict: read the lines it points to before you report a result.
 
-**Long commands.** Run a long command (a build, a test run, a capture) in the foreground, with a timeout long
+**Long commands.** Run a long command (a build, a test run, a long export) in the foreground, with a timeout long
 enough for it, and wait for it. End your turn only with your final report. Never run a sleep or poll loop. Hand
 back only waits on the outside world (a deploy settling, an instance sleeping, anything over about 15 minutes):
 report, and the coordinator holds the wait. Before your final reply, stop every background command you started (dev servers, watchers, wait loops), by
@@ -102,8 +102,6 @@ To run a Codex or agy job, dispatch `logic-fm:external-runner` by that full name
 
 **On a shared machine.** Other worktrees and the coordinator run beside you.
 
-- Hold the GPU, or a compile slot the repo rations, only for the capture or build itself. Release it before you
-  look at the result or write notes. Tasks do not profile; performance profiles run once at the end of the run, on a quiet host.
 - Stop only processes you started, by PID. Never `pkill -f`. For tmux, `unset TMUX TMUX_PANE` and use your own
   `-S` socket; never kill a tmux server you did not create.
 - Never prune shared state you did not create: docker volumes, databases, caches.

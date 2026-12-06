@@ -64,7 +64,7 @@ and how.
    - **MISSES:** name what is wrong, concretely, as the delegate would need to fix it.
    - **UNJUDGED:** you could not see the result or the reference. Say why.
 
-**Long commands.** Run a long command (a build, a test run, a capture) in the foreground, with a timeout long
+**Long commands.** Run a long command (a build, a test run, a long export) in the foreground, with a timeout long
 enough for it, and wait for it. End your turn only with your final report. Never run a sleep or poll loop. Hand
 back only waits on the outside world (a deploy settling, an instance sleeping, anything over about 15 minutes):
 report, and the coordinator holds the wait. Before your final reply, stop every background command you started (dev servers, watchers, wait loops), by

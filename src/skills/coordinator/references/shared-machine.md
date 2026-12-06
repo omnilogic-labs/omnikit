@@ -17,9 +17,6 @@ worker side (long commands in the background, own log names, own processes only,
   databases and test containers fill it, and a full disk fails every check for reasons unrelated to the code.
   Above 80% used, prune free lanes and build caches without asking (`sessions.md`, At setup); the repo's
   AGENTS.md names anything that must never be pruned.
-- **Profile once, at the end.** Delegates hold the GPU or a compile slot only for a capture or build itself.
-  Performance profiles run once at the end of a run, on a quiet host, on the integrated base (`child-coordinators.md`,
-  Performance profiles).
 - **Before an owner-facing ask about an outside service**, read the evidence behind the worker's diagnosis and
   check it can tell the claimed cause apart from others. Say "cause unknown" when it is, and ask for the
   observation that would settle it, not for a fix.

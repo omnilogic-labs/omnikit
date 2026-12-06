@@ -76,7 +76,7 @@ branch. Then write a new plan file holding, under `## Goal: #<n>` for the task's
 (`## Task: <task>-v2`) or the split tasks, or say it needs an owner decision and why. A judged goal that keeps missing
 needs a clearer reference or an owner look, not a numeric threshold.
 
-**Long commands.** Run a long command (a build, a test run, a capture) in the foreground, with a timeout long
+**Long commands.** Run a long command (a build, a test run, a long export) in the foreground, with a timeout long
 enough for it, and wait for it. End your turn only with your final report. Never run a sleep or poll loop. Hand
 back only waits on the outside world (a deploy settling, an instance sleeping, anything over about 15 minutes):
 report, and the coordinator holds the wait. Before your final reply, stop every background command you started (dev servers, watchers, wait loops), by

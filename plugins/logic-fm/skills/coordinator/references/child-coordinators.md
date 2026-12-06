@@ -3,7 +3,7 @@
 One run has one coordinator: the **parent**. To add lanes on another machine, the parent hands tasks to a
 **child**: a coordinator session on that machine. The parent gives the child a batch of tasks. The child
 delegates each one, lands the passed ones on a single batch branch, runs the full check there, has the batch
-reviewed, fixes what the review finds, pushes it and reports it ready for integration. The parent then pulls that branch into the base. Use it when one machine's lanes, GPU, RAM or disk are the limit, or when work must be
+reviewed, fixes what the review finds, pushes it and reports it ready for integration. The parent then pulls that branch into the base. Use it when one machine's lanes, RAM, disk or other machine resources are the limit, or when work must be
 proven on another platform.
 
 ## Who does what
@@ -69,12 +69,6 @@ When the child has been silent past the limit (three hours by default) and its b
 2. If an hour passes with still no answer, set the child's tasks back to `planned` with a note "taken back from
    <machine>: silent since <time>". Continue them on the parent's lanes from their pushed branches.
 3. Tell the owner in one line which machine went quiet and which tasks moved.
-
-## Performance profiles
-
-Performance profiles run once, at the end of a run, on a quiet host, on the integrated base. Tasks do not profile.
-During the profile nothing else runs on that machine: no builds, no other GPU work, no other lanes. A profile taken
-under load is not evidence.
 
 ## Landing
 
