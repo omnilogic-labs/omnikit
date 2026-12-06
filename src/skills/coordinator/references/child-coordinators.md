@@ -73,9 +73,11 @@ once on the final commit. The parent closes landed tasks with `ledger land` and 
 
 ## Ending
 
-On a stop order, stop work immediately. Tell every worker to commit its work in progress, push its branch and
-stop. Only the owner can name an exception. If a worker cannot receive mail, kill that job after about ten
-minutes, then save and push its work in progress from its worktree. Report stopped jobs, pushed commits and
-anything unsaved to the parent.
+On a stop order, stop work immediately. Tell workers that can receive mail to commit their work in progress, push
+their branch and stop. Only the owner can name an exception. For an agy external job, run
+`logic-fm-stop "<job dir or id>"` immediately on its machine (use Git Bash on Windows). agy cannot receive
+mail mid-run. For other unreachable external workers, run the same command after about ten minutes. Use the
+reported worktree, HEAD and changed-path count to save and push the work in progress. Report stopped jobs,
+pushed commits and anything unsaved to the parent.
 
 The parent removes no remote branch until it has landed or dropped the task.

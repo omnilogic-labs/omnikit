@@ -94,6 +94,10 @@ machine. A session told it is a child follows `references/child-coordinators.md`
 
 ## Stopping
 
+An agy external job cannot receive mail mid-run. On a stop order, run `logic-fm-stop "<job dir or id>"`
+on the job's machine (use Git Bash on Windows). It ends the worker group and prints the worktree, HEAD and
+changed-path count. Inspect that worktree and commit and push its work in progress as the stop order allows.
+
 When rule 7 stops a task, set it `blocked`, post the reason with `ledger note`, run
 `omsg send owner "<task ref>: <what you need; what waits>"`, and keep running every task that does not depend on
 it. A cause a worker names is a claim: before taking it to the owner, ask the worker what tells it apart from
