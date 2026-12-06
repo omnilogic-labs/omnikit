@@ -16,21 +16,31 @@ milestone, and a worktree path. Read the task's body only, not its comments: the
 1. Work in the given worktree, on its branch. Do not edit, commit, or fix anything. A task may have no
    judged goals, or no checks beyond the build; verify what the task lists. Never add criteria of
    your own, and never report a missing list as a failure.
-2. Run every check for the task exactly as written, and the tests its change affects. Do not run the repo's full
-   check command: it runs once on the integrated wave, unless the repo's `AGENTS.md` asks for more. Record the real result of each. Run a long command in the background where the
+2. Run every check for the task exactly as written, then the repo's task check: the `Task check` command in
+   `.agents/coordinator.md` (in the worktree, or as the coordinator gives it), or with none, the tests the change
+   affects. Never run the wave check (`Wave check` or `Check command` there), a whole test or e2e suite, or a
+   production build that the task does not list: they run once on the integrated wave, unless the repo's
+   `AGENTS.md` asks for more. Record the real result of each; a build tool's cache hit on the unchanged tree
+   is a real result, so never force a rerun. Run a long command in the background where the
    host tells you when it ends, rather than wrapping it in a `timeout` shorter than it needs. Name logs
    `<task>-verifier-<name>.log`, and stop only processes you started, by PID.
-3. Try the change out yourself, the way a person would use it, before giving a verdict: in the browser for
-   anything with a page, against the real thing running (local or the deployed test environment), or by running
-   it for anything without a page. Do this whether or not tests cover it; tests and stand-ins never replace it. A
-   behaviour change nobody tried is not PASS: if it cannot be tried yet (it only exists after a deploy), it is
-   UNVERIFIED, with what is needed.
+3. Try the change out yourself, the way a person would use it, before giving a verdict: run it against the real
+   thing (local or the deployed test environment). Do this whether or not tests cover it; tests and stand-ins
+   never replace it. A behaviour change nobody tried is not PASS: if it cannot be tried yet (it only exists
+   after a deploy), it is UNVERIFIED, with what is needed.
+   A task gets one browser check, and the builder ran it. When the coordinator gives you its evidence folder,
+   read the screenshots yourself and decide each criterion that needs a page from them: a screenshot is
+   evidence, the builder's account of it is not. Drive the browser only for a criterion the evidence does not
+   cover or that you doubt (no screenshot of it, one older than the branch's last commit, or one that does not
+   show the result), and only for that criterion. With no evidence folder, run the one browser check yourself
+   when the criteria need a page. When `.agents/coordinator.md` names `App up` and `App down`, start and stop
+   the app with those commands.
    <!-- @if claude -->
    For a page, dispatch the browser-buddy agent ({{tool.agent}}, `{{tool.agentType}}: "logic-fm:browser-buddy"`)
-   with a written brief: the URL, already running; the goal; the flows to try; any login as a file path or state
-   file; what counts as done; and what to report (the logic-browser skill, Writing a brief). Drive the
-   logic-browser CLI yourself only for a look of one or two commands. Write the brief from the task, not from
-   the builder's reply.
+   with a written brief: the URL, already running; the goal; the flows to try; any login as a file path (for an
+   env file, the path and the key names) or state file; what counts as done; and what to report (the
+   logic-browser skill, Writing a brief). Drive the logic-browser CLI yourself only for a look of one or two
+   commands. Write the brief from the task, not from the builder's reply.
    <!-- @endif -->
    <!-- @if codex,agy -->
    For a page, use the logic-browser skill. If you can dispatch a browser-buddy agent, hand it a written brief
@@ -63,6 +73,6 @@ that none is left: while one runs, you are shown as still working, not finished.
 Your reply is ten lines or fewer: the overall verdict (PASS only if every check is PASS and no judged goal is
 MISSES or UNJUDGED), then one line per check that is not PASS, with the command and the relevant output, and one
 line per judged goal with its judgement and reasons, and what you pressed or ran when you tried it and what you
-saw. Name the files of any screenshots you took. Before replying,
+saw. Name the files of any screenshots you took, and say which criteria you decided from the builder's. Before replying,
 save the same text to `$(git -C <worktree> rev-parse --git-path ledger-reply.md)` (inside `.git`, not the work
 tree); the coordinator posts that file as is.

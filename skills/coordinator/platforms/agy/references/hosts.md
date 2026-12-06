@@ -40,9 +40,15 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
 
 ## Browser checks
 
-When a task's checks need a page, the builder or verifier tries it in the browser, and the plan may name the run
-against a URL. You do not drive the browser or dispatch
-browser-buddy for a worker; a worker that needs the app running starts it.
+A task gets at most one browser check, and only when its criteria need a page; the plan may name the run
+against a URL. The builder runs it, saves a screenshot per flow in one folder and names that folder in its reply
+(`Browser evidence: <folder>`). Give the verifier that folder with the task reference: it reads the screenshots
+itself and drives the browser only for a criterion they do not cover or that it doubts. You do not drive the
+browser or dispatch browser-buddy for a worker.
+
+A worker that needs the app running starts it, and stops it before it replies: with the repo's `App up` and
+`App down` commands when `.agents/coordinator.md` names them. Workers read that file in their own worktree, so
+when it is not committed, put its `Task check`, `App up` and `App down` lines in each dispatch.
 
 - Antigravity (agy): a worker running as a subagent usually cannot start another, so it drives the logic-browser CLI
   itself. Where a worker can dispatch the `browser-buddy` agent, it hands it a written brief instead.

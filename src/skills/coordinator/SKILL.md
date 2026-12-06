@@ -39,8 +39,8 @@ do that in their own contexts and send back short reports.
    PASS, FAIL, or UNVERIFIED for each check, and MEETS, CLOSE, MISSES, or UNJUDGED with reasons for each
    judged goal. UNVERIFIED never counts as passed.
 5. **Two failed verify rounds on a task mean the planner rescopes it.** Do not send it to a builder a third time.
-6. **Integrate one wave at a time.** Rebase each task onto the integration branch, run the repo check command
-   (the wave's one full check), then fast-forward the base branch. History stays linear and keeps the builders' commits.
+6. **Integrate one wave at a time.** Rebase each task onto the integration branch, run the wave check (the one
+   full check and full e2e run), then fast-forward the base branch. History stays linear and keeps the builders' commits.
 7. **Track state with `scripts/ledger` only:** a run issue and one issue per task (or `.agents/ledger.md`). Labels
    hold state; only results are comments. Read cheapest first: `status`, `index`, `show <task> --brief`, `show`;
    never raw `gh issue view` or `gh api` output (`references/ledger.md`, Reading cheaply).
@@ -86,13 +86,12 @@ models. Read hosts.md once at the start, and `references/shared-machine.md` when
 | builder  | fast for rote work; deep for complex work | code on its own branch, in its own worktree |
 | verifier | fast per task; deep for milestone review  | a verdict per check, a judgement per goal   |
 
-A builder or verifier hands the browser part of its checks to browser-buddy itself (`references/hosts.md`,
-Browser checks).
+A task gets one browser check: the builder's, whose evidence the verifier reuses (`references/hosts.md`, Browser checks).
 
 ## Setup
 
-1. Read `.agents/coordinator.md` if it exists. It holds the base branch, max lanes, check command, push policy,
-   and provision and teardown commands. `references/config.md` documents each setting and its default.
+1. Read `.agents/coordinator.md` if it exists. It holds the base branch, max lanes, the task and wave checks, push
+   policy, and provision and teardown commands. `references/config.md` documents each setting and its default.
 2. Run `scripts/ledger status` and resume from it: it gives each open task's state and tier, enough to dispatch.
    Read a task (`ledger show <task> --brief`) only for what status lacks. With no run, import starts one.
 3. Check what is already running (live workers, `logic-wt list`); never give a task two workers. None survive a
@@ -110,8 +109,8 @@ Browser checks).
      worktree path, never the plan text: workers read their own task;
    - `scripts/ledger state <task> building`.
 3. **Verify.** Post the builder's saved reply, `ledger note <task> --from <worktree> --head "Builder (<tier>),
-<branch>, <sha>"`, dispatch a verifier on that worktree with the task reference (never the builder's claims),
-   and set `verifying`.
+<branch>, <sha>"`, dispatch a verifier on that worktree with the task reference and the builder's browser
+   evidence folder (never its claims), and set `verifying`.
 4. **Fix.** Post every verdict: `ledger note <task> --from <worktree> --head "Verify round n: PASS|FAIL"`. On any
    FAIL, UNVERIFIED, MISSES, or UNJUDGED, send those lines back to the builder and set `fixing --round n`. After the
    second failed round, dispatch a planner to rescope; import its plan and set the old task `dropped`.
@@ -121,7 +120,7 @@ Browser checks).
    - create an integration worktree with `logic-wt create <wave>`;
    - run `logic-wt land <task> --into <prefix><wave>` for each task: it rebases the task branch onto the
      integration branch and fast-forwards it;
-   - dispatch a builder to run the check command there, the wave's one full check, and fix trivial breakage only;
+   - dispatch a builder to run the wave check there, once, and fix trivial breakage only;
    - fast-forward the base branch to the integration branch: `git merge --ff-only <prefix><wave>`;
    - `scripts/ledger land <wave> <sha> <tasks...> --check "<one line>"` closes the tasks and posts one result on
      the run; then `logic-wt remove` each task and integration worktree. When the work is done, only the base

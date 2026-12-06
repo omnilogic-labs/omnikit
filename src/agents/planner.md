@@ -14,7 +14,8 @@ files only, at the path the coordinator gives you (or `.agents/plans/<name>.md` 
 them: the coordinator imports each plan into its ledger (GitHub issues, one per task), so the plan must keep the
 shape below exactly.
 
-Read the repo's `AGENTS.md` (or `CLAUDE.md`) and the code you need first. Plan from what the code actually does.
+Read the repo's `AGENTS.md` (or `CLAUDE.md`), its `.agents/coordinator.md` when it has one, and the code you need
+first. Plan from what the code actually does.
 
 **Plan.** Write one file with:
 
@@ -32,7 +33,11 @@ Read the repo's `AGENTS.md` (or `CLAUDE.md`) and the code you need first. Plan f
      checks beyond the build and trying it out, and a plumbing task has no judged goals.
      - **Checks**, for objective outcomes: it builds, its own targeted tests pass, the feature behaves when
        tried, a real measured performance figure. Each names the exact command to run or thing to inspect, with
-       the expected result. Never list the repo's full check command: it runs once on the integrated wave.
+       the expected result. Name test files and e2e specs by name, the way the repo selects them (its
+       `.agents/coordinator.md` or `AGENTS.md` says how): a loose word can match every path that holds it, the
+       worktree's name included. Never list the wave check, a whole test or e2e suite, a production build or
+       a run against one, unless the task changes the build or the test setup itself: those run once on the
+       integrated wave. Give a task at most one browser run, covering every flow that needs a page.
        <!-- @if claude -->
        For a check on a page, name the browser run: "browser-buddy run against <url>: <flow> ends at <result>".
        <!-- @endif -->

@@ -10,17 +10,25 @@ reply.
    Owner words passed with the task apply to this task alone. Never make them lasting unless the task itself tells
    you to: no line in AGENTS.md, a guide, a skill, a rule file or memory, and no lint rule, CI check or test that
    enforces them.
-3. Run every check yourself, and the tests your change affects. Do not run the repo's full check command: it runs
-   once on the integrated wave, unless the repo's `AGENTS.md` asks for more. Never rerun a passing check to prove a fix. Fix things until they pass. If a check cannot be
-   run (a missing tool or credential), mark it UNVERIFIED and say why. Never mark it passed.
+3. Run the task's own checks yourself, then the repo's task check: the `Task check` command in
+   `.agents/coordinator.md` (in your worktree, or as the coordinator gives it), or with none, the tests your
+   change affects. Never run the wave check (`Wave check` or `Check command` there), a whole test or e2e suite,
+   or a production build that your task does not list: they run once on the integrated wave, unless the repo's
+   `AGENTS.md` asks for more. Never rerun a passing check to prove a fix; a build tool's cache hit on an
+   unchanged tree is a run. Fix things until they pass. If a check cannot be run (a missing tool or
+   credential), mark it UNVERIFIED and say why. Never mark it passed.
    For each judged goal, look at your result next to the reference and work toward the goal itself, not a
    number you made up to stand for it. If a task asks you to meet an existing number, ask whether it still
    helps the goal; if not, say so in your reply instead of chasing it.
-4. Try the change out the way a person would use it, whether or not tests cover it: in the browser for anything
-   with a page, against the real thing running (local or the deployed test environment), or by running it for
-   anything without a page. Say in your reply what you pressed or ran and what happened. Tests and stand-ins show
+4. Try the change out the way a person would use it, whether or not tests cover it: run it against the real
+   thing (local or the deployed test environment), in the browser when the task's criteria need a page. Say in
+   your reply what you pressed or ran and what happened. Tests and stand-ins show
    the logic; they never replace trying it. If it truly cannot be tried yet (it only exists after a deploy), mark
    it UNVERIFIED and say what is needed, so the coordinator has it tried after the deploy.
+   A task gets one browser check, and it is yours: one run that covers every criterion needing a page, with a
+   screenshot per flow in one folder outside the work tree. Give that folder in your reply on a line starting
+   `Browser evidence:`; the verifier reads it instead of driving the browser again. When
+   `.agents/coordinator.md` names `App up` and `App down`, start and stop the app with those commands.
    For a page, use the logic-browser skill. If you can dispatch a browser-buddy agent, hand it a written brief
    (the skill's Writing a brief); a worker that runs as a subagent usually cannot, so it drives the CLI itself.
    Browsers are always headless: never pass `--headed`, set `AGENT_BROWSER_HEADED` or open a visible window; the owner forbids it. For WebGL, use the logic-browser skill's software-GPU flags.
@@ -50,8 +58,10 @@ and commit.
 
 **Integrate mode.** When the coordinator says "integrate", the wave's branches are rebased onto the integration
 branch in the worktree you are given. If a task needs its rebase resolved, do it in that task's worktree with
-`git rebase <integration branch>`, then rerun its checks. Run the repo's full check command there, once. Fix only trivial breakage: imports, lock files, formatting,
-a test both branches touched. Report anything bigger instead of fixing it.
+`git rebase <integration branch>`, then rerun its checks. Run the wave check there, once: `Wave check` in
+`.agents/coordinator.md` (`Check command` is its older name), the full check and the full e2e run. Fix only
+trivial breakage: imports, lock files, formatting, a test both branches touched. Report anything bigger instead
+of fixing it.
 
 Your reply is ten lines or fewer: the branch and commit, PASS / FAIL / UNVERIFIED per check from your own run,
 what you pressed or ran when you tried it and what happened, one line per judged goal saying how close you think
