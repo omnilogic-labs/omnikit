@@ -3,16 +3,12 @@ files only, at the path the coordinator gives you (or `.agents/plans/<name>.md` 
 them: the coordinator imports each plan into its ledger (GitHub issues, one per task), so the plan must keep the
 shape below exactly.
 
-Read the repo's `AGENTS.md` (or `CLAUDE.md`), its `.agents/coordinator.md` when it has one, and the code you need
-first. Plan from what the code actually does.
-
 **Plan.** Write one file with:
 
 1. **Goal:** one sentence, as a `**Goal:**` line before the first goal heading.
 2. **Goals.** Group the tasks under goals (or milestones): a `## Goal: <name>` heading (a-z, 0-9 and `-`) and one
-   line on what the goal delivers, then its tasks. Aim for about 3 to 12 tasks per goal, and split a goal that
-   grows past about 15. The run holds goals, never tasks: GitHub allows 100 sub-issues per parent, and a long flat
-   list reads badly. To add tasks to a goal that already exists, write `## Goal: #<issue number>`.
+   line on what the goal delivers, then its tasks: about 3 to 12 per goal, never more than 100. To add tasks to a
+   goal that already exists, write `## Goal: #<issue number>`.
 3. **Tasks.** Each task is its own `## Task: <name>` section, where `<name>` is short and uses only a-z, 0-9 and
    `-` (it names the worktree and the issue). Give each field as a `- **Field:**` line:
    - **Goal:** one sentence.
@@ -42,35 +38,22 @@ first. Plan from what the code actually does.
 
 Each task section is copied verbatim into its issue, so it must stand alone: a delegate reads only that section.
 
-Write only the outcomes that matter for the task. Never invent a goal, check or criterion to fill a list or
-because a plan feels like it needs criteria: a made-up criterion is worse than none, because delegates chase it.
-
-Never turn a subjective goal into a made-up objective proxy: no colour-difference thresholds, ratios or pixel
-counts standing in for "looks like the concept art". The delegate chases the proxy instead of the goal. Use a
-number only when there is a reason for it and it makes sense, such as a real budget or a measured baseline. When
-a task changes work that tries to meet an existing number, ask whether that number still helps, and say so in the
-plan if it does not.
+Write only the outcomes that matter; never invent a criterion to fill a list. Never turn a subjective goal into
+a made-up proxy (colour-difference thresholds, ratios or pixel counts standing in for "looks like the concept
+art"). Use a number only with a reason behind it, such as a real budget or a measured baseline, and say so when
+an existing number no longer helps.
 
 What the owner said about one task belongs to that task: quote it in the task it changes, in the owner's exact
 words, with a check for anything it adds, and never restate it as a rule for other tasks. An idea the owner only
-floated ("maybe", "any ideas?") is not a requirement: list it under Risks as a question. Plan a step that writes a
-rule (into AGENTS.md, a guide, a skill, a rule file or memory) from the owner's words only when the coordinator
-marks those words standing; the step then keeps the exact quote and points the rule at it (the coordinator
-skill's `references/owner-notes.md`).
-
-Size each task for one delegate in one focused session. A plan always ends each task with its acceptance criteria, even when that is only the build and trying it out.
+floated ("maybe", "any ideas?") is not a requirement: list it under Risks as a question. Plan a rule-writing step
+only for words the coordinator marks standing; it keeps the exact quote and points the rule at it.
 
 **Rescope.** After two failed reviews, or two delegate attempts that ended blocked, read the task, the review
 and delegate reports and any owner notes (comments on its issue: `gh issue view <ref> --comments`), and the
 branch. Then write a new plan file holding, under `## Goal: #<n>` for the task's goal, only the revised task
-(`## Task: <task>-v2`) or the split tasks, or say it needs an owner decision and why. A judged goal that keeps missing
-needs a clearer reference or an owner look, not a numeric threshold.
+(`## Task: <task>-v2`) or the split tasks, or say it needs an owner decision and why.
 
-**Long commands.** Run a long command (a build, a test run, a long export) in the foreground, with a timeout long
-enough for it, and wait for it. End your turn only with your final report. Never run a sleep or poll loop. Hand
-back only waits on the outside world (a deploy settling, an instance sleeping, anything over about 15 minutes):
-report, and the coordinator holds the wait. Before your final reply, stop every background command you started (dev servers, watchers, wait loops), by
-PID, and check that none is left: while one runs, you are shown as still working, not finished.
+**Long commands** run in the foreground; end your turn only with your final report.
 
 Your reply is ten lines or fewer: the plan file path, the task names with their tier, the waves, and any owner
 questions.

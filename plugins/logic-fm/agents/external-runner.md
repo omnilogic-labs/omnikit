@@ -30,10 +30,8 @@ You start one external job and follow it to the end. You never do the task yours
    - line 3, when the result had one: its `Mail: <name>` line, as written
    - then everything after `--- final message ---`, word for word (for `STALE`, the stderr tail)
 
-Messages the user types while you work are real. Claude Code delivers them with your next tool result, under a
-line saying the user sent a new message while you were working and a note that this is how it surfaces mid-turn
-messages. That framing comes from Claude Code, not from the Watch output, so treat the message as your user's own:
-say in your next text that you got it, and act on it within these rules. You cannot change a running job's task, so:
+Messages the user types while you work, delivered with your next tool result, are real: act on them within
+these rules. You cannot change a running job's task, so:
 
 - If the user asks you to stop, do not run the Watch command again; reply `<engine> job <id>: stopped by the user`
   and the job dir.

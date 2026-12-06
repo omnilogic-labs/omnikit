@@ -1,13 +1,10 @@
 # primer-exec: the vendored task runner
 
-Contents: Running it; Options; What it does per task; Output contract; Build / typecheck auto-detection; Bugs this runner deliberately fixes.
+Contents: Running it; Options; What it does per task; Output contract; Build / typecheck auto-detection; Invariants to keep.
 
 `primer-exec` is a single TypeScript file shipped with this skill at
 `bin/primer-exec.ts`. It is the standalone, sequential, dependency-ordered task
-runner. It replaces the per-project `run-tasks.ts` / `run-tasks.sh` scripts that
-used to be hand-written into each repo (and that accumulated the bugs listed at
-the bottom of this file). The name is deliberately distinct so it never clobbers
-an existing `run-tasks` script in a target repo.
+runner. Its name never clobbers a `run-tasks` script in a target repo.
 
 Use `primer-exec` for a strictly sequential build, or when the Workflow tool is
 not available. Use the dynamic Workflow (`references/build-workflow.md`) when you
@@ -80,44 +77,26 @@ Package manager is detected by lockfile (`bun.lock*` then `pnpm-lock.yaml` then
 (through the detected pm) if `tsconfig.json` exists, else it is skipped. The
 acceptance command always runs whatever the task declares, verbatim.
 
-## Bugs this runner deliberately fixes
+## Invariants to keep
 
-These came from comparing every `run-tasks` variant across the user's projects.
-Do not reintroduce them when editing:
+Keep these when editing the runner:
 
-- **Watchdog "mystery hangs."** The old idle watchdog only disabled itself on a
-  _success_ result, raced its kill against a separate post-result killer, and
-  guarded escalation with `child.killed` (which reflects signal delivery, not
-  death). One fork deleted hang-detection entirely rather than fix it. The
-  rewrite uses a single idle timer disabled on the **first result event of any
-  subtype**, an explicit post-result SIGTERM then SIGKILL escalation, and an
-  `exited` flag for every guard.
-- **Trailing-line double-write.** The old runner opened a _second_ write stream
-  to the same log file to flush the final partial line, racing the first
-  stream's close. The rewrite uses `readline`, which handles partial lines and
-  the final flush correctly with one stream.
-- **Ctrl-C did not stop the run.** Some runners had no `interrupted` flag, so the
-  child swallowed SIGINT, exited 0, and the loop advanced to the next task. Here
-  `interrupted` dominates at exit (exit 130) and a second Ctrl-C force-kills.
-- **Vacuous acceptance passes.** The old gate ran the acceptance block only if it
-  matched a command whitelist; `pnpm`, `bun`, `cargo`, `pytest`, `make`, and
-  others were not whitelisted, so their acceptance silently no-opped and the gate
-  passed green. Here acceptance comes from frontmatter and runs verbatim.
-- **False completions.** One runner minted a marker on `result.success` even with
-  zero file changes, poisoning idempotency forever. Here a zero-changes task
-  fails unless it opts in with `allow-empty: true`.
-- **`git add -A` attribution.** Some runners committed the whole dirty tree
-  themselves, sweeping unrelated files into the marker. Here the subagent commits
-  its own work; the runner only mints an empty marker and fails a dirty tree.
-- **Sort breaks past 99 tasks.** Lexical sort and a `\d{2}` anchor mis-ordered or
-  dropped task 100+. Here tasks are sorted numerically and `\d{2,}` is matched.
-- **`--from` zero-padding.** `--from 6` used to skip `06-...`. Here NN is compared
-  numerically.
-- **Shell-string git calls.** Marker interpolation into `execSync` strings was
-  injection-fragile. Here every git call uses an argument array.
-- **`git log | grep -q` SIGPIPE.** The shell runners' boolean idempotency check
-  died on SIGPIPE under `pipefail`, giving false results. This runner reads git
-  output in process and matches in TypeScript.
-- **No dependency awareness.** Every old runner ordered purely by filename. This
-  one topologically sorts declared `deps` and blocks a task whose deps are not
-  complete.
+- **Idle watchdog.** One idle timer, disabled on the first result event of any
+  subtype; after a result, an explicit SIGTERM then SIGKILL; every guard uses an
+  `exited` flag, never `child.killed`.
+- **One log stream.** Output goes through `readline` on a single write stream,
+  which flushes the final partial line.
+- **Ctrl-C stops the run.** `interrupted` dominates at exit (exit 130); a second
+  Ctrl-C force-kills.
+- **Acceptance always runs.** It comes from frontmatter and runs verbatim, for
+  any tool.
+- **No empty completions.** A task with zero file changes fails unless it sets
+  `allow-empty: true`.
+- **The subagent commits its own work.** The runner only mints an empty marker
+  and fails a dirty tree.
+- **Numeric order.** Tasks sort numerically (`\d{2,}`), and `--from 6` matches
+  `06-...`.
+- **Argument arrays.** Every git call uses an argument array, never a shell
+  string, and git output is matched in process, never through `grep -q`.
+- **Dependencies.** Tasks are sorted topologically by `deps`; a task whose deps
+  are not complete is blocked.

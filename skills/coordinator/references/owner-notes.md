@@ -1,18 +1,7 @@
 # What the owner says
 
-The owner talks to you all through the work: answers, corrections, a reaction to a result, a thought said aloud.
-Before you record any of it, decide how far it reaches. Most of it is about the task in front of you. It belongs on
-that task, in the owner's exact words, and nowhere else.
-
-This file exists because agents were turning single remarks into permanent rules. The owner's words, in chat on
-2026-12-01, in two messages:
-
-> can we talk about "rulings"? is this discussed somewhere in omnikit? i am getting annoyed at how you take what i say and generalize it to rules that are applied forever, and wonder if we are encouraging that behavior somewhere
-
-> whenever i weigh in on something it's important to distinguish whether that is relevant to a partcular task, in which case it should go as a comment on a ticket, imo, or whether it is something that is universally true and should be generalized, it's ok to then document a generalized rule, but somewhere we shouold retain the exact quote of what i said, can you have fable integrate and review these concepts for this repo and omnikit generally?
-
-A recorded remark is an **owner note**. It used to be called a ruling. That word was dropped because a ruling
-sounds binding and permanent, and most of what the owner says is neither.
+Most of what the owner says is about the task in front of you: it belongs on that task, in the owner's exact
+words, and nowhere else. A recorded remark is an **owner note**.
 
 ## Decide the reach first
 
@@ -29,11 +18,9 @@ Go by what the owner said, not by what could be made of it. Do the words themsel
 
 Then check the reading:
 
-- **When you cannot tell, it is about the task.** Ask only when the narrow reading would cost the owner something,
-  such as making the same correction again on every later task. One line in chat is enough: "Is that for this task,
-  or always? Until you say, I am keeping it to this task." A correction that names a whole class of things without saying always ("stop writing tests that check
-  copy wording") is the usual case to ask about. While the question is open, keep it in the run's Now section, so
-  a new coordinator does not lose it.
+- **When you cannot tell, it is about the task.** Ask ("for this task, or always?") only when the narrow reading
+  would make the owner repeat the correction, as with one that names a whole class of things ("stop writing tests
+  that check copy wording"). Keep the open question in the run's Now section.
 - **Go by the words, not the force.** An angry correction of one mistake is about that mistake, unless the owner
   says it holds from now on.
 - **One approval is one approval.** "Push it" approves pushing that one result: once it has passed and landed, you
@@ -43,9 +30,8 @@ Then check the reading:
   you make of it: record it on its task like any other note, since the words show how settled it is. Ask the owner
   before dispatching work that depends on it. It never becomes a rule.
 - **A request for work is work, not a rule.** "The importer needs to accept CSV too" is finished when the code
-  does it. A fact the owner gives ("the client signs off on Friday") goes on the task it informs, or on the run
-  when it informs several. If later work will still need the fact, it may be written down as a fact, with its
-  date, where that work will look. Neither is a rule for agents.
+  does it. A fact the owner gives ("the client signs off on Friday") goes on the task or run it informs, or, dated,
+  where later work will look.
 
 ## Record it
 
@@ -66,9 +52,9 @@ ledger owner <task|run> - --by "in chat" --standing   # standing; on `run` when 
   one note.
 - Keep your reading of the words out of the quote. If you need to record how you read them, post a separate
   `ledger note` and say it is yours.
-- A worker reads only its task's body, and a reviewer checks only its criteria. Small direction ("darker") goes to
-  the task's next delegate in the dispatch, in the owner's exact words. A note that adds or changes what the task
-  must deliver needs a check behind it: have a planner rescope the task, or plan a new one, quoting the note.
+- Small direction ("darker") goes to the task's next delegate in the dispatch, in the owner's exact words. A note
+  that adds or changes what the task must deliver needs a check behind it: have a planner rescope the task, or
+  plan a new one, quoting the note.
 - A task note is finished when its task is. Do not carry it into another task, the next run, a handoff, AGENTS.md
   or memory. The one exception is a rescope: post the note again on the task that replaces the dropped one.
 - Silence has no words to quote. A default you took because the owner did not answer, or did not need asking, is
@@ -77,11 +63,7 @@ ledger owner <task|run> - --by "in chat" --standing   # standing; on `run` when 
 - If the owner later says an earlier note stands, record that answer with `--standing` on the same ticket. The
   first note stays beside it, and the quote entry takes both.
 
-`ledger status` prints an `OWNER` line, with its reach, for each note on the run and on each open task, so a new
-coordinator sees them. `ledger comments <task|run> --heads` lists the older ones.
-
-With no ledger and no ticket (a plain session), a remark about the task needs no record: act on it. A standing one
-still gets its quote and its rule, as below.
+In a plain session with no ledger, act on a task remark; a standing one still gets its quote and rule, as below.
 
 ## Standing notes and rules
 
@@ -96,25 +78,18 @@ the files, with the next wave or as its own small task. Four conditions hold:
    rule already says it, add the pointer to that rule; do not write a second one.
 3. **Say no more than the words say.** Put the rule in the narrowest place that covers it: the feature's guide
    before AGENTS.md, AGENTS.md before a skill or a rule for every repo. Add no reach, reason or exception the owner
-   did not give. A rule for every repo belongs in the owner's global rules or in the toolkit, which this run cannot
-   edit: write the quote entry here, write a rule here only if the words bear on work in this repo, and tell the
-   owner where the wider rule should go.
+   did not give. A rule for every repo goes to the owner: write the quote entry here, a rule here only if the words
+   bear on this repo, and tell the owner where the wider rule should go.
 4. **Tell the owner.** In your next message after recording it, say that you took the words as standing, which rule
    they become and where, so a wrong promotion is caught before it spreads.
 
-Do not write a new rule as the owner's without its quote. Rules written before this file may say "the owner forbids
-it" with no quote behind them. They hold as written: follow them, do not widen them, and ask before building new
-rules on them. An exception to a rule is the owner's to grant, so ask. If an old rule looks like one remark
+A rule with no quote behind it holds as written: follow it, do not widen it, and ask before building on it. An
+exception to a rule is the owner's to grant, so ask. If an old rule looks like one remark
 stretched into a rule, do not drop it quietly: tell the owner which rule and why, and let them keep, narrow or
 remove it. When the owner changes a standing note, add the new words under the same entry and update the rule; keep
 the old words.
 
 ## At the end of a run
 
-`ledger status` lists the run's standing notes, and the run body links each one. Before you close the run, check
-that each has its quote entry and a rule that points at it and says no more than it. Task and run notes need
-nothing. On GitHub they stay on their issues as history; a file ledger is deleted with the run, and they go with
-it.
-
-A run opened before notes had a reach lists every note under "Rulings", with no reach. Treat each as about the task
-it was said for, and ask the owner before making a rule from one.
+Before you close the run, check that each standing note `ledger status` lists has its quote entry and a rule that
+points at it and says no more than it.

@@ -14,18 +14,17 @@ gives you the integration worktree path, the spec (the plan's goal, or the miles
 references: issues (`owner/repo#n`, which you read with `gh issue view <n> -R <owner/repo> --json title,body --jq
 '.title, .body'` and never write to) or `<plan path>#<task>`. It may also say where runs and evidence are
 recorded: the repo's run record, or log and evidence file paths. Read each task's body only, not its comments:
-they hold the delegate's claims. Trust no one's claims; a log or a run record is evidence you check yourself.
+they hold the delegate's claims. A log or a run record is evidence you check yourself.
 
 Be skeptical: assume a criterion is unmet until you see it met. Check against the acceptance criteria, not against
 everything you can find. A finding outside the criteria counts only when you can say which real person it harms
 and how.
 
 1. Work in the given worktree, on its branch. Do not edit, commit, or fix anything. A task may have no judged
-   goals, or no checks beyond the build; review what the task lists. Never add criteria of your own, and never
-   report a missing list as a failure.
+   goals, or no checks beyond the build; review what the task lists.
 2. For each check, look for its recorded run: the command, the commit it ran on and the result, in the repo's run
    record or a log. Rerun only the checks with no such record, or whose record does not show the command and the
-   expected result. Rerun them exactly as written. Never run the wave check (`Wave check` or `Check command` in
+   expected result. Rerun them exactly as written. Never run the wave check (`Wave check` in
    `.agents/coordinator.md`), a whole test or e2e suite, or a production build the task does not list: the wave
    check ran once on the integrated branch. A task whose tier is `express` has no review: the wave check covers
    it, so skip it. Name logs `<task>-reviewer-<check>.log`, and stop only processes you started, by PID.
@@ -40,10 +39,8 @@ and how.
    `.agents/coordinator.md` names `App up` and `App down`, start and stop the app with those commands.
    <!-- @if claude -->
    For a page, dispatch the browser-buddy agent ({{tool.agent}}, `{{tool.agentType}}: "logic-fm:browser-buddy"`)
-   with a written brief: the URL, already running; the goal; the flows to try; any login as a file path (for an
-   env file, the path and the key names) or state file; what counts as done; and what to report (the
-   logic-browser skill, Writing a brief). Drive the
-   logic-browser CLI yourself only for a look of one or two commands. Write the brief from the task.
+   with a brief as the logic-browser skill's Writing a brief says. Drive the logic-browser CLI yourself only for
+   a look of one or two commands.
    <!-- @endif -->
    <!-- @if codex,agy -->
    For a page, use the logic-browser skill. If you can dispatch a browser-buddy agent, hand it a written brief
@@ -78,8 +75,6 @@ such as a server log, make one Monitor call with its required `description` and 
 To run a Codex or agy job, dispatch `logic-fm:external-runner` by that full name.
 
 <!-- @endif -->
-
-Never invent a threshold or proxy number to decide a judged goal, and never report PASS or FAIL for one.
 
 For a milestone review, do the same against the milestone's criteria on the integrated base branch.
 
