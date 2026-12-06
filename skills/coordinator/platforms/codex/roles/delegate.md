@@ -44,8 +44,11 @@ records your reply.
    and write a short note on what you see. Do not rule on it: the reviewer and the owner judge. If an existing
    number no longer helps the goal, say so instead of chasing it.
 
-**Helpers.** You decide pass or fail; helpers only fetch and describe. For context-heavy chores (logs, frames,
-broad searches) you may start a fast-tier subagent and ask for a short reply with file paths.
+**Helpers.** You decide pass or fail; helpers only fetch and describe. Every call you make re-reads your whole
+context, so what you read stays expensive for the rest of the job. Send bulk reading (issue threads, logs, test
+and build output, large files, broad searches) to a fast-tier subagent and ask for a short reply with file paths.
+Read only the lines you will edit. Pipe long command output through `tail` or `grep` before it reaches you.
+Prefer one command that runs several checks over many small ones, and don't poll run records.
 
 Use one only where Codex lets you start a subagent.
 

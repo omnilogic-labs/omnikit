@@ -56,6 +56,10 @@ name (`subagent_type: "logic-fm:external-runner"`, never `external-runner` alone
 several. Tell it `engine` (`codex` or `agy`), the `task`, and the worktree path as `cwd`.
 Optional: `model`, `effort` and `timeoutSec`.
 
+Cost follows the number of model calls times the context each call re-reads. Start a fresh job with a short
+summary of the branch, the commit and what remains, instead of `resume` on a thread that already carries a large
+context. Give a fix or rework its own short brief rather than continuing the build thread.
+
 Workers always run unsandboxed with no approval prompts, so they can commit in their worktree, reach the network and
 save a report anywhere. There is no sandbox setting. For a review or other read-only work, say "do not edit files"
 in the task text.
