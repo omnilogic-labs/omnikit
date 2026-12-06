@@ -10,7 +10,7 @@ One plugin, `logic-fm` (shown as logic.fm), carries every skill and agent. In Cl
 - `logic-browser`: drive Vercel's [agent-browser](https://github.com/vercel-labs/agent-browser) CLI through the `logic-browser` command, a wrapper that guards mistyped flags
 - `artistic-vision`: Gemini image generation and editing, Sharp local processing
 - `bughunt`: dispatch bughunter agents that each find, fix and retest a bug in their own worktree
-- `coordinator`: run multi-step work through planner, builder, and verifier agents
+- `coordinator`: run multi-step work through planner, delegate, and reviewer agents
 - `omsg`: message the owner and other agent sessions from the terminal
 - `onepassword`: read secrets through the `op` CLI
 - `plain-writing`: write prose a reader understands on the first pass
@@ -19,7 +19,7 @@ One plugin, `logic-fm` (shown as logic.fm), carries every skill and agent. In Cl
 - `render`: Render.com blueprints, SSH, and REST API
 - `worktrees`: one git worktree per task or agent with the `logic-wt` command
 
-Agents: `planner`, `builder`, `verifier`, `browser-buddy`, `bughunter`, and `external-runner`.
+Agents: `planner`, `delegate`, `reviewer`, `browser-buddy`, `bughunter`, and `external-runner`.
 
 ### Kits
 
@@ -97,7 +97,7 @@ Success is exit 0 and a last stdout line of `summary pass=<n> fail=0 skip=0`. Ea
 
 What each tool should see:
 
-- Claude Code: all 8 skills and 5 agents (`planner`, `builder`, `verifier`, `browser-buddy`, `external-runner`).
+- Claude Code: all 8 skills and 5 agents (`planner`, `delegate`, `reviewer`, `browser-buddy`, `external-runner`).
 - Codex: the 8 skills, as linked from `dist/codex`, and 4 agents (no `external-runner`, which is Claude only). Ask with `logic-codex exec "list your skills; do not use tools" </dev/null`.
 - Antigravity: the 8 skills, unprefixed, and the same 4 agents. Ask with `logic-agy -p "list your skills; do not use tools" </dev/null`.
 

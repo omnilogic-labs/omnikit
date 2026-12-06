@@ -702,7 +702,7 @@ describe("role prompts", () => {
         );
       }
     }
-    expect(ROLE_PROMPTS).toEqual(["planner", "builder", "verifier"]);
+    expect(ROLE_PROMPTS).toEqual(["planner", "delegate", "reviewer"]);
   });
 
   test("a Claude-only agent is not rendered for other hosts", async () => {

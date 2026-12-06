@@ -9,7 +9,7 @@ One plugin carrying every logic.fm skill and agent.
 - `logic-browser`: drive Vercel Labs' agent-browser CLI through `bin/logic-browser` (snapshot-ref workflow, sessions, gotchas).
 - `artistic-vision`: Gemini-powered image intelligence plus Sharp-powered local image processing.
 - `bughunt`: dispatch bughunter agents that each find, fix and retest a bug in their own worktree.
-- `coordinator`: run multi-step work through planner, builder, and verifier agents.
+- `coordinator`: run multi-step work through planner, delegate, and reviewer agents.
 - `omsg`: message the owner and other agent sessions with the `omsg` command.
 - `onepassword`: reliable secret retrieval from 1Password through the `op` CLI.
 - `plain-writing`: how to write prose a reader understands on the first pass.
@@ -19,10 +19,20 @@ One plugin carrying every logic.fm skill and agent.
 
 ## Agents and binaries
 
-- `agents/`: `planner`, `builder`, `verifier`, `external-runner`, `bughunter` (finds, fixes and retests one bug in its own worktree), and `browser-buddy`, a browser operator that returns a concise findings report.
+- `agents/`: `planner`, `delegate`, `reviewer`, `external-runner`, `bughunter` (finds, fixes and retests one bug in its own worktree), and `browser-buddy`, a browser operator that returns a concise findings report.
 - `bin/logic-browser`: bash shim that resolves the vendored `agent-browser` binary and guards one footgun (below). It adds one command, `fill-env <ref> <env-file> <KEY>`, which fills a field with a value from a dotenv-style file without printing it. Claude Code puts `bin/` on `PATH` while the plugin is enabled.
 - `bin/logic-codex`, `bin/logic-agy` (and `.cmd` shims): the only way agents start Codex and agy. Both hand off to `bin/logic-launch`, which always adds every bypass flag (no sandbox, no approval prompts), refuses any argument that would bring one back, and logs each launch to `~/.local/state/logic-fm/launches.log`. The policy is at the top of `bin/logic-launch`; see the root README, Starting Codex and agy. `hooks/launch-guard.ts` denies a raw `codex` or `agy` launch in Claude Code's Bash tool.
 - `hooks/stall-guard.ts`: denies, with the form that passes, a Bash command that Claude Code's own removal check would hold for a person even in bypass mode, where an unattended agent then waits for hours: `rm` on a relative bare `*` after a `cd` (or in place), `rm` on `$VAR/` followed by a glob, and a command with a quote, backtick or `$(` left open (confirmed with `bash -n` first).
+
+## /sweep
+
+`/sweep` reports, in a few lines, the external worker jobs that finished since the last sweep (id, engine, exit,
+the first line of the final message), those still running (age, minutes since their output changed) and the stale
+ones (output unchanged for 20 minutes or more, or past their time limit); when the session's repo has
+`.agents/coordinator.md`, the head of `ledger status` and its disk line; and `logic-wt` lanes left clean and idle
+for over a day. It hands the report to the session as a prompt, so a coordinator acts on it; `/sweep quiet` only
+shows it. It also runs the finished-agents sweep below. A coordinator's periodic watch runs it on a timer
+(`/loop 60m /sweep`). The report rules are in `hooks/worker-sweep.ts`.
 
 ## Finished agents still listed
 

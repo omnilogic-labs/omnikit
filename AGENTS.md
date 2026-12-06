@@ -20,7 +20,7 @@ Cross-platform agent skills by Omnilogic Labs, for Claude Code, Codex, and Antig
 - logic-browser: drive Vercel's agent-browser CLI through the `logic-browser` wrapper (`bin/logic-browser`)
 - artistic-vision: Gemini image generation and editing, Sharp processing
 - bughunt: dispatch bughunter agents, each in its own worktree, and collect what they found and fixed
-- coordinator: run multi-step work through planner, builder, and verifier agents
+- coordinator: run multi-step work through planner, delegate, and reviewer agents
 - omsg: message the owner and other agent sessions with the omsg command
 - onepassword: read secrets through the op CLI
 - plain-writing: write prose a reader understands on the first pass
@@ -31,7 +31,7 @@ Cross-platform agent skills by Omnilogic Labs, for Claude Code, Codex, and Antig
 
 ## Agents
 
-- planner (opus), builder (sonnet; opus for complex work), verifier (sonnet)
+- planner (opus), delegate (sonnet; opus for complex work), reviewer (opus; another model family when available)
 - browser-buddy (haiku, medium effort): browser operator
 - bughunter (sonnet): finds one bug in the browser, has a deep-tier agent describe a fix, fixes, retests and commits in its own worktree
 - external-runner (haiku, low effort): runs one Codex or agy job via the external_worker tool, relays its progress, and returns the final message; the main thread may not call the tool itself

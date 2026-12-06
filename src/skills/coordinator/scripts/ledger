@@ -6,8 +6,14 @@ set -e
 #   ledger config                    print mode, repo, run, project and plan dir
 #   ledger labels                    create the label set (idempotent)
 #   ledger init <goal>               open a run epic (or start .agents/ledger.md)
-#   ledger import <plan.md>          one task issue per "## Task: <name>", as
-#                                    sub-issues of the run; skips existing names
+#   ledger import <plan.md>          one goal issue per "## Goal: <name>" under the
+#                                    run ("## Goal: #n" reuses one), one task issue
+#                                    per "## Task: <name>" under its goal; skips
+#                                    existing names
+#   ledger regroup <goal|#n|run> <task...>
+#                                    move existing tasks under a goal (opened if
+#                                    missing); "run" moves issues under the run
+#                                    as goals
 #   ledger state <task> <state> [--round N]
 #                                    planned building verifying fixing passed
 #                                    blocked merged dropped
@@ -24,7 +30,8 @@ set -e
 #                                    close the tasks as landed; one run comment
 #   ledger now <file|->              replace the run's "Now" section
 #   ledger ref <task>                print owner/repo#n (or plan#task)
-#   ledger status                    the resume view, about 30 lines
+#   ledger status                    the resume view, about 30 lines, then
+#                                    one line on the repo's disk use
 #   ledger show <task> [--brief] [--last N] [--full]
 #                                    task text, no JSON: body (or its Goal,
 #                                    Wave, Tier and Depends lines) and the last
@@ -47,7 +54,7 @@ die() {
 say() { echo "ledger: $*" >&2; }
 
 usage() {
-  sed -n '3,41s/^# \{0,1\}//p' "$0" >&2
+  sed -n '3,/^$/s/^# \{0,1\}//p' "$0" >&2
   exit "${1:-1}"
 }
 
@@ -245,13 +252,25 @@ Not imported yet.
 EOF
 }
 
-# parse_plan <plan.md> <dir>: dir/preamble.md, dir/tasks.tsv (name wave tier deps goal),
-# ("-" for none), and dir/task-<name>.md holding each task section verbatim.
+# parse_plan <plan.md> <dir>: dir/preamble.md, dir/tasks.tsv (name wave tier deps goal
+# group, "-" for none), dir/task-<name>.md holding each task section verbatim,
+# dir/groups.tsv (key, in plan order) and dir/group-<key>.md (each goal section's text).
+# A "## Goal: <name>" heading starts a goal; "## Goal: #<n>" points at an existing goal
+# issue. Tasks before any goal heading belong to the goal named by the plan file.
 parse_plan() {
-  awk -v dir="$2" '
+  local fallback
+  fallback="$(basename "$1" .md | tr 'A-Z' 'a-z' | tr -c 'a-z0-9\n' '-' | sed 's/--*/-/g; s/^-//; s/-$//')"
+  awk -v dir="$2" -v fallback="${fallback:-plan}" '
     function flush() {
       if (name == "") return
-      printf "%s\t%s\t%s\t%s\t%s\n", name, wave, tier, (deps == "" ? "-" : deps), (goal == "" ? name : goal) >> (dir "/tasks.tsv")
+      if (group == "") { group = fallback; seen(group) }
+      printf "%s\t%s\t%s\t%s\t%s\t%s\n", name, wave, tier, (deps == "" ? "-" : deps), (goal == "" ? name : goal), group >> (dir "/tasks.tsv")
+    }
+    function seen(k) { if (!(k in groups)) { groups[k] = 1; print k >> (dir "/groups.tsv"); printf "" > (dir "/group-" k ".md") } }
+    /^## Goal:[[:space:]]*/ {
+      flush(); name = ""
+      group = $0; sub(/^## Goal:[[:space:]]*/, "", group); gsub(/[`[:space:]]/, "", group)
+      seen(group); out = dir "/group-" group ".md"; ingroup = 1; next
     }
     function field(s,   v) {
       v = s; sub(/^[^:]*:\*\*[[:space:]]*/, "", v); gsub(/`/, "", v); sub(/[[:space:]]+$/, "", v); return v
@@ -259,11 +278,12 @@ parse_plan() {
     /^## Task:[[:space:]]*/ {
       flush()
       name = $0; sub(/^## Task:[[:space:]]*/, "", name); gsub(/[`[:space:]]/, "", name)
-      wave = "-"; tier = "fast"; deps = ""; goal = ""
+      wave = "-"; tier = "fast"; deps = ""; goal = ""; ingroup = 0
       out = dir "/task-" name ".md"; printf "" > out; next
     }
-    /^##? / { flush(); name = ""; out = "" }
+    /^##? / { flush(); name = ""; out = ""; ingroup = 0 }
     out == "" { print >> (dir "/preamble.md"); next }
+    ingroup { print >> out; next }
     {
       print >> out
       line = $0; sub(/^[[:space:]]*[-*][[:space:]]+/, "", line)
@@ -283,7 +303,7 @@ parse_plan() {
     cat "$2/errors.txt" >&2
     exit 1
   fi
-  touch "$2/tasks.tsv" "$2/preamble.md"
+  touch "$2/tasks.tsv" "$2/preamble.md" "$2/groups.tsv"
 }
 
 # ---------------------------------------------------------------- GitHub mode
@@ -325,13 +345,49 @@ remember_run() {
   echo "$1" > "$RUNFILE"
 }
 
-# subissues <run>: number, state, task name and node id for each sub-issue.
+# The ledger is a tree: the run holds goals (label "goal"), each goal holds its tasks.
+# GitHub allows 100 sub-issues per parent, so a run never holds tasks directly; a
+# task found right under the run (from before goals) is still listed, with goal "-".
+
+# subissues <run>: one line per goal and task under the run: number, state, name,
+# node id, the goal's number ("-" for a goal or a task right under the run), and
+# "goal" or "task".
 subissues() {
   gq -F n="$1" -f owner="$OWNER" -f name="$NAME" -f query='
-    query($owner: String!, $name: String!, $n: Int!) {
+    query goalTree($owner: String!, $name: String!, $n: Int!) {
       repository(owner: $owner, name: $name) { issue(number: $n) {
-        subIssues(first: 100) { nodes { number state title id } } } } }' \
-    --jq '.data.repository.issue.subIssues.nodes[] | "\(.number)\t\(.state)\t\(.title | split(": ")[0])\t\(.id)"'
+        subIssues(first: 100) { nodes { number state title id labels(first: 20) { nodes { name } }
+          subIssues(first: 100) { nodes { number state title id } } } } } } }' \
+    --jq '.data.repository.issue.subIssues.nodes[]
+      | def row($g; $k): "\(.number)\t\(.state)\t\(.title | split(": ")[0])\t\(.id)\t\($g)\t\($k)";
+        if ([.labels.nodes[]?.name] | index("goal")) then row("-"; "goal"), (.number as $g | .subIssues.nodes[]? | row($g; "task"))
+        else row("-"; "task") end'
+}
+
+# children <n>: each sub-issue of issue n as one JSON line, with the fields the reads use.
+children() {
+  gq -F n="$1" -f owner="$OWNER" -f name="$NAME" -f query='
+    query children($owner: String!, $name: String!, $n: Int!) {
+      repository(owner: $owner, name: $name) { issue(number: $n) {
+        subIssues(first: 100) { nodes {
+          number title state stateReason updatedAt body
+          labels(first: 20) { nodes { name } }
+          blockedBy(first: 10) { nodes { number state } }
+          comments(last: 30) { nodes { createdAt body } } } } } } }' \
+    --jq '.data.repository.issue.subIssues.nodes[] | tojson'
+}
+
+IS_GOAL='def isgoal: [.labels.nodes[]?.name] | index("goal") != null;'
+
+# walk <run>: every task under the run, through its goals, as JSON lines; each has
+# .goal ({number, title} of its goal, or null for a task right under the run).
+walk() {
+  children "$1" > "$TMP/walk-run.jsonl"
+  jq -c "$IS_GOAL"'select(isgoal | not) | . + {goal: null}' "$TMP/walk-run.jsonl"
+  jq -r "$IS_GOAL"'select(isgoal) | .number' "$TMP/walk-run.jsonl" | tr -d '\r' | while read -r g; do
+    children "$g" | jq -c --argjson g "$(jq -c --argjson n "$g" 'select(.number == $n) | {number, title}' "$TMP/walk-run.jsonl")" \
+      '. + {goal: $g}'
+  done
 }
 
 # task_number <task>: an issue number from a number, #n or a task name.
@@ -343,8 +399,9 @@ task_number() {
     run) run_number ;;
     *[!0-9]*)
       local n
-      n="$(subissues "$(run_number)" | awk -F'\t' -v t="$1" '$3 == t { print $1; exit }')"
-      [ -n "$n" ] || die "no task named '$1' in the run"
+      n="$(subissues "$(run_number)" | awk -F'\t' -v t="$1" '$3 == t && $6 == "task" { print $1; f = 1; exit }
+        $3 == t && g == "" { g = $1 } END { if (!f && g != "") print g }')"
+      [ -n "$n" ] || die "no task named '$1' in the run, nor a goal"
       echo "$n"
       ;;
     *) echo "$1" ;;
@@ -366,16 +423,17 @@ gh_labels() {
     gh label create "$l" -R "$REPO" --color "$c" --description "$d" --force > /dev/null
   done << 'EOF'
 run|5319e7|A coordinator run: goal, plan, now, standing owner notes
+goal|1d76db|A coordinator goal: a group of tasks under a run
 task|c5def5|A coordinator task
 state:planned|ededed|Planned, not started
-state:building|fbca04|A builder is on it
-state:verifying|1d76db|A verifier is on it
-state:fixing|d93f0b|Back with the builder after a failed verify
-state:passed|0e8a16|Verified; waiting for its wave to land
+state:building|fbca04|A delegate is on it
+state:verifying|1d76db|Its wave is under review
+state:fixing|d93f0b|Back with its delegate after a failed review
+state:passed|0e8a16|Checks recorded; waiting for its wave review
 state:blocked|b60205|Waiting on the owner or a credential
-tier:deep|5319e7|Deep-tier builder
-tier:fast|bfdadc|Fast-tier builder
-tier:express|c2e0c6|Fast-tier builder, no verifier round
+tier:deep|5319e7|Deep-tier delegate
+tier:fast|bfdadc|Fast-tier delegate
+tier:express|c2e0c6|Fast-tier delegate, skipped by the wave review
 EOF
   say "labels ready in $REPO"
 }
@@ -427,8 +485,41 @@ gh_init() {
   echo "${url##*/}"
 }
 
+# add_sub <parent node id> <issue url> [replace]: make the issue a sub-issue of the parent.
+add_sub() {
+  gq -f p="$1" -f u="$2" -F r="${3:-false}" -f query='
+    mutation($p: ID!, $u: String!, $r: Boolean) {
+      addSubIssue(input: {issueId: $p, subIssueUrl: $u, replaceParent: $r}) { issue { number } } }' > /dev/null
+}
+
+# goal_issue <key> <run> <tree.tsv> [body file]: the goal's number and node id, as
+# "<n> <id>". A key "#n" is an existing issue; a name is found under the run, or
+# opened there (label goal) with the body file, or a one-line body.
+goal_issue() {
+  local key="$1" run="$2" n url
+  case "$key" in
+    \#*) n="${key#\#}" ;;
+    *)
+      n="$(awk -F'\t' -v t="$key" '$3 == t && $6 == "goal" { print $1; exit }' "$3")"
+      if [ -z "$n" ]; then
+        { [ -s "${4:-}" ] && quiet < "$4"; } > "$TMP/g.md" || true
+        [ -s "$TMP/g.md" ] || echo "Tasks of goal $key." > "$TMP/g.md"
+        url="$(gh issue create -R "$REPO" --title "$(printf '%s: %s' "$key" "$(grep -m1 '[^[:space:]]' "$TMP/g.md" | sed 's/^[#*[:space:]-]*//; s/\*\*//g' | cut -c1-80)" | quiet)" \
+          --label goal --body-file "$TMP/g.md")"
+        pause
+        add_sub "$(gh issue view "$run" -R "$REPO" --json id --jq .id)" "$url"
+        n="${url##*/}"
+        printf '%s\tOPEN\t%s\t-\t-\tgoal\n' "$n" "$key" >> "$3"
+        say "created goal #$n $key"
+        pause
+      fi
+      ;;
+  esac
+  echo "$n $(gh issue view "$n" -R "$REPO" --json id --jq .id)"
+}
+
 gh_import() {
-  local plan="$1" run epic_id url n name wave tier deps goal d labels
+  local plan="$1" run url n name wave tier deps goal group d labels gid key count
   [ -f "$plan" ] || die "no such plan: $plan"
   parse_plan "$plan" "$TMP"
   [ -s "$TMP/tasks.tsv" ] || die "no '## Task: <name>' sections in $plan"
@@ -440,10 +531,18 @@ gh_import() {
   fi
   run="$(run_number)"
   : > "$TMP/new.txt"
-  epic_id="$(gh issue view "$run" -R "$REPO" --json id --jq .id)"
+  : > "$TMP/goals.txt"
+  ensure_label goal 1d76db "A coordinator goal: a group of tasks under a run"
   subissues "$run" > "$TMP/existing.tsv"
-  while IFS=$'\t' read -r name wave tier deps goal; do
-    n="$(awk -F'\t' -v t="$name" '$3 == t { print $1; exit }' "$TMP/existing.tsv")"
+  # Each goal holds at most 100 tasks; a plan that would pass that is refused before anything is created.
+  while read -r key; do
+    count="$(awk -F'\t' -v k="$key" '$6 == k' "$TMP/tasks.tsv" | wc -l)"
+    n="$(case "$key" in \#*) echo "${key#\#}" ;; *) awk -F'\t' -v t="$key" '$3 == t && $6 == "goal" { print $1; exit }' "$TMP/existing.tsv" ;; esac)"
+    [ -z "$n" ] || count=$((count + $(awk -F'\t' -v g="$n" '$5 == g' "$TMP/existing.tsv" | wc -l)))
+    [ "$count" -le 100 ] || die "goal $key would hold $count tasks; GitHub allows 100 per parent, so split it"
+  done < "$TMP/groups.tsv"
+  while IFS=$'\t' read -r name wave tier deps goal group; do
+    n="$(awk -F'\t' -v t="$name" '$3 == t && $6 == "task" { print $1; exit }' "$TMP/existing.tsv")"
     if [ -n "$n" ]; then
       say "$name exists as #$n; skipped"
       continue
@@ -453,7 +552,7 @@ gh_import() {
       deep | fast) labels="$labels,tier:$tier" ;;
       express)
         # A repo set up before the express lane has no such label yet.
-        ensure_label tier:express c2e0c6 "Fast-tier builder, no verifier round"
+        ensure_label tier:express c2e0c6 "Fast-tier delegate, skipped by the wave review"
         labels="$labels,tier:express"
         ;;
     esac
@@ -461,11 +560,16 @@ gh_import() {
       ensure_label "wave:$wave" c5def5 "Wave $wave"
       labels="$labels,wave:$wave"
     fi
+    gid="$(awk -F'\t' -v k="$group" '$1 == k { print $2; exit }' "$TMP/goals.txt")"
+    if [ -z "$gid" ]; then
+      gid="$(goal_issue "$group" "$run" "$TMP/existing.tsv" "$TMP/group-$group.md")"
+      gid="${gid#* }"
+      printf '%s\t%s\n' "$group" "$gid" >> "$TMP/goals.txt"
+    fi
     quiet < "$TMP/task-$name.md" > "$TMP/t.md"
     url="$(gh issue create -R "$REPO" --title "$(printf '%s: %s' "$name" "$goal" | quiet)" --label "$labels" --body-file "$TMP/t.md")"
     pause
-    gq -f p="$epic_id" -f u="$url" -f query='
-      mutation($p: ID!, $u: String!) { addSubIssue(input: {issueId: $p, subIssueUrl: $u}) { issue { number } } }' > /dev/null
+    add_sub "$gid" "$url"
     project_state "$url" planned
     echo "$name" >> "$TMP/new.txt"
     say "created ${url##*/} $name"
@@ -486,11 +590,11 @@ gh_import() {
   [ ! -f "$TMP/run2.md" ] || gh issue edit "$run" -R "$REPO" --body-file "$TMP/run2.md" > /dev/null
   # Dependencies: GitHub "blocked by" links. The task body keeps its "Depends on" line either way.
   subissues "$run" > "$TMP/all.tsv"
-  while IFS=$'\t' read -r name wave tier deps goal; do
+  while IFS=$'\t' read -r name wave tier deps goal group; do
     [ "$deps" != - ] && grep -qxF "$name" "$TMP/new.txt" || continue
-    n="$(awk -F'\t' -v t="$name" '$3 == t { print $4; exit }' "$TMP/all.tsv")"
+    n="$(awk -F'\t' -v t="$name" '$3 == t && $6 == "task" { print $4; exit }' "$TMP/all.tsv")"
     for d in ${deps//,/ }; do
-      d="$(awk -F'\t' -v t="$d" '$3 == t { print $4; exit }' "$TMP/all.tsv")"
+      d="$(awk -F'\t' -v t="$d" '$3 == t && $6 == "task" { print $4; exit }' "$TMP/all.tsv")"
       [ -n "$d" ] || continue
       gq -f i="$n" -f b="$d" -f query='
         mutation($i: ID!, $b: ID!) { addBlockedBy(input: {issueId: $i, blockingIssueId: $b}) { issue { number } } }' \
@@ -498,8 +602,36 @@ gh_import() {
       pause
     done
   done < "$TMP/tasks.tsv"
-  awk -F'\t' -v r="$REPO" 'NR == FNR { want[$1] = 1; next } ($3 in want) { print $3 "\t" r "#" $1 }' \
+  awk -F'\t' -v r="$REPO" 'NR == FNR { want[$1] = 1; next } ($3 in want) && $6 == "task" { print $3 "\t" r "#" $1 }' \
     "$TMP/tasks.tsv" "$TMP/all.tsv"
+}
+
+# gh_regroup <goal|#n|run> <task...>: move existing issues under a goal (opened under
+# the run if missing). "run" moves them under the run itself, as goals.
+gh_regroup() {
+  local target="${1:?regroup needs a goal}" run tid t n
+  shift
+  [ $# -gt 0 ] || die "regroup needs at least one task"
+  run="$(run_number)"
+  subissues "$run" > "$TMP/all.tsv"
+  ensure_label goal 1d76db "A coordinator goal: a group of tasks under a run"
+  if [ "$target" = run ]; then
+    tid="$(gh issue view "$run" -R "$REPO" --json id --jq .id)"
+  else
+    tid="$(goal_issue "$target" "$run" "$TMP/all.tsv")"
+    tid="${tid#* }"
+  fi
+  for t in "$@"; do
+    case "$t" in
+      *[!0-9#]*) n="$(awk -F'\t' -v t="$t" '$3 == t && $6 == "task" { print $1; exit }' "$TMP/all.tsv")" ;;
+      *) n="${t#\#}" ;;
+    esac
+    [ -n "$n" ] || die "no task named '$t' in the run; pass its issue number"
+    add_sub "$tid" "https://github.com/$REPO/issues/$n" true
+    [ "$target" != run ] || gh issue edit "$n" -R "$REPO" --add-label goal > /dev/null
+    say "#$n is now under ${target}"
+    pause
+  done
 }
 
 STATES=" planned building verifying fixing passed blocked merged dropped "
@@ -573,15 +705,17 @@ gh_land() {
   shift 2
   run="$(run_number)"
   subissues "$run" > "$TMP/all.tsv"
+  : > "$TMP/landed.txt"
   while [ $# -gt 0 ]; do
     case "$1" in
       --check) check="${2:?}" && shift 2 && continue ;;
     esac
     case "$1" in
-      *[!0-9#]*) n="$(awk -F'\t' -v t="$1" '$3 == t { print $1; exit }' "$TMP/all.tsv")" ;;
+      *[!0-9#]*) n="$(awk -F'\t' -v t="$1" '$3 == t && $6 == "task" { print $1; exit }' "$TMP/all.tsv")" ;;
       *) n="${1#\#}" ;;
     esac
     [ -n "$n" ] || die "no task named '$1' in the run"
+    echo "$n" >> "$TMP/landed.txt"
     t="$(awk -F'\t' -v n="$n" '$1 == n { print $3; exit }' "$TMP/all.tsv")"
     body_of "$n" > "$TMP/b.md"
     printf '\n\n**Landed:** %s in wave %s\n' "$sha" "$wave" >> "$TMP/b.md"
@@ -592,6 +726,13 @@ gh_land() {
     say "#$n landed"
     pause
     shift
+  done
+  # A goal whose every task is now closed is done: close it too.
+  awk -F'\t' 'FILENAME == ARGV[1] { done[$1] = 1; next }
+    $6 == "task" && $5 != "-" { has[$5] = 1; if ($2 == "OPEN" && !($1 in done)) open[$5] = 1 }
+    $6 == "goal" && $2 == "OPEN" { goal[$1] = 1 }
+    END { for (g in goal) if (has[g] && !open[g]) print g }' "$TMP/landed.txt" "$TMP/all.tsv" | while read -r n; do
+    gh issue close "$n" -R "$REPO" --reason completed > /dev/null 2>&1 && say "goal #$n done; closed"
   done
   printf '**Wave %s landed:** %s\n\nTasks:%s\n%s' "$wave" "$sha" "${list%,}" "${check:+
 Check: $check
@@ -675,17 +816,8 @@ gh_comments() {
       else comment('"$max"'), "" end'
 }
 
-# run_tasks <run>: every task with its body and recent comments, as JSON lines.
-run_tasks() {
-  gq -F n="$1" -f owner="$OWNER" -f name="$NAME" -f query='
-    query($owner: String!, $name: String!, $n: Int!) {
-      repository(owner: $owner, name: $name) { issue(number: $n) {
-        subIssues(first: 100) { nodes {
-          number title state stateReason updatedAt body
-          labels(first: 20) { nodes { name } }
-          comments(last: 30) { nodes { createdAt body } } } } } } }' \
-    --jq '.data.repository.issue.subIssues.nodes[]'
-}
+# run_tasks <run>: every task under the run's goals, with its body and recent comments, as JSON lines.
+run_tasks() { walk "$1"; }
 
 gh_grep() {
   local re="${1:?grep needs a pattern}" closed=0
@@ -731,20 +863,17 @@ gh_index() {
     say "saved $(cat "$TMP/ok") gists"
     return 0
   fi
-  gq -F n="$(run_number)" -f owner="$OWNER" -f name="$NAME" -f query='
-    query($owner: String!, $name: String!, $n: Int!) {
-      repository(owner: $owner, name: $name) { issue(number: $n) {
-        subIssues(first: 100) { nodes { number title state stateReason updatedAt labels(first: 20) { nodes { name } } } } } } }' \
-    --jq "$LEAN_DEFS"'.data.repository.issue.subIssues.nodes[]
-      | select('"$all"' == 1 or .state == "OPEN") | "\(.number)\t\(.updatedAt)\t\(tname)\t\(st)"' > "$TMP/now.tsv"
+  run_tasks "$(run_number)" > "$TMP/tasks.jsonl"
+  jq -r "$LEAN_DEFS"'select('"$all"' == 1 or .state == "OPEN") | "\(.number)\t\(.updatedAt)\t\(tname)\t\(st)"' \
+    "$TMP/tasks.jsonl" | tr -d '\r' > "$TMP/now.tsv"
   if [ "$mode" = stale ]; then
     awk -F'\t' 'FILENAME == ARGV[1] { at[$1] = $2; next } at[$1] != $2 { print $1 "\t" $2 }' "$INDEX" "$TMP/now.tsv" > "$PENDING"
     say "$(wc -l < "$PENDING" | tr -d ' ') stale of $(wc -l < "$TMP/now.tsv" | tr -d ' ')"
     [ -s "$PENDING" ] || return 0
     # The reader's input, in one query: each stale task's key lines and last two results.
-    run_tasks "$(run_number)" | jq -r --rawfile p "$PENDING" "$LEAN_DEFS"'
+    jq -r --rawfile p "$PENDING" "$LEAN_DEFS"'
       (.number | tostring) as $n | select($p | split("\n") | any(.[]; split("\t")[0] == $n))
-      | "=== #\(.number) \(tname) [\(st)]", (.body | brief), (.comments.nodes[-2:][] | comment(10)), ""' | tr -d '\r'
+      | "=== #\(.number) \(tname) [\(st)]", (.body | brief), (.comments.nodes[-2:][] | comment(10)), ""' "$TMP/tasks.jsonl" | tr -d '\r'
     return 0
   fi
   awk -F'\t' 'FILENAME == ARGV[1] { at[$1] = $2; g[$1] = $3; next }
@@ -752,6 +881,11 @@ gh_index() {
 }
 
 gh_ref() { echo "$REPO#$(task_number "$1")"; }
+
+# disk_line: one line on how full the repo's filesystem is.
+disk_line() {
+  df -Ph "$MAIN" 2> /dev/null | awk 'NR == 2 { print "Disk: " $5 " used, " $4 " free on " $6 }' || true
+}
 
 gh_status() {
   local filter=""
@@ -763,6 +897,7 @@ gh_status() {
     say "no open run${RUN:+ #${RUN#\#}} in $REPO; start one with 'ledger init <goal>'"
   fi
   [ ! -s "$QUEUE" ] || echo "Queued GitHub writes: $(wc -l < "$QUEUE" | tr -d ' ') (run 'ledger sync')"
+  [ ! -s "$TMP/status.txt" ] || disk_line
 }
 
 gh_status_text() {
@@ -778,7 +913,14 @@ gh_status_text() {
             labels(first: 20) { nodes { name } }
             blockedBy(first: 10) { nodes { number state } }
             comments(last: 4) { nodes { body } }
-          } } } } } }' --jq '
+          } } } } } }' > "$TMP/runs.json"
+  # Goals sit under the run and hold the tasks: one query per goal fetches them.
+  : > "$TMP/goal-tasks.jsonl"
+  jq -r "$IS_GOAL"'.data.repository.issues.nodes[] | '"$filter"' .subIssues.nodes[] | select(isgoal) | .number' \
+    "$TMP/runs.json" | tr -d '\r' | while read -r g; do
+    children "$g" | jq -c --argjson g "$g" '. + {goal: $g}' >> "$TMP/goal-tasks.jsonl"
+  done
+  jq -r --slurpfile gt "$TMP/goal-tasks.jsonl" "$IS_GOAL"'
     def name: .title | split(": ")[0];
     def lbl(p): [.labels.nodes[].name | select(startswith(p)) | ltrimstr(p)];
     def st: if .state == "CLOSED" then (if .stateReason == "NOT_PLANNED" then "dropped" else "merged" end)
@@ -789,8 +931,11 @@ gh_status_text() {
     # words. A "ruling" from before notes had a reach is not shown; the count at the end covers those.
     def owner($who): .comments.nodes[]?.body | select(startswith("**Owner note**, ")) | split("\n") as $l
       | "OWNER \($who), \($l[0] | ltrimstr("**Owner note**, ")): \([$l[] | select(startswith("> ")) | .[2:]] | join(" ") | .[:160])";
+    def tasks($r): $r.subIssues.nodes[] | if isgoal then (.number as $g | $gt[] | select(.goal == $g)
+      | .comments.nodes |= .[-4:]) else . + {goal: null} end;
     .data.repository.issues.nodes[] | '"$filter"' . as $r
-    | [$r.subIssues.nodes[] | . + {s: st}] as $t
+    | [tasks($r) | . + {s: st}] as $t
+    | [$r.subIssues.nodes[] | select(isgoal)] as $goals
     | [$t[] | select(.s != "merged" and .s != "dropped")] as $open
     | "Run #\($r.number): \($r.title | ltrimstr("Run: "))",
       "Now:",
@@ -808,7 +953,10 @@ gh_status_text() {
       ($open[] | select(.s == "blocked")
         | "blocked: \(ref): \((.comments.nodes[-1].body // "no reason recorded") | split("\n") | map(select(length > 0)) | (map(select(test("^(#+ |\\*\\*[^*]*\\*\\*:?$)") | not))[0] // .[0] // "no reason recorded")[:120])"),
       "merged: \([$t[] | select(.s == "merged")] | length), dropped: \([$t[] | select(.s == "dropped")] | length), open: \($open | length)",
-      ($t[] | . as $i | .comments.nodes[] | select(.body | startswith("**Verify"))
+      ($goals[] | . as $g | [$t[] | select(.goal == $g.number)] as $k
+        | "goal \(name) #\(.number)\(if .state == "CLOSED" then " (done)" else "" end): open \([$k[] | select(.s != "merged" and .s != "dropped")] | length), merged \([$k[] | select(.s == "merged")] | length), dropped \([$k[] | select(.s == "dropped")] | length)"),
+      ([$t[] | select(.goal == null)] | select(length > 0) | "no goal: \(length) tasks right under the run (ledger regroup moves them)"),
+      ($t[] | . as $i | .comments.nodes[] | select(.body | startswith("**Review"))
         | .body | split("\n")[] | select(test("\\bCLOSE\\b")) | "CLOSE \($i | ref): \(.[:120])"),
       ($r | owner("run")),
       ($open[] | owner(ref)),
@@ -819,7 +967,7 @@ gh_status_text() {
           ($s[] | "  " + (.[2:] | sub(", standing"; "") | gsub("\\[(?<t>[^\\]]*)\\]\\([^)]*\\)"; "\(.t)"))),
           (($n | length) - ($s | length) | select(. > 0)
             | "Owner notes with no reach recorded: \(.) (old \"rulings\"; each is about its own task unless the owner says it stands)")),
-      ""'
+      ""' "$TMP/runs.json" | tr -d '\r'
 }
 
 # ------------------------------------------------------------------ file mode
@@ -838,13 +986,27 @@ file_init() {
     echo "Written by scripts/ledger. Not committed."
     echo
     run_body "$1"
-    printf '\n## Tasks\n\n<!-- ledger:tasks -->\n| Task | Wave | Tier | Depends on | State | Notes |\n| --- | --- | --- | --- | --- | --- |\n<!-- /ledger:tasks -->\n\n## Log\n'
+    printf '\n## Tasks\n\n<!-- ledger:tasks -->\n<!-- /ledger:tasks -->\n\n## Log\n'
   } > "$FILE"
   say "started $FILE"
 }
 
+# file_add_row <goal> <row>: add a task row to its goal's table in the Tasks section,
+# under a "### Goal: <goal>" heading, starting that heading and table when missing.
+file_add_row() {
+  awk -v h="### Goal: $1" -v row="$2" '
+    FNR == 1 { pass++ }
+    pass == 1 { if ($0 == "<!-- ledger:tasks -->") t = 1; else if ($0 == "<!-- /ledger:tasks -->") t = 0
+      if (t && /^### Goal: /) g = ($0 == h); if (t && g && /^\| /) last = FNR; next }
+    pass == 2 && $0 == "<!-- /ledger:tasks -->" && !last {
+      printf "%s\n\n| Task | Wave | Tier | Depends on | State | Notes |\n| --- | --- | --- | --- | --- | --- |\n%s\n\n", h, row }
+    { print }
+    pass == 2 && FNR == last { print row }' "$FILE" "$FILE" > "$TMP/f.md"
+  cat "$TMP/f.md" > "$FILE"
+}
+
 file_import() {
-  local plan="$1" name wave tier deps goal rel
+  local plan="$1" name wave tier deps goal group rel
   [ -f "$plan" ] || die "no such plan: $plan"
   parse_plan "$plan" "$TMP"
   [ -s "$TMP/tasks.tsv" ] || die "no '## Task: <name>' sections in $plan"
@@ -863,13 +1025,12 @@ file_import() {
     } > "$TMP/pre.md"
   fi
   section_replace plan "$TMP/pre.md" < "$FILE" > "$TMP/f.md" && cat "$TMP/f.md" > "$FILE"
-  while IFS=$'\t' read -r name wave tier deps goal; do
+  while IFS=$'\t' read -r name wave tier deps goal group; do
     if grep -q "^| $name |" "$FILE"; then
       say "$name exists; skipped"
       continue
     fi
-    section_append tasks "| $name | $wave | $tier | ${deps//,/, } | planned | |" < "$FILE" > "$TMP/f.md"
-    cat "$TMP/f.md" > "$FILE"
+    file_add_row "$group" "| $name | $wave | $tier | ${deps//,/, } | planned | |"
     printf '%s\t%s#%s\n' "$name" "$rel" "$name"
   done < "$TMP/tasks.tsv"
 }
@@ -953,6 +1114,20 @@ file_now() {
   section_replace now "$f" < "$FILE" > "$TMP/f.md" && cat "$TMP/f.md" > "$FILE"
 }
 
+# file_regroup <goal> <task...>: move task rows under another goal heading.
+file_regroup() {
+  local g="${1:?regroup needs a goal}" t row
+  shift
+  [ $# -gt 0 ] || die "regroup needs at least one task"
+  need_file
+  for t in "$@"; do
+    row="$(grep -m1 "^| $t |" "$FILE")" || die "no task named '$t' in $FILE"
+    grep -vxF "$row" "$FILE" > "$TMP/f.md" && cat "$TMP/f.md" > "$FILE"
+    file_add_row "${g#\#}" "$row"
+    say "$t is now under goal ${g#\#}"
+  done
+}
+
 file_ref() {
   need_file
   grep -q "^| $1 |" "$FILE" || die "no task named '$1' in $FILE"
@@ -965,20 +1140,25 @@ file_status() {
   grep -m1 '^\*\*Goal:\*\*' "$FILE"
   echo "Now:"
   section_get now < "$FILE" | grep . | head -n 8 | sed 's/^/  /'
-  section_get tasks < "$FILE" | awk -F'|' 'NR > 2 {
+  section_get tasks < "$FILE" | awk -F'|' '
+    /^### Goal: / { g = substr($0, 11); if (!(g in seen)) { seen[g] = 1; goals[++ng] = g }; next }
+    !/^\| / || /^\| Task \|/ || /^\| --- \|/ { next }
+    {
       t = $2; tier = $4; s = $6
       gsub(/^ +| +$/, "", t); gsub(/^ +| +$/, "", tier); gsub(/^ +| +$/, "", s); split(s, w, " "); k = w[1]
-      if (k == "merged" || k == "dropped") { done[k]++; next }
+      gk = (g == "" ? "-" : g)
+      if (k == "merged" || k == "dropped") { done[k]++; gd[gk, k]++; next }
       # The tier, then what follows the state word ("(round 2)"), as "(deep, round 2)".
       more = (s != k ? substr(s, length(k) + 2) : ""); gsub(/^\(|\)$/, "", more)
       info = (tier == "-" ? "" : tier); if (more != "") info = info (info == "" ? "" : ", ") more
       by[k] = by[k] (by[k] == "" ? "" : ", ") t (info == "" ? "" : " (" info ")")
-      open++
+      open++; go[gk]++
     }
     END {
       n = split("building verifying fixing passed planned blocked", order, " ")
       for (i = 1; i <= n; i++) if (by[order[i]] != "") print order[i] ": " by[order[i]]
       printf "merged: %d, dropped: %d, open: %d\n", done["merged"], done["dropped"], open
+      for (i = 1; i <= ng; i++) printf "goal %s: open %d, merged %d, dropped %d\n", goals[i], go[goals[i]], gd[goals[i], "merged"], gd[goals[i], "dropped"]
     }'
   # Owner notes on the run and on open tasks, newest last; a note with no reach is counted below instead.
   awk '
@@ -1004,6 +1184,7 @@ file_status() {
       if (o) printf "Owner notes with no reach recorded: %d (old \"rulings\"; each is about its own task unless the owner says it stands)\n", o
     }'
   [ ! -s "$QUEUE" ] || echo "Queued GitHub writes: $(wc -l < "$QUEUE") (run 'ledger sync')"
+  disk_line
 }
 
 # file mode reads: the task's row, its plan section, and its log entries.
@@ -1097,7 +1278,7 @@ dispatch() {
         "$MODE" "${REPO:--}" "${RUN:--}" "${PROJECT:--}" "$PLAN_DIR"
       ;;
     labels) [ "$MODE" = file ] && say "file mode has no labels" || gh_labels ;;
-    init | import | state | note | owner | land | now | ref | status | show | comments | grep) "${MODE/github/gh}_$sub" "$@" ;;
+    init | import | regroup | state | note | owner | land | now | ref | status | show | comments | grep) "${MODE/github/gh}_$sub" "$@" ;;
     ruling)
       # The old name: running coordinators and queued writes still use it.
       say "'ruling' is now 'owner': the note is about its task unless you pass --standing"
@@ -1116,7 +1297,7 @@ dispatch() {
 dispatch_or_queue() {
   local rc=0
   case "${1:-}" in
-    init | import | state | note | owner | ruling | land | now | labels)
+    init | import | regroup | state | note | owner | ruling | land | now | labels)
       if [ "$MODE" = github ] && [ -z "${LEDGER_NO_QUEUE:-}" ]; then
         if [ -s "$QUEUE" ] && ! (cmd_sync); then
           WHY="Earlier queued writes did not replay, so this one waits behind them"

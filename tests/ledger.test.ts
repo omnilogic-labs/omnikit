@@ -46,7 +46,7 @@ case "$1 $2" in
     B="<!-- ledger:rulings -->
 <!-- /ledger:rulings -->"
     [ ! -f "$STUB/body.md" ] || B="$(cat "$STUB/body.md")"
-    jq --argjson n "$3" --arg b "$B" '(map(select(.number == $n))[0] // {}) as $i | {id: "ID", state: "OPEN", title: ($i.title // ""), body: $b}' "$STUB/issues.json" | out ;;
+    jq --argjson n "$3" --arg b "$B" '(map(select(.number == $n))[0] // {}) as $i | {id: ("ID" + ($n | tostring)), state: "OPEN", title: ($i.title // ""), body: $b}' "$STUB/issues.json" | out ;;
   "issue edit")
     while [ $# -gt 0 ] && [ "$1" != --body-file ]; do shift; done
     [ $# -eq 0 ] || cat -- "$2" > "$STUB/edit.md" ;;
@@ -57,7 +57,10 @@ case "$1 $2" in
     cat -- "$2" > "$STUB/comment.md" || exit 1
     echo "https://github.com/o/r/issues/1#c" ;;
   "api graphql")
-    if [[ "$*" == *"issues(first: 10"* ]]; then out < "$STUB/status.json"
+    n="$(printf '%s\\n' "$*" | sed -n 's/.* n=\\([0-9]*\\) .*/\\1/p' | head -n 1)"
+    if [[ "$*" == *"query children"* ]] && [ -f "$STUB/children-$n.json" ]; then out < "$STUB/children-$n.json"
+    elif [[ "$*" == *"query goalTree"* ]] && [ -f "$STUB/tree.json" ]; then out < "$STUB/tree.json"
+    elif [[ "$*" == *"issues(first: 10"* ]]; then out < "$STUB/status.json"
     elif [[ "$*" == *'$c: Int!'* ]]; then out < "$STUB/issue.json"
     elif [[ "$*" == *updatedAt* ]]; then out < "$STUB/tasks.json"
     else echo '{"data":{"repository":{"issue":{"subIssues":{"nodes":[]}}}}}' | out; fi ;;
@@ -290,6 +293,7 @@ test("owner notes in a file ledger: logged on the task, listed only when standin
     "alpha: Owner note, 2026-12-01, in chat, this task only\n\n> use poem B\n"
   );
   expect(ledger(["status"]).out).toContain("Standing owner notes: 0\n");
+  expect(ledger(["status"]).out).toMatch(/\nDisk: \d+% used, \S+ free on \S+\n$/);
   expect(ledger(["owner", "run", "-", ...at, "--standing"], "never commit photos\n").code).toBe(0);
   expect(readFileSync(log, "utf8")).toContain(
     "<!-- ledger:standing -->\n- 2026-12-01, in chat, standing, on run: never commit photos\n<!-- /ledger:standing -->"
@@ -369,6 +373,7 @@ test("status sorts waves naturally", () => {
     task(5, "d: x", ["state:planned", "wave:G53"]),
   ]);
   expect(ledger(["status"]).out).toContain("Wave now: G9\n");
+  expect(ledger(["status"]).out).toMatch(/\nDisk: \d+% used, \S+ free on \S+\n$/);
   status([
     task(2, "a: x", ["state:planned", "wave:G53j"]),
     task(5, "d: x", ["state:planned", "wave:G53"]),
@@ -487,8 +492,8 @@ const one = (i: unknown) =>
 test("show prints the task as text with the last result trimmed", () => {
   one(
     issue(5, "2026-11-02T10:00:00Z", [
-      "**Builder (fast), wave/speed, abc**\n\nold",
-      `**Verify round 1: FAIL**\n${LONG}`,
+      "**Delegate (fast), wave/speed, abc**\n\nold",
+      `**Review round 1: FAIL**\n${LONG}`,
     ])
   );
   const r = ledger(["show", "o/r#5"]);
@@ -497,8 +502,8 @@ test("show prints the task as text with the last result trimmed", () => {
     "#5 speed: make it fast\n[fixing, round 2, wave G2] updated 2026-11-02 10:00"
   );
   expect(r.out).toContain("1. do it");
-  expect(r.out).toContain("Verify round 1: FAIL");
-  expect(r.out).not.toContain("Builder (fast)");
+  expect(r.out).toContain("Review round 1: FAIL");
+  expect(r.out).not.toContain("Delegate (fast)");
   expect(r.out).toContain("[16 more lines; --full]");
   expect(r.out).not.toMatch(/https?:|"body"|\{/);
 });
@@ -513,12 +518,12 @@ test("show --brief keeps only the key field lines", () => {
 test("comments --heads gives one line per result", () => {
   one(
     issue(5, "2026-11-02T10:00:00Z", [
-      "**Verify round 1: FAIL**\n\ntests fail",
-      "**Verify round 2: PASS**\n\nall pass",
+      "**Review round 1: FAIL**\n\ntests fail",
+      "**Review round 2: PASS**\n\nall pass",
     ])
   );
   const out = ledger(["comments", "5", "--heads", "--since", "2026-11-02"]).out.trim();
-  expect(out).toBe("2026-11-02 **Verify round 2: PASS** all pass");
+  expect(out).toBe("2026-11-02 **Review round 2: PASS** all pass");
 });
 
 test("grep prints matching lines with their task", () => {
@@ -550,7 +555,7 @@ function git(cwd: string, ...args: string[]) {
   return p.stdout.toString().trim();
 }
 
-const HEAD = "Builder (fast), independent-worker, abc123";
+const HEAD = "Delegate (fast), independent-worker, abc123";
 const REPLY = "independent-worker abc123\nPASS check\n\n";
 const assertArchived = (file: string, body: string) => {
   expect(existsSync(file)).toBe(false);
@@ -693,4 +698,140 @@ test("status shows each task's tier and round; brief keeps no stray markers", ()
   expect(out).toContain("passed: c #4 (express)\n");
   one({ ...issue(2, "2026-11-02T10:00:00Z", []), body: "**Goal:** ship\n\n- **Wave:** G1" });
   expect(ledger(["show", "2", "--brief", "--last", "0"]).out).toContain("\nGoal: ship\nWave: G1");
+});
+
+// The run holds goals; each goal holds its tasks (GitHub allows 100 sub-issues per parent).
+const GOAL_PLAN = [
+  "# Plan\n\n**Goal:** Ship it\n",
+  "## Goal: speed\n\nMake it fast.\n",
+  "## Task: alpha\n\n- **Goal:** Do alpha\n",
+  "## Task: beta\n\n- **Goal:** Do beta\n",
+  "## Goal: #50\n",
+  "## Task: gamma\n\n- **Goal:** Do gamma\n",
+].join("\n");
+const subAdds = () => calls().filter((c) => c.startsWith("api graphql -f p="));
+
+test("import files each task under its goal, and each new goal under the run", () => {
+  writeFileSync(
+    join(stub, "issues.json"),
+    JSON.stringify([{ number: 1, title: "Run: Ship it", body: "" }])
+  );
+  const plan = join(root, "plan.md");
+  writeFileSync(plan, GOAL_PLAN);
+  const r = ledger(["import", plan]);
+  expect(r.code).toBe(0);
+  const goal = creates().find((c) => c.includes("--title speed: Make it fast."));
+  expect(goal).toContain("--label goal");
+  expect(creates()).toHaveLength(4);
+  const adds = subAdds();
+  expect(adds.some((c) => c.includes("p=ID1 -f u=https://github.com/o/r/issues/101 "))).toBe(true);
+  expect(adds.some((c) => c.includes("p=ID101 -f u=https://github.com/o/r/issues/102 "))).toBe(
+    true
+  );
+  expect(adds.some((c) => c.includes("p=ID101 -f u=https://github.com/o/r/issues/103 "))).toBe(
+    true
+  );
+  expect(adds.some((c) => c.includes("p=ID50 -f u=https://github.com/o/r/issues/104 "))).toBe(true);
+  // No task goes right under the run.
+  expect(adds.filter((c) => c.includes("p=ID1 "))).toHaveLength(1);
+});
+
+test("status walks the run's goals to their tasks and counts each goal", () => {
+  status([
+    { ...task(10, "speed: Make it fast", ["goal"]), subIssues: { nodes: [] } },
+    task(3, "old: x", ["state:planned"]),
+  ]);
+  writeFileSync(
+    join(stub, "children-10.json"),
+    JSON.stringify({
+      data: {
+        repository: {
+          issue: {
+            subIssues: {
+              nodes: [
+                task(11, "a: x", ["state:building", "tier:fast"]),
+                {
+                  ...task(12, "b: x", ["state:planned"]),
+                  state: "CLOSED",
+                  stateReason: "COMPLETED",
+                },
+              ],
+            },
+          },
+        },
+      },
+    })
+  );
+  const out = ledger(["status"]).out;
+  expect(out).toContain("building: a #11 (fast)\n");
+  expect(out).toContain("ready: old #3\n");
+  expect(out).toContain("merged: 1, dropped: 0, open: 2\n");
+  expect(out).toContain("goal speed #10: open 1, merged 1, dropped 0\n");
+  expect(out).toContain("no goal: 1 tasks right under the run");
+});
+
+test("regroup moves tasks under a goal, opening the goal when missing", () => {
+  writeFileSync(
+    join(stub, "issues.json"),
+    JSON.stringify([{ number: 1, title: "Run: Ship it", body: "" }])
+  );
+  writeFileSync(
+    join(stub, "tree.json"),
+    JSON.stringify({
+      data: {
+        repository: {
+          issue: {
+            subIssues: {
+              nodes: [
+                {
+                  number: 2,
+                  state: "OPEN",
+                  title: "alpha: x",
+                  id: "N2",
+                  labels: { nodes: [] },
+                  subIssues: { nodes: [] },
+                },
+              ],
+            },
+          },
+        },
+      },
+    })
+  );
+  expect(ledger(["regroup", "speed", "alpha", "#5"]).code).toBe(0);
+  expect(creates().find((c) => c.includes("--title speed: "))).toContain("--label goal");
+  const adds = subAdds();
+  expect(
+    adds.some((c) => c.includes("p=ID1 -f u=https://github.com/o/r/issues/101 -F r=false"))
+  ).toBe(true);
+  expect(
+    adds.some((c) => c.includes("p=ID101 -f u=https://github.com/o/r/issues/2 -F r=true"))
+  ).toBe(true);
+  expect(
+    adds.some((c) => c.includes("p=ID101 -f u=https://github.com/o/r/issues/5 -F r=true"))
+  ).toBe(true);
+  // The stub lists every issue as a run, so name the run.
+  expect(ledger(["--run", "1", "regroup", "run", "#7"]).code).toBe(0);
+  expect(calls().some((c) => c.startsWith("issue edit 7 -R o/r --add-label goal"))).toBe(true);
+  expect(
+    subAdds().some((c) => c.includes("p=ID1 -f u=https://github.com/o/r/issues/7 -F r=true"))
+  ).toBe(true);
+});
+
+test("a file ledger groups tasks under goal headings, counts them, and regroups them", () => {
+  writeFileSync(join(root, "repo/.agents/coordinator.md"), "- Ledger: file\n");
+  const plan = join(root, "plan.md");
+  writeFileSync(plan, GOAL_PLAN.replace("## Goal: #50", "## Goal: docs"));
+  expect(ledger(["import", plan]).code).toBe(0);
+  const log = readFileSync(join(root, "repo/.agents/ledger.md"), "utf8");
+  expect(log).toMatch(
+    /### Goal: speed\n\n\| Task .*\n\| --- .*\n\| alpha .*\n\| beta .*\n\n### Goal: docs\n/
+  );
+  let out = ledger(["status"]).out;
+  expect(out).toContain("goal speed: open 2, merged 0, dropped 0\n");
+  expect(out).toContain("goal docs: open 1, merged 0, dropped 0\n");
+  expect(ledger(["regroup", "docs", "beta"]).code).toBe(0);
+  out = ledger(["status"]).out;
+  expect(out).toContain("goal speed: open 1, merged 0, dropped 0\n");
+  expect(out).toContain("goal docs: open 2, merged 0, dropped 0\n");
 });

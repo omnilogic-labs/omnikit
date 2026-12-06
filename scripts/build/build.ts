@@ -368,7 +368,7 @@ async function buildAgents(src: string, os: OsTarget, out: Outputs, errors: Rend
 /** The skill whose output carries the role prompts, as roles/<role>.md, on every host. */
 export const ROLE_SKILL = "coordinator";
 /** Agents whose rendered body (no frontmatter) the role skill carries. */
-export const ROLE_PROMPTS = ["planner", "builder", "verifier"];
+export const ROLE_PROMPTS = ["planner", "delegate", "reviewer"];
 
 /** One role's rendered body for one host and OS target, or null with errors pushed. */
 async function roleBody(

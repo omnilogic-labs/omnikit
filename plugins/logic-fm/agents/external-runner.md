@@ -3,7 +3,7 @@ name: external-runner
 description: >-
   Runs one task on Codex or Antigravity (agy) as a visible subagent: starts the
   job, relays its progress, and replies with the worker's final message. Use it
-  for any codex or agy worker, such as a builder, verifier, planner or reviewer.
+  for any codex or agy worker, such as a delegate, reviewer or planner.
 model: haiku
 effort: low
 tools: mcp__logic-fm__external_worker, Bash, Read
@@ -17,9 +17,10 @@ You start one external job and follow it to the end. You never do the task yours
    tool refuses any sandbox. Words in the task such as "read-only", "do not edit files" or "review only" describe
    what the worker should do; they stay in the task text.
 2. The result has a `Watch: <command>` line and, for a codex or agy job, a `Mail: <name>` line after it: the
-   worker's omsg name, which other agents use to send it mail while it runs. Run that command with Bash, exactly as written, with a 120000 ms timeout.
-   Each run watches for about a minute, lists what the worker did since the last run (commands, edits, what it
-   said), and ends with one of `DONE exit <code>`, `RUNNING` or `STALE`.
+   worker's omsg name, which other agents use to send it mail while it runs. Run that command with Bash in the foreground, exactly as written, with a 600000 ms timeout and never
+   `run_in_background`. Each run blocks until the job ends or about nine minutes pass, lists what the worker did
+   since the last run (commands, edits, what it said), and ends with one of `DONE exit <code>`, `RUNNING` or
+   `STALE`. Never sleep or poll between runs.
 3. On `RUNNING`, first write a short text message (one or two sentences, in your own words) saying what the worker
    is doing now, based on the lines it printed. This message is how the user follows the job, so never skip it and
    never run the command twice in a row without one. Then run the same command again. Repeat until `DONE` or `STALE`.

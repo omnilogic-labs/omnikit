@@ -17,7 +17,7 @@ Said in chat on 2026-12-01, in two messages. No ledger entry: the session had no
 Rules that rest on it:
 
 - `src/skills/coordinator/references/owner-notes.md`, and the coordinator skill's core rule 10 that points to it.
-- The owner-note lines in `src/skills/questionnaire/SKILL.md`, `src/agents/planner.md` and `src/agents/builder.md`.
+- The owner-note lines in `src/skills/questionnaire/SKILL.md`, `src/agents/planner.md` and `src/agents/delegate.md`.
 - `scripts/ledger owner` (once `ruling`), which records a note on its task unless it is marked `--standing`.
 - The owner-words line under Conventions in `AGENTS.md`.
 
@@ -37,7 +37,7 @@ Rules that rest on it:
   `no_reply` field and its "When to use it" line.
 - The lines that point to it: the coordinator skill's core rule 8 and Stopping, and its `references/owner-notes.md`
   and `references/hosts.md`; the omsg skill's Rules; `src/skills/primer/references/interview.md`;
-  `src/agents/planner.md` and `src/agents/builder.md`; the request sentence in `src/skills/plain-writing/SKILL.md`.
+  `src/agents/planner.md` and `src/agents/delegate.md`; the request sentence in `src/skills/plain-writing/SKILL.md`.
 
 Added by the agents who wrote the rule, not said by the owner, so the owner can strike any of them:
 

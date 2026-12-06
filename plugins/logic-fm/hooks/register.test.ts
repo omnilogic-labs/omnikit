@@ -906,3 +906,21 @@ test("a stop the engine refuses is not reported", async ($, on) => {
   expect(stops).toEqual(["agent-held"]);
   expect([...texts(session), ...w.toasts].some((t) => t.includes("agent-held"))).toBe(false);
 });
+
+test("/sweep reports the workers, and hands the report to the session unless quiet", async ($, on) => {
+  const submitted = prompts(on);
+  const { session } = await started($, on);
+  const run = (args: string) =>
+    $.command.run({ command: "sweep", args, origin: { kind: "composer" } } as never);
+  // The report reaches the session as a prompt, or as a note when the engine drops the prompt.
+  const asked = () => [...submitted, ...texts(session)].filter((t) => t.includes("/sweep found"));
+  const quiet = await run("quiet");
+  expect(String(quiet.text)).toContain(
+    "Workers: 0 finished since the last sweep, 0 running, 0 stale"
+  );
+  expect(asked()).toHaveLength(0);
+  const told = await run("");
+  expect(String(told.text)).toContain("Workers: 0 finished");
+  expect(asked()).toHaveLength(1);
+  expect(asked()[0]).toContain("Workers: 0 finished");
+});

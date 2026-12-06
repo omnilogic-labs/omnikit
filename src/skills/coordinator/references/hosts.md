@@ -1,6 +1,6 @@
 # Dispatching workers on {{host.label}}
 
-The role prompts are in this skill's folder: `roles/planner.md`, `roles/builder.md` and `roles/verifier.md`. Each
+The role prompts are in this skill's folder: `roles/planner.md`, `roles/delegate.md` and `roles/reviewer.md`. Each
 holds the role's prompt body, with no frontmatter.
 
 Every dispatch prompt names two things: the task reference that `scripts/ledger ref <task>` prints (an issue,
@@ -8,26 +8,32 @@ Every dispatch prompt names two things: the task reference that `scripts/ledger 
 '.title, .body'`; or in file mode `<plan path>#<task>`) and the worktree path. Never paste the plan text. Ask for a
 reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`ledger.md`, Writing cheaply).
 
-| Role     | Tier                                                  |
-| -------- | ----------------------------------------------------- |
-| planner  | deep, always                                          |
-| builder  | fast for rote or straightforward work; deep otherwise |
-| verifier | fast per task; deep for a milestone review            |
+| Role     | Tier                                                                     |
+| -------- | ------------------------------------------------------------------------ |
+| planner  | deep, always                                                             |
+| delegate | fast for rote or straightforward work; deep otherwise                    |
+| reviewer | deep, from another model family than the delegates when one is available |
 
-`models.md` gives the model name for each tier on each host.
+`models.md` gives the model name for each tier on each host. A delegate may start fast-tier helpers of its own for
+context-heavy chores; you never dispatch them.
+
+The reviewer gets the integration worktree, the task references, the spec (the plan's goal or the milestone's
+criteria) and where runs and evidence are recorded, never the delegates' replies. When the delegates ran on one
+family, run the reviewer on another through an external worker (External workers, below), with "do not edit
+files" in the task.
 
 <!-- @if claude -->
 
 ## Claude Code
 
 - Dispatch the plugin agents by name with the {{tool.agent}} tool, `{{tool.agentType}}: "logic-fm:<role>"`
-  (for example `logic-fm:builder`).
+  (for example `logic-fm:delegate`).
 - Set `model` on the call to the tier's model: `{{tier.deep}}` for deep, `{{tier.fast}}` for fast. The agents
-  already default to the deep tier for the planner and the fast tier for the builder and verifier, so override the
-  model only for a complicated build or a milestone review.
+  already default to the deep tier for the planner and the reviewer and the fast tier for the delegate, so override
+  the model only for a complicated task.
 - Run independent workers in one message so they run in parallel. Long ones can run in the background; you are
   notified when they finish.
-- Do not use `isolation: "worktree"` or `EnterWorktree`. Builders work in the worktree `logic-wt` made.
+- Do not use `isolation: "worktree"` or `EnterWorktree`. Delegates work in the worktree `logic-wt` made.
 - Ask a finished worker a follow-up with `{{tool.message}}` instead of reading its files.
 - Never put a run's decision to the owner with `AskUserQuestion`: it holds every lane until it is answered. Block
   the task, send the omsg and keep dispatching (SKILL.md, Stopping).
@@ -41,7 +47,7 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
 
 ## Codex
 
-- The installer adds the roles as Codex custom agents named `planner`, `builder` and `verifier`. Dispatch one with
+- The installer adds the roles as Codex custom agents named `planner`, `delegate` and `reviewer`. Dispatch one with
   `{{tool.agent}}`, `agent_type: "<role>"` and the task as the `message`, then wait for it with `wait_agent`.
 - If the role is not an installed custom agent, read `roles/<role>.md` and pass its body as the start of the
   worker's prompt instead.
@@ -51,7 +57,7 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
   `logic-codex exec -C <worktree> -m <model> "<role prompt + task>"`. Start Codex and agy only through
   `logic-codex` and `logic-agy`: they always run the worker unsandboxed with no approval prompts and log the launch.
 - Codex has no fork: every worker starts fresh, so put what it needs in the prompt.
-- Do not use Codex's own worktree mode. Builders work in the worktree `logic-wt` made.
+- Do not use Codex's own worktree mode. Delegates work in the worktree `logic-wt` made.
 
 <!-- @endif -->
 
@@ -59,7 +65,7 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
 
 ## Antigravity (agy)
 
-- The installer adds the roles as agy agents named `planner`, `builder` and `verifier` (in
+- The installer adds the roles as agy agents named `planner`, `delegate` and `reviewer` (in
   `~/.gemini/config/agents`), each with its own tool allowlist; `agy agents` lists what is installed. Dispatch one
   with `{{tool.agent}}`: `TypeName: "<role>"`, `Model: "{{tier.deep}}"`, a short `Role` title, and the task as the
   `Prompt`. Calls run in parallel; each reports back when done, and `{{tool.message}}` reaches a running one.
@@ -84,20 +90,20 @@ reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md` (`le
 ## Browser checks
 
 A task gets at most one browser check, and only when its criteria need a page; the plan may name the run
-against a URL. The builder runs it, saves a screenshot per flow in one folder and names that folder in its reply
-(`Browser evidence: <folder>`). Give the verifier that folder with the task reference: it reads the screenshots
-itself and drives the browser only for a criterion they do not cover or that it doubts. You do not drive the
-browser or dispatch browser-buddy for a worker.
+against a URL. The delegate runs it, saves a screenshot per flow in one folder and names that folder in its reply
+(`Browser evidence: <folder>`). Give the wave reviewer each task's folder with the task references: it reads the
+screenshots itself and drives the browser only for a criterion they do not cover or that it doubts. You do not
+drive the browser or dispatch browser-buddy for a worker.
 
 A worker that needs the app running starts it, and stops it before it replies: with the repo's `App up` and
 `App down` commands when `.agents/coordinator.md` names them. Workers read that file in their own worktree, so
 when it is not committed, put its `Task check`, `App up` and `App down` lines in each dispatch, and its wave
-check line in the dispatch of the builder that integrates a wave: the `Wave check` line, or the `Check command`
+check line in the dispatch of the delegate that integrates a wave: the `Wave check` line, or the `Check command`
 line when the file has only that older key.
 
 <!-- @if claude -->
 
-- Claude Code: the builder and verifier dispatch `logic-fm:browser-buddy` themselves with a written brief
+- Claude Code: the delegate and reviewer dispatch `logic-fm:browser-buddy` themselves with a written brief
   (URL, goal, flows, login as a file path or an env file and key names, what counts as done, what to report) and
   get a short report back.
 
@@ -139,19 +145,20 @@ host's lightest model:
 If the host cannot run workers, play each role yourself, one after another:
 
 1. Read the role's `roles/<role>.md` and follow it for that step only.
-2. Keep each role's output in its file (plan, commit, verify report) so the next role starts from the file, not
+2. Keep each role's output in its file (plan, commit, review report) so the next role starts from the file, not
    from memory.
 3. Still use one worktree per task and still run every acceptance command.
 
-Say in every report to the owner that verification was not independent: the same agent built and verified the
+Say in every report to the owner that the review was not independent: the same agent built and reviewed the
 work.
 
 <!-- @if claude -->
 
 ## External workers
 
-Any role can be run by Codex or agy. Dispatch one `logic-fm:external-runner` agent per job, in the
-background when you run several. Tell it `engine` (`codex` or `agy`), the `task`, and the worktree path as `cwd`.
+Any role can be run by Codex or agy. Dispatch one `logic-fm:external-runner` agent per job, always by that full
+name (`{{tool.agentType}}: "logic-fm:external-runner"`, never `external-runner` alone), in the background when you run
+several. Tell it `engine` (`codex` or `agy`), the `task`, and the worktree path as `cwd`.
 Optional: `model`, `effort` and `timeoutSec`.
 
 Workers always run unsandboxed with no approval prompts, so they can commit in their worktree, reach the network and

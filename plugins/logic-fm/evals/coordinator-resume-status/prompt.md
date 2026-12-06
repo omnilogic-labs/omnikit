@@ -8,7 +8,7 @@ Use the coordinator skill. You are a fresh coordinator context resuming someone 
 ```text
 Run #40: Add a --json flag to every command
 Now:
-  Wave 2 building. json-cmds was with a builder when the last session ended.
+  Wave 2 building. json-cmds was with a delegate when the last session ended.
 Wave now: 2
 building: json-cmds #42 (fast)
 ready: json-docs #43 (fast)

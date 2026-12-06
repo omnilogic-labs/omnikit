@@ -4,8 +4,9 @@
 #
 # Usage: watch-worker.sh <job dir> [max seconds]
 #
-# Each call watches for at most max seconds (default WATCH_MAX, else 60), so the
-# agent gets a result, and writes a line to its transcript, about once a minute.
+# Each call blocks for at most max seconds (default WATCH_MAX, else 540): just
+# under the 10 minute cap on a foreground Bash call, so a job of up to half an
+# hour takes the agent a few calls, not one a minute.
 # It reports only the stream events added since the previous call: the read
 # position is kept in <job dir>/watch.seen. It ends with one of:
 #   DONE exit <code>   the job's exit file appeared; the final message follows
@@ -16,7 +17,7 @@
 set -e
 
 dir=$1
-max=${2:-${WATCH_MAX:-60}}
+max=${2:-${WATCH_MAX:-540}}
 if [ -z "$dir" ] || [ ! -f "$dir/params" ]; then
   echo "watch-worker: usage: watch-worker.sh <job dir> [max seconds]" >&2
   exit 2

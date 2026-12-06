@@ -144,7 +144,7 @@ cmd_land() {
   if [ -n "$overlap" ]; then
     echo "logic-wt: $branch and $into both changed these files since $(git -C "$MAIN" rev-parse --short "$mb"):" >&2
     printf '  %s\n' "$overlap" >&2
-    die "refusing to land; have a builder run 'git rebase $into' in the $name worktree and resolve them"
+    die "refusing to land; have a delegate run 'git rebase $into' in the $name worktree and resolve them"
   fi
   # Rebase only commits that nothing else has: not on the base branch, not on a
   # remote, and no merge commits. Otherwise merge, so no shared commit is rewritten.
@@ -156,7 +156,7 @@ cmd_land() {
     is_dirty "$src" && die "$src has uncommitted changes; refusing to rebase it"
     if ! git -C "$src" rebase --quiet "$into" >&2; then
       git -C "$src" rebase --abort
-      die "rebasing $branch onto $into conflicts; have a builder run 'git rebase $into' in $src and resolve it"
+      die "rebasing $branch onto $into conflicts; have a delegate run 'git rebase $into' in $src and resolve it"
     fi
     say "rebased $branch onto $into"
   fi

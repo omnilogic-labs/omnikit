@@ -37,7 +37,7 @@ Then check the reading:
 - **Go by the words, not the force.** An angry correction of one mistake is about that mistake, unless the owner
   says it holds from now on.
 - **One approval is one approval.** "Push it" approves pushing that one result: once it has passed and landed, you
-  push the base branch that one time. It waives no check, and it does not change the push policy or any other
+  push the base branch that one time. It waives no check, and it does not change the Push setting or any other
   setting. A setting changes only when the owner says to change it.
 - **Thinking aloud is not a decision.** "Maybe", "something like that", "any ideas?", an idea offered to see what
   you make of it: record it on its task like any other note, since the words show how settled it is. Ask the owner
@@ -66,8 +66,8 @@ ledger owner <task|run> - --by "in chat" --standing   # standing; on `run` when 
   one note.
 - Keep your reading of the words out of the quote. If you need to record how you read them, post a separate
   `ledger note` and say it is yours.
-- A worker reads only its task's body, and a verifier checks only its criteria. Small direction ("darker") goes to
-  the task's next builder in the dispatch, in the owner's exact words. A note that adds or changes what the task
+- A worker reads only its task's body, and a reviewer checks only its criteria. Small direction ("darker") goes to
+  the task's next delegate in the dispatch, in the owner's exact words. A note that adds or changes what the task
   must deliver needs a check behind it: have a planner rescope the task, or plan a new one, quoting the note.
 - A task note is finished when its task is. Do not carry it into another task, the next run, a handoff, AGENTS.md
   or memory. The one exception is a rescope: post the note again on the task that replaces the dropped one.
@@ -85,7 +85,7 @@ still gets its quote and its rule, as below.
 
 ## Standing notes and rules
 
-Write up each standing note before the run closes. The coordinator does not edit the repo itself: a builder commits
+Write up each standing note before the run closes. The coordinator does not edit the repo itself: a delegate commits
 the files, with the next wave or as its own small task. Four conditions hold:
 
 1. **Keep the exact quote.** Add an entry to `docs/owner-notes.md` in the repo that holds the rule (or the file its

@@ -19,6 +19,7 @@ import {
 import { headedDenial, headedLaunch, launchDenial, rawLaunch } from "./launch-guard";
 import { looksUnclosed, removalDenial, removalStall, unclosedDenial } from "./stall-guard";
 import { SWEEP_EVERY_MS, sweepable, sweptNote, sweptNotice, type SweepAgent } from "./sweep";
+import { idleLanes, jobLines, ledgerLines, sweepPrompt, sweepReport } from "./worker-sweep";
 
 // The plugin's name, as .claude-plugin/plugin.json gives it. The tool is listed
 // as mcp__<plugin>__<name>; the tool.call matcher below spells the full name as
@@ -513,6 +514,56 @@ async function safeSweep($: EngineInterface): Promise<void> {
   }
 }
 
+// ---------- /sweep (report rules in worker-sweep.ts) ----------
+
+const sweepKey = (sessionId: string) => `sweep.last.${sessionId}`;
+
+// Lists logic-wt lanes as name, state, last commit time and path.
+const LANES =
+  'wt="$1"; "$wt" list 2>/dev/null | while IFS="$(printf \'\\t\')" read -r name branch state ahead path; do ' +
+  'printf "%s\\t%s\\t%s\\t%s\\n" "$name" "$state" "$(git -C "$path" log -1 --format=%ct 2>/dev/null || echo 0)" "$path"; done';
+
+async function run($: EngineInterface, args: string[], cwd: string): Promise<string> {
+  try {
+    const script = 'cd "$1" || exit 1; shift; "$BASH" "$@"';
+    const ran = await $.process.run([await bashExe($), "-c", script, "_", cwd, ...args], {
+      timeoutMs: 60_000,
+    });
+    return ran.exitCode === 0 ? ran.stdout : "";
+  } catch {
+    return "";
+  }
+}
+
+// The /sweep report: worker jobs, the ledger head and disk line when the
+// session's repo has a coordinator, and idle lanes.
+async function sweepNow($: EngineInterface): Promise<string> {
+  const now = await $.clock.now();
+  const sid = await $.session.id();
+  const since = ((await $.store.get(sweepKey(sid))) as number | undefined) ?? 0;
+  const root = await $.session.root();
+  const list = await read($, jobs);
+  const outputAt: Record<string, number | null> = {};
+  const summary: Record<string, string> = {};
+  for (const j of list) {
+    if (j.status === "running") outputAt[j.id] = await mtime($, `${j.dir}/stream.jsonl`);
+    else if ((j.endedAt ?? 0) > since) {
+      const last = (await readText($, `${j.dir}/last.txt`)) ?? "";
+      summary[j.id] = (last.split("\n").find((l) => l.trim() !== "") ?? "").trim().slice(0, 100);
+    }
+  }
+  const parts = [jobLines(list, { outputAt, summary }, now, since)];
+  if ((await mtime($, `${root}/.agents/coordinator.md`)) !== null) {
+    const ledger = `${$.plugin.root}/skills/coordinator/scripts/ledger`;
+    parts.push(ledgerLines(await run($, [ledger, "status"], root)));
+  }
+  parts.push(
+    idleLanes(await run($, ["-c", LANES, "_", `${$.plugin.root}/bin/logic-wt`], root), now / 1000)
+  );
+  await $.store.set(sweepKey(sid), now);
+  return sweepReport(parts);
+}
+
 export const register: Register = (on) => {
   on("session.start", async ($, e, next) => {
     const started = await next(e);
@@ -574,6 +625,12 @@ export const register: Register = (on) => {
       description: "Read the owner's omsg mail, or reply and send as the owner",
       argumentHint: "[reply <id> <text> | send <to> <text>]",
     });
+    await $.command.register({
+      name: "sweep",
+      description:
+        "Report finished and stale worker jobs, the ledger head and disk, and idle lanes; hand it to the session",
+      argumentHint: "[quiet]",
+    });
     // omsg starts Bun; the first prompt does not wait on it.
     void mailStart($).catch(() => undefined);
     // Never cancelled: a /clear ends the session with no start after it, and
@@ -603,6 +660,15 @@ export const register: Register = (on) => {
     selected = arg === "" ? (list.at(-1)?.id ?? null) : arg;
     await $.ui.open({ id: PANE, title: "Workers" });
     return { text: "Workers pane opened." };
+  });
+
+  // The coordinator's periodic watch and the person's on-demand check: one report,
+  // also handed to the session as a prompt unless the argument is "quiet".
+  on("command.run", { command: "sweep" }, async ($, e) => {
+    const report = await sweepNow($);
+    void safeSweep($);
+    if (e.args.trim() !== "quiet") await tell($, sweepPrompt(report));
+    return { text: report };
   });
 
   on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
@@ -851,7 +917,7 @@ export const register: Register = (on) => {
       result:
         `Started ${engine} job ${id} as background task ${taskId ?? "(none)"} in ${cwd}. ` +
         `Output dir: ${dir}.${await staleWarning($)} Now run the Watch command with Bash. It returns ` +
-        `about once a minute: after each RUNNING, write one or two sentences on what the worker is doing, ` +
+        `after up to nine minutes, or as soon as the job ends: after each RUNNING, write one or two sentences on what the worker is doing, ` +
         `then run it again; reply only once it prints DONE or STALE. ` +
         `Watch: ${watchCommand($.plugin.root, dir)}${mailLine}`,
     };
