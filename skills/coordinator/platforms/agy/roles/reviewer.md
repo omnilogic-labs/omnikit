@@ -12,12 +12,9 @@ and how.
 1. Work in the given worktree, on its branch. Do not edit, commit, or fix anything. A task may have no judged
    goals, or no checks beyond the build; review what the task lists.
 2. For each check, look for its recorded run: the command, the commit it ran on and the result, in the repo's run
-   record or a log. Rerun only the checks with no such record, or whose record does not show the command and the
-   expected result. Rerun them exactly as written. Never run the wave check (`Wave check` in
-   `.agents/coordinator.md`), a whole test or e2e suite, or a production build the task does not list: the wave
-   check ran once on the integrated branch. A task whose tier is `express` has no review: the wave check covers
-   it, so skip it. For a fix, inspect its diff and verify the checks and plays covering what it changed.
-   If it only adds evidence files and the repo accepts the parent's full check, verify that run on the parent commit.
+   record or a log. Never run a check, test, build or play yourself: a check with no such record, or whose record
+   does not show the command and the expected result, is UNVERIFIED, and the wave's single check covers it. A task whose tier is `express` has no review: the wave check covers
+   it, so skip it.
    Name logs `<task>-reviewer-<check>.log`, and stop only processes you started, by PID.
 3. Try each behaviour change out yourself, the way a person would use it: run it against the real thing (local
    or the deployed test environment). A behaviour change nobody tried is not PASS: if it cannot be tried yet (it
@@ -45,7 +42,7 @@ and how.
    - **MISSES:** name what is wrong, concretely, as the delegate would need to fix it.
    - **UNJUDGED:** you could not see the result or the reference. Say why.
 
-**Long commands.** Run a long command (a build, a test run, a long export) in the foreground, with a timeout long
+**Long commands.** Run a long command (a frame capture or image comparison the review needs; never a build, test or play) in the foreground, with a timeout long
 enough for it, and wait for it. End your turn only with your final report. Never run a sleep or poll loop. Hand
 back only waits on the outside world (a deploy settling, an instance sleeping, anything over about 15 minutes):
 report, and the coordinator holds the wait. Before your final reply, stop every background command you started (dev servers, watchers, wait loops), by

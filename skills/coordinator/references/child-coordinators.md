@@ -6,13 +6,13 @@ are the limit, or when work must be proven on another platform.
 
 ## Who does what
 
-| Parent                                                    | Child                                                       |
-| --------------------------------------------------------- | ----------------------------------------------------------- |
-| plans, imports, assigns every task                        | takes only the tasks the parent assigns                     |
-| integrates each passed task into the wave; owns the base  | integrates each passed task into its batch branch           |
-| `ledger import`, `land`, `now`, `merged`, `dropped`       | `ledger state` and `note` for its own tasks, up to `passed` |
-| rescopes after two failed reviews or two blocked attempts | sends the task back for rescope at the same trigger         |
-| watches the child; takes tasks back when it goes silent   | reports every event; pushes branches as it goes             |
+| Parent                                                         | Child                                                       |
+| -------------------------------------------------------------- | ----------------------------------------------------------- |
+| plans, imports, assigns every task                             | takes only the tasks the parent assigns                     |
+| integrates each passed task into the wave; owns the base       | integrates each passed task into its batch branch           |
+| `ledger import`, `land`, `now`, `merged`, `dropped`            | `ledger state` and `note` for its own tasks, up to `passed` |
+| rescopes after two failed fix attempts or two blocked attempts | sends the task back for rescope at the same trigger         |
+| watches the child; takes tasks back when it goes silent        | reports every event; pushes branches as it goes             |
 
 The child's task checks run on its own machine. Each machine claims tasks in the ledger with a lane note
 (`lane: <machine>`), so `ledger status` shows who holds what.

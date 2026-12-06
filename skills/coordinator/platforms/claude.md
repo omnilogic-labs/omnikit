@@ -18,7 +18,7 @@ coordinator hands batches to child coordinator sessions on other machines (`refe
 4. **One fresh reviewer checks each wave before the base moves, and each milestone:** deep tier, another model
    family than the delegates when one is available. It gets the task references and the spec, never the
    delegates' claims. UNVERIFIED never counts as passed. It skips `express` tasks: the wave check verifies them.
-5. **Two failed reviews, or two delegate attempts that end blocked, send the task to the planner to rescope.**
+5. **Two failed fix attempts, or two delegate attempts that end blocked, send the task to the planner to rescope.**
 6. **Track state with `scripts/ledger` only:** a run issue, goals under it, tasks under their goal (or
    `.agents/ledger.md`). Read cheapest first: `status`, `index`, `show <task> --brief`, `show`; never raw
    `gh issue view` or `gh api` output (`references/ledger.md`). Record base bugs, flaky tests and environment
@@ -73,12 +73,12 @@ machine. A session told it is a child follows `references/child-coordinators.md`
    lands. The delegate runs the full wave check once on the finished wave.
 5. **Review.** Set the wave's tasks `verifying`; dispatch one reviewer on the integration worktree with the task
    references, the plan's goal, and where runs and browser evidence are (paths, no verdicts). Post its reply on
-   the run (`--head "Wave <w> review round n: PASS|FAIL"`) and each `review-<task>.md` on its task
-   (`--head "Review round n: ..."`).
+   the run (`--head "Wave <w> review: PASS|FAIL"`) and each `review-<task>.md` on its task
+   (`--head "Review: ..."`). Each wave gets one review, once.
 6. **Fix.** A task with any FAIL, UNVERIFIED, MISSES, or UNJUDGED goes back to its delegate (`fixing --round n`)
    with its reference, those lines and the known issues. The delegate reruns the checks and plays covering what
-   the fix touched and records the results. The integration delegate lands the fix, then the reviewer rechecks
-   it. Send new design intent or a task at the rescope trigger (rule 5) to the planner. Import the rescope,
+   the fix touched and records the results; those runs on the fix commit are its proof, and nobody reviews it
+   again. A judged goal gets one fresh sighted look inside the fix job. The integration delegate lands the fix. Send new design intent or a task at the rescope trigger (rule 5) to the planner. Import the rescope,
    drop the old task and rebuild its branch.
 7. **Land.** Require a passing wave check on the final integration commit after all fixes. Reuse a passing run
    on that SHA or have the integration delegate run the wave check there. When every check is PASS and every
