@@ -2,12 +2,24 @@
 // it returns soon after the worker says something, with everything said in
 // the batch window, and only at its cap when the worker is silent.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const SCRIPT = join(import.meta.dir, "../plugins/logic-fm/hooks/watch-worker.sh");
 const json = (v: unknown) => JSON.stringify(v);
+const step = (s: Record<string, unknown>) => json({ event: "step_update", step_update: s });
+const agySaid = (text: string) =>
+  step({ step_index: 4, state: "ACTIVE", step_type: "agent_response", text_delta: text });
 
 const said = (text: string) =>
   json({ type: "item.completed", item: { type: "agent_message", text } });
@@ -23,24 +35,37 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-function job(engine: string, lines: string[]) {
-  writeFileSync(join(dir, "params"), `${engine}\n${dir}\n1800\n`);
+function job(engine: string, lines: string[], cwd = dir) {
+  writeFileSync(join(dir, "params"), `${engine}\n${cwd}\n1800\n`);
   writeFileSync(join(dir, "stream.jsonl"), lines.map((l) => `${l}\n`).join(""));
 }
 
 const add = (...lines: string[]) =>
   appendFileSync(join(dir, "stream.jsonl"), lines.map((l) => `${l}\n`).join(""));
 
-async function watch(env: { batch: number; max: number }, during?: () => Promise<void>) {
+async function watch(
+  env: { batch: number; max: number; skipMaxArg?: boolean; path?: string },
+  during?: () => Promise<void>
+) {
   const began = Date.now();
-  const p = Bun.spawn(["bash", SCRIPT, dir, String(env.max)], {
-    env: { ...process.env, WATCH_BATCH: String(env.batch) },
+  const args = env.skipMaxArg ? [] : [String(env.max)];
+  const p = Bun.spawn([Bun.which("bash") ?? "bash", SCRIPT, dir, ...args], {
+    env: {
+      ...process.env,
+      PATH: env.path ?? process.env.PATH,
+      WATCH_BATCH: String(env.batch),
+      WATCH_MAX: String(env.max),
+    },
     stdout: "pipe",
     stderr: "pipe",
   });
   await during?.();
-  const out = await new Response(p.stdout).text();
+  const [out, err] = await Promise.all([
+    new Response(p.stdout).text(),
+    new Response(p.stderr).text(),
+  ]);
   expect(await p.exited).toBe(0);
+  expect(err).toBe("");
   return { out, secs: (Date.now() - began) / 1000 };
 }
 
@@ -60,12 +85,22 @@ test("messages in the batch window come back in one UPDATE, with the current com
 
 test("a silent worker returns only at the cap, without tool chatter as messages", async () => {
   job("codex", [ran("ls", null, true), ran("ls", 0)]);
-  const { out, secs } = await watch({ batch: 1, max: 2 });
+  const { out, secs } = await watch({ batch: 30, max: 2, skipMaxArg: true });
   expect(status(out)).toBe("RUNNING");
   expect(out).not.toContain("worker said:");
   expect(out).toContain("last command: ls (exit 0)");
   expect(out).toContain("1 commands, 0 edits since the last report");
-  expect(secs).toBeGreaterThanOrEqual(2);
+  // Bash counts whole clock seconds. Two ticks can pass in just over one second.
+  expect(secs).toBeGreaterThanOrEqual(1);
+  expect(secs).toBeLessThan(5);
+});
+
+test("the call cap still applies when a message starts a longer batch", async () => {
+  job("codex", [said("still working")]);
+  const { out, secs } = await watch({ batch: 30, max: 1 });
+  expect(status(out)).toBe("UPDATE");
+  expect(out).toContain("still working");
+  expect(secs).toBeLessThan(4);
 });
 
 test("each call reports only what came after the previous one", async () => {
@@ -78,7 +113,6 @@ test("each call reports only what came after the previous one", async () => {
 });
 
 test("agy reply pieces print as one message; tool steps alone do not end the call", async () => {
-  const step = (s: Record<string, unknown>) => json({ event: "step_update", step_update: s });
   job("agy", [
     step({ step_index: 2, state: "DONE", step_type: "agent_response", usage: {} }),
     step({
@@ -91,13 +125,8 @@ test("agy reply pieces print as one message; tool steps alone do not end the cal
         output: "Command exited with code 0.",
       },
     }),
-    step({ step_index: 4, state: "ACTIVE", step_type: "agent_response", text_delta: "The plan " }),
-    step({
-      step_index: 4,
-      state: "ACTIVE",
-      step_type: "agent_response",
-      text_delta: "is written.",
-    }),
+    agySaid("The plan "),
+    agySaid("is written."),
   ]);
   const { out } = await watch({ batch: 1, max: 30 });
   expect(status(out)).toBe("UPDATE");
@@ -111,6 +140,201 @@ test("an exit file ends the call at once with the final message", async () => {
   writeFileSync(join(dir, "last.txt"), "FINAL\n");
   const { out, secs } = await watch({ batch: 30, max: 60 });
   expect(out).toContain("all done");
-  expect(out).toContain("DONE exit 0\n--- final message ---\nFINAL");
+  expect(out.endsWith("DONE exit 0\n--- final message ---\nFINAL\n")).toBe(true);
   expect(secs).toBeLessThan(5);
 });
+
+test("silent returns carry the previous Codex activity and the real age of the stream", async () => {
+  job("codex", [said("Starting checks"), ran("echo 'é'\ngit diff", null, true)]);
+  const start = new Date(Date.now() - 124_000);
+  const update = new Date(Date.now() - 17_000);
+  utimesSync(join(dir, "params"), start, start);
+  utimesSync(join(dir, "stream.jsonl"), update, update);
+  const first = await watch({ batch: 0, max: 5 });
+  expect(first.out).toMatch(/Elapsed: 02:0[4-9] \| Last stream update: 00:1[7-9] ago/);
+  expect(first.out).toContain("now running: echo 'é' git diff");
+  for (let cycle = 0; cycle < 2; cycle += 1) {
+    const { out } = await watch({ batch: 0, max: 0 });
+    expect(status(out)).toBe("RUNNING");
+    expect(out).toContain("0 new events, 0 new worker messages");
+    expect(out).toContain("latest worker messages:\n  Starting checks");
+    expect(out).toContain("last observed command: echo 'é' git diff (running)");
+    expect(out).toContain("0 commands, 0 edits since the last report");
+    expect(out).toMatch(/Last stream update: 00:(1[7-9]|2[0-2]) ago/);
+  }
+});
+
+test("a partial UTF-8 line is held until its newline and consumed just once", async () => {
+  job("codex", [said("déjà vu")]);
+  const line = said("新 progress");
+  appendFileSync(join(dir, "stream.jsonl"), line);
+  const first = await watch({ batch: 0, max: 0 });
+  expect(first.out).toContain("déjà vu");
+  expect(first.out).not.toContain("新 progress");
+  expect(Number(readFileSync(join(dir, "watch.seen"), "utf8"))).toBe(
+    Buffer.byteLength(said("déjà vu") + "\n")
+  );
+  appendFileSync(join(dir, "stream.jsonl"), "\n");
+  const second = await watch({ batch: 0, max: 0 });
+  expect(second.out).toContain("worker said:\n  新 progress");
+  expect(second.out).not.toContain("déjà vu");
+});
+
+test("agy retains a command and combines message deltas across Watch cycles", async () => {
+  job("agy", [
+    step({
+      step_index: 3,
+      state: "ACTIVE",
+      step_type: "tool",
+      tool_name: "run_command",
+      tool_info: { parameters: { CommandLine: "git diff" } },
+    }),
+    agySaid("The change"),
+  ]);
+  expect((await watch({ batch: 0, max: 0 })).out).toContain("now running: git diff");
+  add(
+    agySaid(" "),
+    agySaid("is ready."),
+    step({
+      step_index: 3,
+      state: "DONE",
+      step_type: "tool",
+      tool_name: "run_command",
+      tool_info: { output: "Command exited with code 1." },
+    })
+  );
+  const next = await watch({ batch: 0, max: 0 });
+  expect(next.out).toContain("worker said:\n  is ready.");
+  expect(next.out).toContain("last command: git diff (exit 1)");
+  const silent = await watch({ batch: 0, max: 0 });
+  expect(silent.out).toContain("latest worker messages:\n  The change is ready.");
+  expect(silent.out).toContain("last observed command: git diff (exit 1)");
+});
+
+test.each(["missing", "empty"])(
+  "reports elapsed without inventing a stream update for a %s stream",
+  async (kind) => {
+    job("codex", []);
+    if (kind === "missing") rmSync(join(dir, "stream.jsonl"));
+    const { out } = await watch({ batch: 0, max: 0 });
+    expect(status(out)).toBe("RUNNING");
+    expect(out).toMatch(/Elapsed: 00:0[0-4] \| Last stream update: none yet/);
+    expect(out).toContain("0 new events, 0 new worker messages");
+    expect(out).toContain("worker messages: none recorded");
+    expect(out).toContain("last observed command: none recorded");
+  }
+);
+
+function git(cwd: string, ...args: string[]) {
+  const p = Bun.spawnSync(["git", "-C", cwd, "-c", "commit.gpgsign=false", ...args]);
+  if (p.exitCode !== 0) throw new Error(p.stderr.toString());
+  return p.stdout.toString().trim();
+}
+
+function dirtyWorktree() {
+  const repo = join(dir, "repo");
+  mkdirSync(repo);
+  git(repo, "init");
+  git(repo, "config", "user.name", "Watch Test");
+  git(repo, "config", "user.email", "watch@example.test");
+  writeFileSync(join(repo, "tracked.txt"), "base\n");
+  git(repo, "add", "tracked.txt");
+  git(repo, "commit", "-m", "base");
+  const cwd = join(dir, "job worktree");
+  git(repo, "worktree", "add", "--detach", cwd);
+  git(cwd, "commit", "--allow-empty", "-m", "worktree");
+  expect(git(cwd, "rev-parse", "HEAD")).not.toBe(git(repo, "rev-parse", "HEAD"));
+  appendFileSync(join(cwd, "tracked.txt"), "modified\n");
+  git(cwd, "add", "tracked.txt");
+  appendFileSync(join(cwd, "tracked.txt"), "modified again\n");
+  mkdirSync(join(cwd, "new files"));
+  writeFileSync(join(cwd, "new files", "first.txt"), "new\n");
+  writeFileSync(join(cwd, "new files", "second.txt"), "new\n");
+  return { cwd, head: git(cwd, "rev-parse", "HEAD") };
+}
+
+test.each([
+  "STALE after Watch",
+  "DONE 124 after Watch",
+  "DONE 124 on first Watch",
+  "STALE after legacy Watch",
+])("%s includes terminal diagnostics before the status", async (scenario) => {
+  const { cwd, head } = dirtyWorktree();
+  const lines = [said("Preserve this context"), ran("git diff", null, true)];
+  job("codex", lines, cwd);
+  const stale = scenario.startsWith("STALE");
+  if (scenario.endsWith("after Watch")) {
+    const prior = await watch({ batch: 0, max: 0 });
+    expect(prior.out).toContain("worker said:\n  Preserve this context");
+  } else if (scenario.endsWith("legacy Watch")) {
+    const bytes = Buffer.byteLength(lines.join("\n") + "\n");
+    writeFileSync(join(dir, "watch.seen"), `${bytes}\n`);
+  }
+  const marker = stale ? "STALE: no exit file" : "DONE exit 124";
+  if (stale) {
+    const start = new Date(Date.now() - 1_930_000);
+    utimesSync(join(dir, "params"), start, start);
+  } else {
+    writeFileSync(join(dir, "exit"), "124\n");
+    writeFileSync(join(dir, "last.txt"), "Final worker text\n");
+  }
+  writeFileSync(join(dir, "stderr.log"), "Last worker error\n");
+  const { out } = await watch({ batch: 30, max: 60 });
+  const evidence = out.slice(0, out.indexOf(marker));
+  expect(evidence).toContain("latest worker messages:\n  Preserve this context");
+  expect(evidence).toContain("last observed command: git diff (running)");
+  expect(evidence).toContain(`HEAD: ${head}\nChanged paths: 3\n`);
+  expect(evidence).toContain("stderr tail:\nLast worker error");
+  if (stale) expect(status(out)).toBe("STALE");
+  else expect(out.endsWith("DONE exit 124\n--- final message ---\nFinal worker text\n")).toBe(true);
+});
+
+test("a timeout with unavailable git state still prints the terminal result", async () => {
+  job("codex", [], join(dir, "missing worktree"));
+  writeFileSync(join(dir, "exit"), "124\n");
+  const { out } = await watch({ batch: 30, max: 60 });
+  expect(out).toContain("HEAD: unavailable\nChanged paths: unavailable\nDONE exit 124\n");
+});
+
+test("bounded reports retain the latest messages", async () => {
+  job("codex", [said("first"), said("second"), said("x".repeat(5_000)), said("last")]);
+  const { out } = await watch({ batch: 0, max: 0 });
+  expect(out).toContain("4 new events, 4 new worker messages");
+  expect(out).not.toContain("first");
+  expect(out).toContain("second");
+  expect(out).toContain(" [cut]\n  last");
+  expect(out.length).toBeLessThan(1_500);
+});
+
+test.skipIf(process.platform === "win32")(
+  "the raw fallback keeps evidence after the first Watch",
+  async () => {
+    const path = join(dir, "bin");
+    mkdirSync(path);
+    for (const name of [
+      "awk",
+      "cat",
+      "cut",
+      "date",
+      "grep",
+      "head",
+      "mv",
+      "sed",
+      "sleep",
+      "stat",
+      "tail",
+      "tr",
+      "wc",
+    ]) {
+      const executable = Bun.which(name);
+      if (!executable) throw new Error(`Missing ${name}`);
+      symlinkSync(executable, join(path, name));
+    }
+    job("codex", [said("observed message"), ran("git diff", 0)]);
+    expect(status((await watch({ batch: 0, max: 0, path })).out)).toBe("UPDATE");
+    const { out } = await watch({ batch: 0, max: 0, path });
+    expect(out).toContain("0 new events (raw JSON)");
+    expect(out).toContain("observed message");
+    expect(out).toContain("git diff");
+  }
+);
