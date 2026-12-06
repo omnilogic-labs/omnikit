@@ -14,7 +14,6 @@ import {
   parseHookStart,
   parseRecords,
   questionnaireTitle,
-  runnerMailRecipient,
   type MailPaths,
 } from "./mail";
 import { headedDenial, headedLaunch, launchDenial, rawLaunch } from "./launch-guard";
@@ -199,7 +198,7 @@ function summarize(line: string): string {
 }
 
 // The one Bash command the external-runner agent runs to follow a job; the
-// tool.check hook allows this exact string for the agent that launched the job.
+// tool.check hook allows exactly these strings for known jobs.
 const watchCommand = (root: string, dir: string) =>
   `bash ${q(`${root}/hooks/watch-worker.sh`)} ${q(dir)}`;
 
@@ -861,36 +860,14 @@ export const register: Register = (on) => {
     return next({ ...e, props: { ...e.props, input: { ...input, task } } });
   });
 
-  // A runner's Bash exceptions apply only to its own Watch and Mail address.
-  // Other callers keep the existing launch guards and single-omsg permission.
+  // The external-runner agent follows its job with the Watch command; allow
+  // exactly that command for a known job, from a subagent, without a prompt.
+  // A single omsg call that would ask is allowed too. A raw codex or agy
+  // launch is denied (launch-guard.ts), and so is a command the engine's own
+  // removal check would hold for a person (stall-guard.ts).
   on("tool.check", { tool: "Bash" }, async ($, e, next) => {
     const command = (e.input as { command?: unknown } | undefined)?.command;
     if (typeof command !== "string") return next(e);
-    if (e.agentId !== undefined) {
-      const sessionId = await $.session.id();
-      const own = (await read($, jobs)).filter(
-        (job) => job.sessionId === sessionId && job.agentId === e.agentId
-      );
-      if (own.some((job) => watchCommand($.plugin.root, job.dir) === command)) {
-        return { decision: "allow", reason: "external_worker Watch command" };
-      }
-      const recipient = runnerMailRecipient(command);
-      if (
-        recipient !== null &&
-        own.some((job) => workerMailName(job.engine, job.id) === recipient)
-      ) {
-        return { decision: "allow", reason: "external_worker Mail command" };
-      }
-      if (
-        (await $.agent.list().catch(() => [])).some((a) => a.id === e.agentId && a.type === RUNNER)
-      ) {
-        return {
-          decision: "deny",
-          reason:
-            "Use the Watch command exactly as printed or a literal omsg send to your job's Mail name.",
-        };
-      }
-    }
     // codex and agy start only through logic-codex / logic-agy (always
     // unsandboxed, logged); a raw launch is denied, whoever asks.
     const raw = rawLaunch(command);
@@ -903,6 +880,10 @@ export const register: Register = (on) => {
     if (stall !== null) return { decision: "deny", reason: removalDenial(stall) };
     const open = looksUnclosed(command) ? await leftOpen($, command) : null;
     if (open !== null) return { decision: "deny", reason: unclosedDenial(open) };
+    const known =
+      e.agentId !== undefined &&
+      (await read($, jobs)).some((j) => watchCommand($.plugin.root, j.dir) === command);
+    if (known) return { decision: "allow", reason: "external_worker Watch command" };
     const decided = await next(e);
     return decided.decision === "ask" && isSingleOmsg(command)
       ? { ...decided, decision: "allow", reason: "a single omsg call" }
