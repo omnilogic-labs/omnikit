@@ -916,7 +916,7 @@ export const register: Register = (on) => {
     return {
       result:
         `Started ${engine} job ${id} as background task ${taskId ?? "(none)"} in ${cwd}. ` +
-        `Output dir: ${dir}.${await staleWarning($)} Now run the Watch command with Bash. It returns ` +
+        `Output dir: ${dir}.${await staleWarning($)} Now run the Watch command with Bash, passing timeout: 600000 so it stays in the foreground. It returns ` +
         `after up to nine minutes, or as soon as the job ends: after each RUNNING, write one or two sentences on what the worker is doing, ` +
         `then run it again; reply only once it prints DONE or STALE. ` +
         `Watch: ${watchCommand($.plugin.root, dir)}${mailLine}`,
