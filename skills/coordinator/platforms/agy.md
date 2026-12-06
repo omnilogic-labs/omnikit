@@ -60,9 +60,10 @@ machine. A session told it is a child follows `references/child-coordinators.md`
    - Dispatch on the plan's tier and set `scripts/ledger state <task> building`. Use hosted CI only when an
      acceptance criterion names it. Check and report any external wait over 20 minutes.
 3. **Pass.** Post the saved reply with `ledger note <task> --from <worktree> --head "Delegate (<tier>), <branch>, <sha>"`.
-   Set `passed` when every check has a passing run on the final commit. If a fix only adds evidence files,
-   accept the parent commit's full check when the repo allows it. Send gaps back to the delegate.
-   Run a check left UNVERIFIED for a deploy right after it.
+   On the first pass, require passing runs for every check on the task's final commit. For a fix, require the
+   affected checks and plays to pass on the fix commit. Carry forward passing evidence for untouched criteria.
+   If the fix only adds evidence files, accept the parent commit's full check when the repo allows it. Send gaps
+   back to the delegate. Run a check left UNVERIFIED for a deploy right after it.
 4. **Integrate as tasks pass.** On the first pass, create the wave worktree with `logic-wt create <wave>`.
    Give each passed task to the integration delegate immediately. It lands the task on the wave branch, handles
    cherry-picks and conflicts, and runs the task's plays there (the end-to-end checks for its user flows).
@@ -77,8 +78,10 @@ machine. A session told it is a child follows `references/child-coordinators.md`
    the fix touched and records the results. The integration delegate lands the fix, then the reviewer rechecks
    it. Send new design intent or a task at the rescope trigger (rule 5) to the planner. Import the rescope,
    drop the old task and rebuild its branch.
-7. **Land.** When the wave check passed and every check is PASS and every judged goal is MEETS or CLOSE
-   (`ledger status` lists CLOSE lines), `git merge --ff-only <prefix><wave>` on the base branch, then
+7. **Land.** Require a passing wave check on the final integration commit after all fixes. Reuse a passing run
+   on that SHA or have the integration delegate run the wave check there. When every check is PASS and every
+   judged goal is MEETS or CLOSE (`ledger status` lists CLOSE lines), fast-forward the base with
+   `git merge --ff-only <prefix><wave>`, then
    `scripts/ledger land <wave> <sha> <tasks...> --check "<one line>"` and `logic-wt remove` each task and
    integration worktree. Only the base branch remains.
 8. **Milestone.** Dispatch the reviewer on the milestone's criteria on the base branch. For judged goals, get a

@@ -56,8 +56,10 @@ pass `--run <n>` on every call, or set `LEDGER_RUN`. Each coordinator touches on
 ## States
 
 `planned`, `building`, `verifying`, `fixing` (with `--round n`), `passed`, `blocked`, `merged`, `dropped`.
-`building`: a delegate has it. `passed`: the delegate reported passing evidence for the final commit and the task
-can enter wave integration. An evidence-only fix may use its parent commit's full check when the repo allows it.
+`building`: a delegate has it. `passed`: passing evidence covers the task and it can enter wave integration.
+Initial checks run on the task's final commit. Fix rounds cite new runs for affected checks and plays and prior
+runs for untouched criteria. A fix that only adds evidence files may use its parent commit's full check when
+the repo allows it.
 `verifying`: its wave is under review on the integration branch. `fixing`:
 back with its delegate after a failed review. On
 GitHub they are labels (`state:building`, `round:2`) and `merged`/`dropped` are the issue closed as completed or
