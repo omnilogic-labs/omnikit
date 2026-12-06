@@ -34,6 +34,9 @@ test("raw codex and agy launches are flagged, in every shell position", () => {
     'sh -c "cd /w && codex exec x"',
     "eval codex exec x",
     "npx codex exec x",
+    "for i in 1 2; do codex exec x; done",
+    "if codex exec x; then echo ok; fi",
+    "ls || ! codex exec x",
   ];
   for (const c of codex) expect({ c, found: rawLaunch(c) }).toEqual({ c, found: "codex" });
   const agy = [
@@ -66,6 +69,8 @@ test("the wrappers, info calls and mere mentions pass", () => {
     "grep -rn 'codex' plugins",
     "rg agy src",
     "cat ~/.codex/config.toml",
+    "for tool in codex agy; do command -v $tool; done",
+    "echo ${codex} ${AGY_HOME}/agy",
     "ls",
   ];
   for (const c of ok) expect({ c, found: rawLaunch(c) }).toEqual({ c, found: null });

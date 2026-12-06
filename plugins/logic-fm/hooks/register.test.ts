@@ -31,6 +31,8 @@ type WorldOptions = {
   wslBash?: boolean;
   // When set, an omsg read waits for it before answering.
   readGate?: Promise<void>;
+  // What `bash -n` prints on stderr for a command it cannot parse (exit 2).
+  bashSyntax?: (command: string) => string;
 };
 
 const GIT_BASH = "C:/Program Files/Git/bin/bash.exe";
@@ -71,6 +73,10 @@ function world(on: On, options: WorldOptions = {}) {
       if (argv.length === 5) return ok(`${(argv[4] ?? "").replace(/^\/tmp/, WIN_TEMP)}\n`);
     } else if (argv[0] === "bash" && argv[2] === 'printf %s "$1"') {
       return ok(argv[4] ?? "");
+    }
+    if (argv[0] === "bash" && argv[1] === "-n" && argv.length === 2) {
+      const said = options.bashSyntax?.(String((e as { init?: { stdin?: string } }).init?.stdin));
+      return said ? ok("", 2, said) : ok("");
     }
     if (argv[0] === "bash" && (argv[1] ?? "").endsWith("/bin/omsg")) {
       const args = argv.slice(2);
@@ -400,6 +406,69 @@ test("a raw codex or agy launch in Bash is denied with the wrapper named; wrappe
   expect((await check('logic-codex exec "x"')).decision).toBe("ask");
   expect((await check("codex --version")).decision).toBe("ask");
   expect((await check("agy models")).decision).toBe("ask");
+});
+
+test("a removal the engine would hold for a person is denied before the engine is asked", async ($, on) => {
+  world(on);
+  // The engine's own check: asked only when the hook above it lets the call through.
+  const asked: string[] = [];
+  on("tool.check", { tool: "Bash" }, async (_$, e) => {
+    asked.push(String((e.input as { command?: unknown } | undefined)?.command));
+    return { decision: "ask" as const };
+  });
+  const check = (command: string) => $.tool.check({ tool: "Bash", input: { command } } as never);
+  const star = await check("cd /w/scratch && rm -f out/* 2>/dev/null; mkdir -p out");
+  expect(star.decision).toBe("deny");
+  expect(star.reason).toContain("out/*");
+  expect(star.reason).toContain("full literal path");
+  const here = await check("mkdir -p /w/s && cd /w/s && rm -f * && ls");
+  expect(here.decision).toBe("deny");
+  const variable = await check("S=/w/s; kill 1; rm -f $S/a.env $S/*.jar; rm -rf $S/baseline");
+  expect(variable.decision).toBe("deny");
+  expect(variable.reason).toContain('"${S:?}"/*.jar');
+  expect(asked).toEqual([]);
+  // The forms the denials name, and removals the engine never held, reach the engine.
+  const passed = [
+    "rm -rf /w/scratch/out && mkdir -p /w/scratch/out",
+    "find /w/scratch/out -mindepth 1 -delete",
+    'S=/w/s; rm -f "${S:?}"/*.jar; rm -rf $S/baseline',
+    "cd /w && rm -f *.tgz && rm -rf dist",
+  ];
+  for (const c of passed) expect((await check(c)).decision).toBe("ask");
+  expect(asked).toEqual(passed);
+});
+
+test("a command bash cannot parse is denied only when bash says a quote is left open", async ($, on) => {
+  const broken = `logic-browser fill @e6 "$(grep '^PW=' /w/.env | cut -d= -f2- | tr -d '"'"'"')"; ls`;
+  const sent: string[] = [];
+  world(on, {
+    bashSyntax: (command) => {
+      sent.push(command);
+      return command === broken
+        ? "bash: line 1: unexpected EOF while looking for matching `''\n"
+        : "";
+    },
+  });
+  const asked: string[] = [];
+  on("tool.check", { tool: "Bash" }, async (_$, e) => {
+    asked.push(String((e.input as { command?: unknown } | undefined)?.command));
+    return { decision: "ask" as const };
+  });
+  const check = (command: string) => $.tool.check({ tool: "Bash", input: { command } } as never);
+  const denied = await check(broken);
+  expect(denied.decision).toBe("deny");
+  expect(denied.reason).toContain("unexpected EOF while looking for matching");
+  expect(denied.reason).toContain("logic-browser fill-env");
+  expect(asked).toEqual([]);
+  // The scan suspects this one too (it does not know the heredoc's word), but
+  // bash parses it, so the engine decides.
+  const odd = "cat <<E-O-F\nit's fine\nE-O-F";
+  expect((await check(odd)).decision).toBe("ask");
+  // A balanced command is never sent to bash.
+  const fine = `logic-browser fill @e6 "$(grep '^PW=' /w/.env | cut -d= -f2- | tr -d '"')"`;
+  expect((await check(fine)).decision).toBe("ask");
+  expect(sent).toEqual([broken, odd]);
+  expect(asked).toEqual([odd, fine]);
 });
 
 test("resume takes a codex thread id, or an earlier job's thread and cwd", async ($, on) => {

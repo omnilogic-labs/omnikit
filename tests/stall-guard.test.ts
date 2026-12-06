@@ -1,0 +1,150 @@
+// The Bash guard for commands Claude Code's own removal check would hold for
+// a person even in bypass mode, where an unattended agent then waits.
+import { expect, test } from "bun:test";
+
+import {
+  looksUnclosed,
+  removalDenial,
+  removalStall,
+  unclosedDenial,
+  withoutHeredocs,
+} from "../plugins/logic-fm/hooks/stall-guard";
+
+const S = "/tmp/scratch";
+
+test("rm on a relative bare * is flagged after a directory change, and in place", () => {
+  const held = [
+    // The two commands that stalled planners (audit of the dynamic-tv run), shortened.
+    [`mkdir -p ${S}/parse && cd ${S}/parse && rm -f out/* 2>/dev/null; mkdir -p out`, "out/*"],
+    [`mkdir -p ${S}/pc && cd ${S}/pc && rm -f * && L=x && bash pp.sh`, "*"],
+    [`cd ${S}; rmdir out/*`, "out/*"],
+    [`(cd ${S} && rm -f out/*)`, "out/*"],
+    [`pushd ${S} && rm -rf build/*/`, "build/*/"],
+    ['cd "$D" && rm -f out/*', "out/*"],
+    [`rm -rf out/* && cd ${S}`, "out/*"],
+    [`cd ${S} && for d in a b; do rm -f $d.log out/*; done`, "out/*"],
+    [`if [ -d ${S} ]; then cd ${S}; rm -f out/*; fi`, "out/*"],
+    ["rm -f *", "*"],
+    ["rm -f -- *", "*"],
+    ["rm -rf ./*", "./*"],
+    [`D=$(mktemp -d) && cd $D && rm -f *`, "*"],
+    ["sudo rm -rf *", "*"],
+    ["bash -c 'cd /w && rm -f out/*'", "out/*"],
+  ] as const;
+  for (const [c, target] of held) {
+    expect({ c, found: removalStall(c) }).toEqual({
+      c,
+      found: { kind: "star", command: c.includes("rmdir") ? "rmdir" : "rm", target },
+    });
+  }
+});
+
+test("rm on a variable that goes straight to a glob is flagged, with the guarded form", () => {
+  const held = [
+    // The verifier's clean-up that stalled for 42 minutes: $S/*.jar, not $S/baseline.
+    [
+      `S=${S}; kill 1 2 2>/dev/null; rm -f $S/94-creds.env $S/*.jar $S/*.heapsnapshot; rm -rf $S/baseline`,
+      "$S/*.jar",
+      '"${S:?}"/*.jar',
+    ],
+    ["rm -f $S/*.jar", "$S/*.jar", '"${S:?}"/*.jar'],
+    ["rm -f ${S}/*.jar", "${S}/*.jar", '"${S:?}"/*.jar'],
+    ['rm -rf "$DIR"/*', '"$DIR"/*', '"${DIR:?}"/*'],
+    ['rm -rf "$DIR/"*', '"$DIR/"*', '"${DIR:?}"/*'],
+    ["rm -f $S/[ab].txt", "$S/[ab].txt", '"${S:?}"/[ab].txt'],
+    ["rm -rf $TMP/", "$TMP/", '"${TMP:?}"/'],
+    ["for d in a b; do rm -f $S/*.jar; done", "$S/*.jar", '"${S:?}"/*.jar'],
+    // The walker cuts a word at a brace, so this one is caught as `$S/`.
+    ["rm -f $S/{a,b}.txt", "$S/", '"${S:?}"/'],
+  ] as const;
+  for (const [c, target, guarded] of held) {
+    expect({ c, found: removalStall(c) }).toEqual({
+      c,
+      found: { kind: "variable", command: "rm", target, guarded },
+    });
+  }
+});
+
+test("removals the engine lets through are not flagged", () => {
+  const ok = [
+    // Each passed the engine's check (asked with $.tool.check) or ran unprompted in the audited run.
+    `S=${S}; rm -rf $S/baseline`,
+    "rm -rf $S/baseline",
+    'rm -rf "$S/baseline"',
+    "rm -rf $S",
+    `S=${S} && W=/w && rm -rf $S/baseline && mkdir -p $S/baseline && cd $S/baseline`,
+    `S=${S}; rm -f $S/live/flag-*; cd /w && ls`,
+    `S=${S}; rm -rf $S/clean117 $S/c8-body-*.txt $S/prod.pid; ls $S; cd /w`,
+    `S=${S}; rm -f "\${S:?}"/*.jar; cd /tmp && ls`,
+    'rm -f "${S:?}/"*.jar',
+    "rm -f out/*",
+    `rm -f ${S}/out/*`,
+    `cd ${S} && rm -f ${S}/out/*`,
+    `rm -rf ${S}/out && mkdir -p ${S}/out`,
+    `find ${S}/out -mindepth 1 -delete`,
+    `cd ${S} && find out -mindepth 1 -delete`,
+    `cd ${S} && rm -f *.tgz`,
+    `(cd ${S}/rrwd && npm pack x --silent && tar xzf *.tgz && rm *.tgz)`,
+    `cd ${S} && rm -rf out`,
+    `cd ${S} && rm -rf ./out && mkdir -p out`,
+    `cd ${S} && rm -f out/*.log`,
+    `cd ${S} && rm -f packages/db/drizzle/0019_* packages/db/drizzle/meta/0019_*`,
+    `cd ${S} && rm -f 'out/*' "out/*" out/\\*`,
+    `cd ${S} && rm -f "$(cat list)"/* x$(date)*`,
+    `cd ${S} && git rm -r --cached out/*`,
+    `cd ${S} && echo "rm -f out/*" && grep -rn 'rm -f \\*' docs`,
+    `cd ${S} && git commit -m "never rm -f * after cd"`,
+    `cd ${S} && cat > notes.md <<'EOF'\nrm -f * and rm -f $S/*.jar stall an agent\nEOF`,
+    "ls out/* && cd /w",
+    "rm -f '$S'/*.jar",
+    "rm -rf $S/tmp",
+    "rm -f /tmp/x/*.jar",
+    "ls",
+  ];
+  for (const c of ok) expect({ c, found: removalStall(c) }).toEqual({ c, found: null });
+});
+
+test("each denial names the form that passes", () => {
+  const star = removalStall("cd /w && rm -f out/*");
+  const variable = removalStall("rm -f $S/*.jar");
+  expect(star && removalDenial(star)).toContain("find /full/path/dir -mindepth 1 -delete");
+  expect(variable && removalDenial(variable)).toContain('"${S:?}"/*.jar');
+  expect(unclosedDenial("unexpected EOF")).toContain("logic-browser fill-env");
+});
+
+test("a quote, backtick or $( left open is noticed; balanced commands are not", () => {
+  const open = [
+    // The three sign-ins and the ref helper that stalled browser-buddies, as they were sent.
+    `logic-browser fill @e6 "$(grep -E '^ADMIN_PASSWORD=' /w/.env | cut -d= -f2- | tr -d '\\"' | tr -d \\"'\\")" && logic-browser click @e3`,
+    `F=/w/.env; logic-browser fill @e5 "$(grep '^ADMIN_EMAIL=' $F | cut -d= -f2- | tr -d '"'"'"'"'" )" && logic-browser click @e3`,
+    `logic-browser fill @e5 "$(grep -E '^ADMIN_PASSWORD=' $F | head -1 | cut -d= -f2- | tr -d '"'"'"')"; logic-browser click @e3`,
+    `c "$(ref 'switch "1st Draft"')" && logic-browser fill "$(ref 'textbox "Amount Due" 2)" "x"`,
+    `echo "it's" 'oops`,
+    'echo "unterminated',
+    "echo `echo hi",
+    "echo $(echo hi",
+  ];
+  for (const c of open) expect({ c, open: looksUnclosed(c) }).toEqual({ c, open: true });
+  const closed = [
+    // Sign-ins of the same kind that ran unprompted in the audited run.
+    `logic-browser fill @e5 "$(grep '^ADMIN_EMAIL=' "$F" | cut -d= -f2- | tr -d '"'\\''')" && logic-browser click @e3`,
+    `logic-browser fill @e5 "$(grep -E '^ADMIN_EMAIL=' $E | head -1 | cut -d= -f2- | tr -d '"' | tr -d "'")"`,
+    `E=$(grep -E '^ADMIN_EMAIL=' .env | cut -d= -f2- | tr -d '"'"'") && echo ok`,
+    `echo "$(echo 'a "b')" "it's" 'say "hi"'`,
+    "echo $((1 + (2 * 3))) $(echo $(date))",
+    "echo hi # don't worry\nls",
+    "x=$'it\\'s'; echo \"${#x} $# `date`\"",
+    `cat > note.txt <<'EOF'\nit's "open\nEOF\nls`,
+    'git commit -m "don\'t stop"',
+    "ls",
+  ];
+  for (const c of closed) expect({ c, open: looksUnclosed(c) }).toEqual({ c, open: false });
+});
+
+test("heredoc bodies are taken out, and only real heredocs", () => {
+  expect(withoutHeredocs("cat <<EOF > f\nrm -f *\nEOF\nls")).toBe("cat <<EOF > f\n\nls");
+  expect(withoutHeredocs("cat <<-'END'\n\tbody\n\tEND\nls")).toBe("cat <<-'END'\n\nls");
+  expect(withoutHeredocs("echo $((1 << 2))\nls")).toBe("echo $((1 << 2))\nls");
+  expect(withoutHeredocs("grep x <<< hi\nls")).toBe("grep x <<< hi\nls");
+  expect(withoutHeredocs("cat <<EOF\nnever closed")).toBe("cat <<EOF\nnever closed");
+});

@@ -17,6 +17,7 @@ import {
   type MailPaths,
 } from "./mail";
 import { headedDenial, headedLaunch, launchDenial, rawLaunch } from "./launch-guard";
+import { looksUnclosed, removalDenial, removalStall, unclosedDenial } from "./stall-guard";
 import { SWEEP_EVERY_MS, sweepable, sweptNote, sweptNotice, type SweepAgent } from "./sweep";
 
 // The plugin's name, as .claude-plugin/plugin.json gives it. The tool is listed
@@ -125,6 +126,18 @@ function bashExe($: EngineInterface): Promise<string> {
     return "bash";
   })();
   return bashFound;
+}
+
+// What `bash -n` says when a quote, a backtick or a $( in the command is left
+// open, or null when bash can parse it (or cannot be asked). Nothing runs.
+async function leftOpen($: EngineInterface, command: string): Promise<string | null> {
+  try {
+    const ran = await $.process.run([await bashExe($), "-n"], { stdin: command, timeoutMs: 5000 });
+    const said = /unexpected EOF[^\n]*/.exec(ran.stderr);
+    return ran.exitCode !== 0 && said !== null ? said[0] : null;
+  } catch {
+    return null;
+  }
 }
 
 const PANE = "workers";
@@ -659,7 +672,8 @@ export const register: Register = (on) => {
   // The external-runner agent follows its job with the Watch command; allow
   // exactly that command for a known job, from a subagent, without a prompt.
   // A single omsg call that would ask is allowed too. A raw codex or agy
-  // launch is denied (launch-guard.ts).
+  // launch is denied (launch-guard.ts), and so is a command the engine's own
+  // removal check would hold for a person (stall-guard.ts).
   on("tool.check", { tool: "Bash" }, async ($, e, next) => {
     const command = (e.input as { command?: unknown } | undefined)?.command;
     if (typeof command !== "string") return next(e);
@@ -669,6 +683,12 @@ export const register: Register = (on) => {
     if (raw !== null) return { decision: "deny", reason: launchDenial(raw) };
     // Browsers never run headed: a visible window on the owner's desktop is forbidden.
     if (headedLaunch(command)) return { decision: "deny", reason: headedDenial };
+    // The engine holds these for a person even in bypass mode, where an
+    // unattended agent then waits for hours: refuse at once, with the form that passes.
+    const stall = removalStall(command);
+    if (stall !== null) return { decision: "deny", reason: removalDenial(stall) };
+    const open = looksUnclosed(command) ? await leftOpen($, command) : null;
+    if (open !== null) return { decision: "deny", reason: unclosedDenial(open) };
     const known =
       e.agentId !== undefined &&
       (await read($, jobs)).some((j) => watchCommand($.plugin.root, j.dir) === command);

@@ -30,6 +30,8 @@ const PREFIXES = new Set([
 // Prefixes whose numeric words are arguments, not the command (timeout -k 5 600 codex).
 const TAKES_ARG = new Set(["timeout", "nice"]);
 const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh"]);
+// Shell words that come before a command name (`do rm x`, `if codex exec`).
+const KEYWORDS = new Set(["do", "then", "else", "elif", "if", "while", "until", "!"]);
 
 const INFO_FLAGS = new Set(["--help", "-h", "--version", "-V"]);
 const CODEX_INFO = [["help"], ["login", "status"], ["features", "list"], ["mcp", "list"]];
@@ -37,8 +39,8 @@ const AGY_INFO = [["models"], ["agents"], ["agent"], ["changelog"], ["help"]];
 
 // Splits at shell separators outside quotes. $(...) and `...` bodies are
 // returned as extra commands to look into, wherever they appear outside
-// single quotes.
-function split(command: string): { parts: string[]; nested: string[] } {
+// single quotes; `mark` stands in the text where each one was.
+function split(command: string, mark: string): { parts: string[]; nested: string[] } {
   const parts: string[] = [];
   const nested: string[] = [];
   let cur = "";
@@ -63,7 +65,7 @@ function split(command: string): { parts: string[]; nested: string[] } {
         else if (command[j] === ")") depth--;
       }
       nested.push(command.slice(i + 2, j - 1));
-      cur += " ";
+      cur += mark;
       i = j - 1;
       continue;
     }
@@ -71,7 +73,15 @@ function split(command: string): { parts: string[]; nested: string[] } {
       const j = command.indexOf("`", i + 1);
       const end = j === -1 ? command.length : j;
       nested.push(command.slice(i + 1, end));
-      cur += " ";
+      cur += mark;
+      i = end;
+      continue;
+    }
+    // ${VAR} is one word: its braces group nothing.
+    if (c === "$" && command[i + 1] === "{") {
+      const j = command.indexOf("}", i + 2);
+      const end = j === -1 ? command.length - 1 : j;
+      cur += command.slice(i, end + 1);
       i = end;
       continue;
     }
@@ -96,40 +106,52 @@ function split(command: string): { parts: string[]; nested: string[] } {
   return { parts, nested };
 }
 
-// Whitespace-split words of one simple command, quotes removed.
-function words(part: string): string[] {
-  const out: string[] = [];
+// Whitespace-split words of one simple command: each with its quotes removed
+// (text) and as written (raw).
+type Word = { text: string; raw: string };
+
+function words(part: string): Word[] {
+  const out: Word[] = [];
   let cur = "";
+  let raw = "";
   let has = false;
   let quote: "'" | '"' | null = null;
+  const push = () => {
+    if (has || cur !== "") out.push({ text: cur, raw });
+    cur = "";
+    raw = "";
+    has = false;
+  };
   for (let i = 0; i < part.length; i++) {
     const c = part[i] ?? "";
     if (quote !== null) {
+      raw += c;
       if (c === quote) quote = null;
       else cur += c;
       continue;
     }
     if (c === "'" || c === '"') {
       quote = c;
+      raw += c;
       has = true;
       continue;
     }
     if (c === "\\" && i + 1 < part.length) {
       cur += part[i + 1];
+      raw += c + part[i + 1];
       has = true;
       i++;
       continue;
     }
     if (/\s/.test(c)) {
-      if (has || cur !== "") out.push(cur);
-      cur = "";
-      has = false;
+      push();
       continue;
     }
     cur += c;
+    raw += c;
     has = true;
   }
-  if (has || cur !== "") out.push(cur);
+  push();
   return out;
 }
 
@@ -144,24 +166,36 @@ function isInfo(engine: Engine, args: string[]): boolean {
 }
 
 // One simple command, found by walk(): its leading VAR=value assignments (also
-// those given to env), its command name and its arguments.
-type Simple = { assigns: string[]; name: string; rest: string[] };
+// those given to env), its command name, and its arguments with their quotes
+// removed (rest) and as written (raw).
+export type Simple = { assigns: string[]; name: string; rest: string[]; raw: string[] };
 
-// Calls visit on every simple command in the text, looking into $(...),
-// backticks, `bash -c '...'` and `eval`; returns the first non-null result.
-function walk<T>(command: string, depth: number, visit: (s: Simple) => T | null): T | null {
+/**
+ * Calls visit on every simple command in the text, looking into $(...),
+ * backticks, `bash -c '...'` and `eval`; returns the first non-null result.
+ * `mark` stands in a word where a $(...) or `...` was (a space by default,
+ * which splits the word there).
+ */
+export function walk<T>(
+  command: string,
+  depth: number,
+  visit: (s: Simple) => T | null,
+  mark = " "
+): T | null {
   if (depth > 4) return null;
-  const { parts, nested } = split(command);
+  const { parts, nested } = split(command, mark);
   for (const inner of nested) {
-    const found = walk(inner, depth + 1, visit);
+    const found = walk(inner, depth + 1, visit, mark);
     if (found !== null) return found;
   }
   for (const part of parts) {
-    const w = words(part);
+    const all = words(part);
+    const w = all.map((x) => x.text);
     let i = 0;
     const assigns: string[] = [];
-    // Leading VAR=value assignments, then runner prefixes with their flags.
+    // Shell keywords, leading VAR=value assignments, then runner prefixes with their flags.
     for (;;) {
+      while (i < w.length && KEYWORDS.has(w[i] ?? "")) i++;
       while (i < w.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(w[i] ?? ""))
         assigns.push(w[i++] ?? "");
       const word = base(w[i] ?? "");
@@ -176,24 +210,25 @@ function walk<T>(command: string, depth: number, visit: (s: Simple) => T | null)
       while (i < w.length && arg(w[i] ?? "")) i++;
     }
     if (i >= w.length) {
-      const found = assigns.length > 0 ? visit({ assigns, name: "", rest: [] }) : null;
+      const found = assigns.length > 0 ? visit({ assigns, name: "", rest: [], raw: [] }) : null;
       if (found !== null) return found;
       continue;
     }
     const name = base(w[i] ?? "");
     const rest = w.slice(i + 1);
-    const found = visit({ assigns, name, rest });
+    const raw = all.slice(i + 1).map((x) => x.raw);
+    const found = visit({ assigns, name, rest, raw });
     if (found !== null) return found;
     if (SHELLS.has(name)) {
       const c = rest.indexOf("-c");
       const script = c === -1 ? undefined : rest[c + 1];
       if (script !== undefined) {
-        const inner = walk(script, depth + 1, visit);
+        const inner = walk(script, depth + 1, visit, mark);
         if (inner !== null) return inner;
       }
     }
     if (name === "eval") {
-      const inner = walk(rest.join(" "), depth + 1, visit);
+      const inner = walk(rest.join(" "), depth + 1, visit, mark);
       if (inner !== null) return inner;
     }
   }

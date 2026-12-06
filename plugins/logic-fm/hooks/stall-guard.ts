@@ -1,0 +1,252 @@
+// Finds Bash commands that Claude Code's own removal check holds for a person
+// even in bypass mode ("Dangerous rm operation", "can't be sure it read this
+// command the way the shell will"). An unattended agent then waits until the
+// owner comes back, so the tool.check hook in register.tsx denies these at
+// once and names the form that passes.
+//
+// Each shape here was seen to stall an agent and was confirmed against the
+// engine's check with $.tool.check (Claude Code 2.1.337); the forms the
+// denials suggest were confirmed to pass the same way. Kept narrow on purpose:
+// a shape the engine lets through (`rm -rf $S/dir`, `rm -f dir/*` with no cd,
+// `rm *.tgz`) is not flagged. Within the two rm shapes the engine sometimes
+// follows a `cd` or a `S=...` in the same command and lets them through; the
+// guard does not copy that tracking, so there it is the stricter one.
+//
+// Pure and best-effort, like launch-guard.ts, whose command walker it uses.
+
+import { walk } from "./launch-guard";
+
+// Stands in a word where a $(...) or `...` was; such a word is not judged.
+const SUBST = "\uE000";
+const REMOVERS = new Set(["rm", "rmdir"]);
+const CHDIR = new Set(["cd", "pushd", "popd"]);
+
+/** The command with heredoc bodies taken out: they are data, not the command's own words. */
+export function withoutHeredocs(command: string): string {
+  let out = "";
+  let rest = command;
+  for (;;) {
+    const m = /(?<![<$(])<<-?[ \t]*(?:(['"])([^'"\n]+)\1|\\?([A-Za-z_][A-Za-z0-9_]*))[^\n]*\n/.exec(
+      rest
+    );
+    if (m === null) break;
+    const word = (m[2] ?? m[3] ?? "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const body = rest.slice(m.index + m[0].length);
+    const end = new RegExp(`^\\t*${word}[ \\t]*$`, "m").exec(body);
+    if (end === null) break;
+    out += rest.slice(0, m.index + m[0].length);
+    rest = body.slice(end.index + end[0].length);
+  }
+  return out + rest;
+}
+
+// One character of a word with its quotes removed: bare when it stood outside
+// every quote (so `*` globs), live when the shell still expands a `$` there.
+type Ch = { c: string; bare: boolean; live: boolean };
+
+function chars(raw: string): Ch[] {
+  const out: Ch[] = [];
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < raw.length; i++) {
+    const c = raw[i] ?? "";
+    if (quote === "'") {
+      if (c === "'") quote = null;
+      else out.push({ c, bare: false, live: false });
+    } else if (quote === '"') {
+      if (c === '"') quote = null;
+      else if (c === "\\" && '"\\$`'.includes(raw[i + 1] ?? " "))
+        out.push({ c: raw[++i] ?? "", bare: false, live: false });
+      else out.push({ c, bare: false, live: true });
+    } else if (c === "'" || c === '"') quote = c;
+    else if (c === "\\" && i + 1 < raw.length)
+      out.push({ c: raw[++i] ?? "", bare: false, live: false });
+    else out.push({ c, bare: true, live: true });
+  }
+  return out;
+}
+
+/** What a removal that would stall is, and what its target was. */
+export type Stall =
+  | { kind: "star"; command: string; target: string }
+  | { kind: "variable"; command: string; target: string; guarded: string };
+
+// A target that is a plain $VAR or ${VAR}, a slash, then a glob or nothing:
+// `$S/*.jar`, `"$S"/*`, `$S/`. With $S empty that is `/*.jar` or `/`.
+function variableGlob(raw: string, cs: Ch[]): string | null {
+  const text = cs.map((x) => x.c).join("");
+  const m = /^\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))\/+/.exec(text);
+  if (m === null || cs[0]?.live !== true) return null;
+  const next = cs[m[0].length];
+  if (next !== undefined && !(next.bare && "*?[".includes(next.c))) return null;
+  const name = m[1] ?? m[2] ?? "";
+  return `"\${${name}:?}"/${raw.slice(raw.indexOf("/") + 1).replace(/^["'/]+/, "")}`;
+}
+
+// A relative target whose last part is only `*`: `*`, `./*`, `out/*`.
+// Returns "here" when it is the current directory's own contents.
+function relativeStar(cs: Ch[]): "here" | "below" | null {
+  const text = cs.map((x) => x.c).join("");
+  if (/^[/~$\\]|^[A-Za-z]:[\\/]/.test(text)) return null;
+  let end = cs.length;
+  while (end > 0 && cs[end - 1]?.c === "/") end--;
+  let start = end;
+  while (start > 0 && cs[start - 1]?.c !== "/") start--;
+  const last = cs.slice(start, end);
+  if (last.length === 0 || !last.every((x) => x.c === "*" && x.bare)) return null;
+  return /^(?:\.\/+)*$/.test(text.slice(0, start)) ? "here" : "below";
+}
+
+/** The first rm or rmdir in a Bash command that the engine would hold for a person, or null. */
+export function removalStall(command: string): Stall | null {
+  // seen.below waits for a directory change anywhere in the command.
+  const seen: { chdir: boolean; below: Stall | null; found: Stall | null } = {
+    chdir: false,
+    below: null,
+    found: null,
+  };
+  walk(
+    withoutHeredocs(command),
+    0,
+    ({ name, rest, raw }) => {
+      if (CHDIR.has(name)) seen.chdir = true;
+      if (!REMOVERS.has(name) || seen.found !== null) return null;
+      let options = true;
+      for (let i = 0; i < rest.length; i++) {
+        const text = rest[i] ?? "";
+        const word = raw[i] ?? "";
+        // A redirection is not a target; a bare operator takes the next word.
+        const redirect = /^[0-9]*(?:>>?|<)(.*)$/.exec(word);
+        if (redirect !== null) {
+          if (redirect[1] === "") i++;
+          continue;
+        }
+        if (options && text === "--") {
+          options = false;
+          continue;
+        }
+        if ((options && text.startsWith("-")) || text.includes(SUBST)) continue;
+        const cs = chars(word);
+        const guarded = variableGlob(word, cs);
+        if (guarded !== null) {
+          seen.found = { kind: "variable", command: name, target: word, guarded };
+          return null;
+        }
+        const star = relativeStar(cs);
+        if (star === "here") {
+          seen.found = { kind: "star", command: name, target: word };
+          return null;
+        }
+        if (star === "below") seen.below ??= { kind: "star", command: name, target: word };
+      }
+      return null;
+    },
+    SUBST
+  );
+  return seen.found ?? (seen.chdir ? seen.below : null);
+}
+
+const HELD =
+  "Claude Code holds this command for the owner's approval even in bypass mode, so an " +
+  "unattended agent waits until someone answers. ";
+
+export function removalDenial(stall: Stall): string {
+  if (stall.kind === "variable") {
+    return (
+      `${HELD}The ${stall.command} target ${stall.target} is a variable, a slash, then a glob or ` +
+      `nothing: with the variable empty it removes from the filesystem root. Write it as ` +
+      `${stall.guarded} (the shell stops when the variable is empty), or write the directory's ` +
+      "full literal path."
+    );
+  }
+  return (
+    `${HELD}The ${stall.command} target ${stall.target} is a relative path ending in a bare * ` +
+    "(everything in the current directory, or in a directory reached through cd). Name the " +
+    "directory by its full literal path: `rm -rf /full/path/dir && mkdir -p /full/path/dir`, " +
+    "`rm -f /full/path/dir/*`, or `find /full/path/dir -mindepth 1 -delete`. Emptying the " +
+    "session's own working directory still needs the owner."
+  );
+}
+
+/**
+ * True when a quote, a backtick or a $( looks left open. A rough scan that
+ * errs toward true: the hook asks `bash -n` before it denies anything.
+ */
+export function looksUnclosed(command: string): boolean {
+  const s = withoutHeredocs(command);
+  const n = s.length;
+  let i = 0;
+  // Each reader starts just past its opener and returns false at the end of the text.
+  const until = (close: string, escapes: boolean): boolean => {
+    for (; i < n; i++) {
+      if (escapes && s[i] === "\\") i++;
+      else if (s[i] === close) {
+        i++;
+        return true;
+      }
+    }
+    return false;
+  };
+  const double = (): boolean => {
+    while (i < n) {
+      const c = s[i];
+      if (c === "\\") i += 2;
+      else if (c === '"') {
+        i++;
+        return true;
+      } else if (c === "`") {
+        i++;
+        if (!until("`", true)) return false;
+      } else if (c === "$" && s[i + 1] === "(") {
+        i += 2;
+        if (!body(true)) return false;
+      } else i++;
+    }
+    return false;
+  };
+  // Shell text: the whole command, or the inside of a $( up to its ")".
+  const body = (substitution: boolean): boolean => {
+    let depth = 0;
+    while (i < n) {
+      const c = s[i];
+      if (c === "\\") i += 2;
+      else if (c === "'") {
+        i++;
+        if (!until("'", false)) return false;
+      } else if (c === '"') {
+        i++;
+        if (!double()) return false;
+      } else if (c === "`") {
+        i++;
+        if (!until("`", true)) return false;
+      } else if (c === "$" && s[i + 1] === "'") {
+        i += 2;
+        if (!until("'", true)) return false;
+      } else if (c === "$" && s[i + 1] === "(") {
+        i += 2;
+        if (!body(true)) return false;
+      } else if (c === "#" && (i === 0 || /[\s;&|(]/.test(s[i - 1] ?? ""))) {
+        const eol = s.indexOf("\n", i);
+        i = eol === -1 ? n : eol;
+      } else {
+        if (substitution && c === "(") depth++;
+        if (substitution && c === ")") {
+          if (depth === 0) {
+            i++;
+            return true;
+          }
+          depth--;
+        }
+        i++;
+      }
+    }
+    return !substitution;
+  };
+  return !body(false);
+}
+
+export const unclosedDenial = (bashSays: string) =>
+  `bash cannot parse this command: a quote, a backtick or a $( is left open (${bashSays}). ` +
+  "It would fail, and Claude Code would first hold it for the owner's approval, so an " +
+  'unattended agent waits. Do not nest quotes inside "$(...)": put the inner value in a ' +
+  "variable or a file first, or put the script in a file and run that. To type a value from " +
+  "an env file into a page, use `logic-browser fill-env <ref> <env file> <KEY>`.";
