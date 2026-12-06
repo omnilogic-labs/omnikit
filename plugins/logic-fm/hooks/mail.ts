@@ -108,6 +108,19 @@ export function isSingleOmsg(command: string): boolean {
   return /^\s*omsg(\s|$)/.test(command);
 }
 
+// The runner's exception takes a literal address and one quoted message word.
+// A single-quoted message may use '\'' for an apostrophe. Double quotes
+// require escaped dollars and backticks so Bash cannot expand the message.
+export function runnerMailRecipient(command: string): string | null {
+  const send = /^[ \t]*omsg[ \t]+send[ \t]+((?:codex|agy)-[0-9a-f]{8})[ \t]+([\s\S]+?)[ \t]*$/.exec(
+    command
+  );
+  const body = send?.[2] ?? "";
+  if (body.includes("\0") || body === "'-'" || body === '"-"') return null;
+  const literal = /^(?:'[^']*'(?:\\''[^']*')*|"(?:[^"\\$`]|\\[^\r\n])*")$/.test(body);
+  return literal ? (send?.[1] ?? null) : null;
+}
+
 // The page title of a questionnaire page, or null when the HTML is not one.
 export function questionnaireTitle(html: string): string | null {
   if (!html.includes('id="q-spec"')) return null;

@@ -56,6 +56,9 @@ Workers always run unsandboxed with no approval prompts, so they can commit in t
 save a report anywhere. There is no sandbox setting. For a review or other read-only work, say "do not edit files"
 in the task text.
 
-The runner shows as a subagent row: open it to see the worker's progress, or run `/workers`. It replies with the
-worker's exit code, job dir and final message, so its reply is the answer. Ignore the separate background task
-notification for the same job. Never call `mcp__logic-fm__external_worker` yourself: from the main conversation it is refused.
+Open the runner's subagent row to see its Watch relays, or open `/workers` to find the job. If progress is vague,
+check the latest relay, then inspect the job's `stream.jsonl` in its `Output dir` and relevant logs in the worker's
+project or worktree. Use a bounded tail or targeted search for the recent task action, command and result. Report
+what that evidence shows, with its age if available. The runner replies with the worker's exit code, job dir,
+terminal diagnostics and final message. The worker's own background task notice is separate from the runner's
+Watch task notices. Call `mcp__logic-fm__external_worker` through the runner agent.

@@ -18,7 +18,14 @@ coordinator hands batches to child coordinator sessions on other machines (`refe
 
 1. **Your context is the scarce resource.** Run a command yourself only when its input and output are small
    (`ledger status`, `logic-wt list`, a one-line git check). Send all reading, grepping and research to a subagent
+<!-- @if claude -->
+   and read only its reply. If a reply is unclear, ask the worker a follow-up. For an external worker, check
+   the runner's relays and inspect targeted job and project evidence if progress remains vague
+   (`references/hosts.md`, External workers).
+<!-- @endif -->
+<!-- @if codex,agy -->
    and read only its reply. If a reply is unclear, ask the worker a follow-up; never open its files yourself.
+<!-- @endif -->
 2. **Planners always use the deep tier.** Each task ends in acceptance criteria: **checks** for objective outcomes
    and **judged goals** for subjective ones (`roles/planner.md`).
 3. **One delegate owns each task end to end, in its own worktree:** fast tier for rote work (and `express`), deep

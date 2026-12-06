@@ -395,27 +395,88 @@ test("a call from the main loop is denied and points at the external-runner agen
   expect(w.bash).toHaveLength(0);
 });
 
-test("the result names a Watch command that tool.check allows only for that job", async ($, on) => {
+test("launch results describe Watch recovery and authorize only each runner's own exact Watch", async ($, on) => {
   mock.clock(on, { now: 1_000 });
   const w = world(on);
-  // The engine's check asks for everything but the job's own run-worker call,
-  // which the person running the session has allowed.
   on("tool.check", { tool: "Bash" }, async (_$, e) => {
     const command = String((e.input as { command?: unknown } | undefined)?.command);
-    return { decision: command.includes("run-worker.sh") ? "allow" : "ask" } as never;
+    return { decision: command.includes("/hooks/run-worker.sh") ? "allow" : "ask" };
   });
-
-  const started = await $.tool.call({ tool: TOOL, task: "x", engine: "fake", ...RUNNER });
+  const other = { agentId: "agent-runner-2" };
+  const start = (agent: { agentId: string }) =>
+    $.tool.call({ tool: TOOL, task: "x", engine: "codex", ...agent });
+  const started = String((await start(RUNNER)).result);
+  const otherResult = String((await start(other)).result);
   const [job] = w.state.jobs;
-  const watch = /Watch: (.+)$/m.exec(String(started.result))?.[1] ?? "";
+  const watch = /^Watch: (.+)$/m.exec(started)?.[1] ?? "";
+  const otherWatch = /^Watch: (.+)$/m.exec(otherResult)?.[1] ?? "";
+  expect(started).toContain(`\nOutput dir: ${job?.dir}\n`);
+  expect(started).toContain(`\nMail: codex-${job?.id}`);
+  expect(started).toContain("timeout: 150000");
+  expect(started).toContain("120 seconds of silence");
+  expect(started).toContain("Read that Watch task's output file");
+  expect(started).toContain("Relay diagnostics before the final-message marker");
   expect(watch).toContain("/hooks/watch-worker.sh'");
   expect(watch).toContain(`'${job?.dir}'`);
 
   const check = (command: string, agentId?: string) =>
     $.tool.check({ tool: "Bash", input: { command }, ...(agentId ? { agentId } : {}) } as never);
-  expect((await check(watch, "agent-runner-1")).decision).toBe("allow");
-  expect((await check(`${watch}; rm -rf /`, "agent-runner-1")).decision).toBe("ask");
+  expect((await check(watch, RUNNER.agentId)).decision).toBe("allow");
+  expect((await check(otherWatch, other.agentId)).decision).toBe("allow");
+  expect((await check(watch, other.agentId)).decision).toBe("deny");
+  expect((await check(otherWatch, RUNNER.agentId)).decision).toBe("deny");
+  expect((await check(`${watch} 1`, RUNNER.agentId)).decision).toBe("deny");
+  expect((await check(`${watch}; printf done`, RUNNER.agentId)).decision).toBe("deny");
+  expect((await check(watch, "unrelated-agent")).decision).toBe("ask");
   expect((await check(watch)).decision).toBe("ask");
+});
+
+test("a runner may send one literal message to its own Mail name", async ($, on) => {
+  mock.clock(on, { now: 1_000 });
+  const w = world(on);
+  on("tool.check", { tool: "Bash" }, async (_$, e) => {
+    const command = String((e.input as { command?: unknown } | undefined)?.command);
+    return { decision: command.includes("/hooks/run-worker.sh") ? "allow" : "ask" };
+  });
+  const other = { agentId: "agent-runner-2" };
+  const idle = { agentId: "agent-runner-3" };
+  agents(on, [held(idle.agentId, "logic-fm:external-runner")]);
+  const started = await $.tool.call({ tool: TOOL, task: "x", engine: "codex", ...RUNNER });
+  const otherStarted = await $.tool.call({ tool: TOOL, task: "x", engine: "agy", ...other });
+  expect(started.deny).toBeUndefined();
+  expect(otherStarted.deny).toBeUndefined();
+  const [job, otherJob] = w.state.jobs;
+  const to = `codex-${job?.id}`;
+  const otherTo = `agy-${otherJob?.id}`;
+  const check = (command: string, agentId = RUNNER.agentId) =>
+    $.tool.check({ tool: "Bash", input: { command }, agentId } as never);
+  const literal =
+    `omsg send ${to} ` + "'worker'\\''s output: $(printf text); `ls` | <path>\nkeep going'";
+
+  expect((await check(literal)).decision).toBe("allow");
+  expect((await check(`omsg send ${to} "worker's output: \\$NUMBER"`)).decision).toBe("allow");
+  expect((await check(`omsg send ${otherTo} 'continue'`, other.agentId)).decision).toBe("allow");
+  expect((await check(literal, other.agentId)).decision).toBe("deny");
+  expect((await check(literal, idle.agentId)).decision).toBe("deny");
+  for (const command of [
+    `omsg send ${otherTo} 'continue'`,
+    "omsg send owner 'unrelated message'",
+    "omsg read",
+    `omsg --as owner send ${to} 'changed sender'`,
+    `omsg send ${to} 'one'; printf two`,
+    `omsg send ${to} 'one'\nprintf two`,
+    `omsg send ${to} 'one' > two`,
+    `omsg send ${to} 'one' 'two'`,
+    `omsg send ${to} "$(printf two)"`,
+    `omsg send ${to} "\`printf two\`"`,
+    `omsg send ${to} "$VAR"`,
+    `omsg send ${to} '-'`,
+  ]) {
+    expect((await check(command)).decision).toBe("deny");
+  }
+  expect((await check("omsg send owner 'done'", "unrelated-agent")).decision).toBe("allow");
+  expect((await check("omsg who", "unrelated-agent")).decision).toBe("allow");
+  expect((await check("omsg read | sh", "unrelated-agent")).decision).toBe("ask");
 });
 
 test("the transcript row shows a short task, not the whole prompt", async ($, on) => {

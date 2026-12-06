@@ -14,6 +14,7 @@ import {
   parseHookStart,
   parseRecords,
   questionnaireTitle,
+  runnerMailRecipient,
   type MailPaths,
 } from "./mail";
 import { headedDenial, headedLaunch, launchDenial, rawLaunch } from "./launch-guard";
@@ -41,6 +42,8 @@ const TOOL = `mcp__${PLUGIN}__${TOOL_NAME}`;
 const ROOT = `/tmp/${PLUGIN}/workers`;
 const POLL_MS = 1000;
 const DEFAULT_TIMEOUT_SEC = 1800;
+// The Watch script caps a normal cycle at 120 seconds. Allow time to print its report.
+const WATCH_TIMEOUT_MS = 150_000;
 // A background Bash call is stopped at its `timeout` (10 minutes when left
 // out, 2 hours at most), so the job's call passes one a minute past the
 // worker's own limit, and that limit stops short of the cap.
@@ -196,7 +199,7 @@ function summarize(line: string): string {
 }
 
 // The one Bash command the external-runner agent runs to follow a job; the
-// tool.check hook allows exactly these strings for known jobs.
+// tool.check hook allows this exact string for the agent that launched the job.
 const watchCommand = (root: string, dir: string) =>
   `bash ${q(`${root}/hooks/watch-worker.sh`)} ${q(dir)}`;
 
@@ -858,14 +861,37 @@ export const register: Register = (on) => {
     return next({ ...e, props: { ...e.props, input: { ...input, task } } });
   });
 
-  // The external-runner agent follows its job with the Watch command; allow
-  // exactly that command for a known job, from a subagent, without a prompt.
-  // A single omsg call that would ask is allowed too. A raw codex or agy
-  // launch is denied (launch-guard.ts), and so is a command the engine's own
-  // removal check would hold for a person (stall-guard.ts).
+  // A runner's Bash exceptions apply only to its own Watch and Mail address.
+  // Other callers keep the existing launch guards and single-omsg permission.
   on("tool.check", { tool: "Bash" }, async ($, e, next) => {
     const command = (e.input as { command?: unknown } | undefined)?.command;
     if (typeof command !== "string") return next(e);
+    if (e.agentId !== undefined) {
+      const sessionId = await $.session.id();
+      const own = (await read($, jobs)).filter(
+        (job) => job.sessionId === sessionId && job.agentId === e.agentId
+      );
+      if (own.some((job) => watchCommand($.plugin.root, job.dir) === command)) {
+        return { decision: "allow", reason: "external_worker Watch command" };
+      }
+      const recipient = runnerMailRecipient(command);
+      if (
+        recipient !== null &&
+        own.some((job) => workerMailName(job.engine, job.id) === recipient)
+      ) {
+        return { decision: "allow", reason: "external_worker Mail command" };
+      }
+      if (
+        own.length > 0 ||
+        (await $.agent.list().catch(() => [])).some((a) => a.id === e.agentId && a.type === RUNNER)
+      ) {
+        return {
+          decision: "deny",
+          reason:
+            "Use the Watch command exactly as printed or a literal omsg send to your job's Mail name.",
+        };
+      }
+    }
     // codex and agy start only through logic-codex / logic-agy (always
     // unsandboxed, logged); a raw launch is denied, whoever asks.
     const raw = rawLaunch(command);
@@ -878,10 +904,6 @@ export const register: Register = (on) => {
     if (stall !== null) return { decision: "deny", reason: removalDenial(stall) };
     const open = looksUnclosed(command) ? await leftOpen($, command) : null;
     if (open !== null) return { decision: "deny", reason: unclosedDenial(open) };
-    const known =
-      e.agentId !== undefined &&
-      (await read($, jobs)).some((j) => watchCommand($.plugin.root, j.dir) === command);
-    if (known) return { decision: "allow", reason: "external_worker Watch command" };
     const decided = await next(e);
     return decided.decision === "ask" && isSingleOmsg(command)
       ? { ...decided, decision: "allow", reason: "a single omsg call" }
@@ -1040,9 +1062,14 @@ export const register: Register = (on) => {
     return {
       result:
         `Started ${engine} job ${id} as background task ${taskId ?? "(none)"} in ${cwd}. ` +
-        `Output dir: ${dir}.${await staleWarning($)} Now run the Watch command with Bash, passing timeout: 600000 so it stays in the foreground. It returns ` +
-        `about 30 seconds after the worker says something, after up to nine minutes of silence, or as soon as the job ends: after each UPDATE or ` +
-        `RUNNING, write one or two sentences passing on what the worker said, then run it again; reply only once it prints DONE or STALE. ` +
+        `Use Bash in the foreground with timeout: ${WATCH_TIMEOUT_MS} and run_in_background: false. ` +
+        "Each Watch returns on job exit, " +
+        "after a batch of worker messages or after up to 120 seconds of silence. Relay the latest messages, " +
+        "command, elapsed time and stream age from each report before starting the next Watch. " +
+        "If Bash backgrounds Watch, Read that Watch task's output file, including when its completion notice arrives. " +
+        "Recover its report before starting another Watch. If the task ends without a readable report, rerun Watch. " +
+        `Relay diagnostics before the final-message marker on DONE or STALE.${await staleWarning($)}\n` +
+        `Output dir: ${dir}\n` +
         `Watch: ${watchCommand($.plugin.root, dir)}${mailLine}`,
     };
   }).catch(() => ({
