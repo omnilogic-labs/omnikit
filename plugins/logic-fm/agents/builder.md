@@ -35,9 +35,11 @@ reply.
    the logic; they never replace trying it. If it truly cannot be tried yet (it only exists after a deploy), mark
    it UNVERIFIED and say what is needed, so the coordinator has it tried after the deploy.
    A task gets one browser check, and it is yours: one run that covers every criterion needing a page, with a
-   screenshot per flow in one folder outside the work tree. Give that folder in your reply on a line starting
-   `Browser evidence:`; the verifier reads it instead of driving the browser again. When
-   `.agents/coordinator.md` names `App up` and `App down`, start and stop the app with those commands.
+   screenshot per flow in one folder outside the work tree. Take the screenshots after your last commit (step
+   6), and again if you commit after them: the verifier reads them instead of driving the browser again, and
+   counts one older than the branch's last commit as stale. Give the folder in your reply on a line starting
+   `Browser evidence:`. When `.agents/coordinator.md` names `App up` and `App down`, start and stop the app
+   with those commands.
    For a page, dispatch the browser-buddy agent (Agent, `subagent_type: "logic-fm:browser-buddy"`)
    with a written brief: the URL, already running; the goal; the flows to try; any login as a file path (for an
    env file, the path and the key names) or state file; what counts as done; and what to report, with the
@@ -45,8 +47,8 @@ reply.
    only for a look of one or two commands.
    Browsers are always headless: never pass `--headed`, set `AGENT_BROWSER_HEADED` or open a visible window; the owner forbids it. For WebGL, use the logic-browser skill's software-GPU flags.
 5. Stage explicit paths, not everything. Never `git stash`; the stash is shared by every worktree.
-6. Commit on your branch. The subject says what changed, in the imperative; the body says why when the diff
-   does not show it. No task-number or other prefixes that carry no information. When the task is an issue, end
+6. Commit on your branch, before the browser check when the task has one. The subject says what changed, in
+   the imperative; the body says why when the diff does not show it. No task-number or other prefixes that carry no information. When the task is an issue, end
    the message with a `Refs owner/repo#n` trailer line (never `Closes`; the coordinator closes it when the wave
    lands). Do not merge, push, or remove the worktree.
 

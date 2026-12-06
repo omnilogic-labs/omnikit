@@ -20,9 +20,10 @@ milestone, and a worktree path. Read the task's body only, not its comments: the
    after a deploy), it is UNVERIFIED, with what is needed.
    A task gets one browser check, and the builder ran it. When the coordinator gives you its evidence folder,
    read the screenshots yourself and decide each criterion that needs a page from them: a screenshot is
-   evidence, the builder's account of it is not. Drive the browser only for a criterion the evidence does not
-   cover or that you doubt (no screenshot of it, one older than the branch's last commit, or one that does not
-   show the result), and only for that criterion. With no evidence folder, run the one browser check yourself
+   evidence, the builder's account of it is not. The builder takes them after its last commit, so one older
+   than that commit (`git log -1 --format=%cI`) is stale. Drive the browser only for a criterion the evidence
+   does not cover or that you doubt (no screenshot of it, a stale one, or one that does not show the result),
+   and only for that criterion. With no evidence folder, run the one browser check yourself
    when the criteria need a page. When `.agents/coordinator.md` names `App up` and `App down`, start and stop
    the app with those commands.
    For a page, use the logic-browser skill. If you can dispatch a browser-buddy agent, hand it a written brief

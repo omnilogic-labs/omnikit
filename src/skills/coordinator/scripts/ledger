@@ -966,9 +966,13 @@ file_status() {
   echo "Now:"
   section_get now < "$FILE" | grep . | head -n 8 | sed 's/^/  /'
   section_get tasks < "$FILE" | awk -F'|' 'NR > 2 {
-      t = $2; s = $6; gsub(/^ +| +$/, "", t); gsub(/^ +| +$/, "", s); split(s, w, " "); k = w[1]
+      t = $2; tier = $4; s = $6
+      gsub(/^ +| +$/, "", t); gsub(/^ +| +$/, "", tier); gsub(/^ +| +$/, "", s); split(s, w, " "); k = w[1]
       if (k == "merged" || k == "dropped") { done[k]++; next }
-      by[k] = by[k] (by[k] == "" ? "" : ", ") t (s != k ? " " substr(s, length(k) + 2) : "")
+      # The tier, then what follows the state word ("(round 2)"), as "(deep, round 2)".
+      more = (s != k ? substr(s, length(k) + 2) : ""); gsub(/^\(|\)$/, "", more)
+      info = (tier == "-" ? "" : tier); if (more != "") info = info (info == "" ? "" : ", ") more
+      by[k] = by[k] (by[k] == "" ? "" : ", ") t (info == "" ? "" : " (" info ")")
       open++
     }
     END {

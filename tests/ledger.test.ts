@@ -303,6 +303,24 @@ test("owner notes in a file ledger: logged on the task, listed only when standin
   expect(out).not.toContain("no reach recorded");
 });
 
+test("a file ledger's status shows each task's tier and round", () => {
+  writeFileSync(join(root, "repo/.agents/coordinator.md"), "- Ledger: file\n");
+  const plan = join(root, "plan.md");
+  writeFileSync(
+    plan,
+    PLAN("- **Goal:** Do alpha\n- **Tier:** express") +
+      "\n## Task: beta\n\n- **Goal:** Do beta\n- **Tier:** deep\n" +
+      "\n## Task: gamma\n\n- **Goal:** Do gamma\n"
+  );
+  expect(ledger(["import", plan]).code).toBe(0);
+  expect(ledger(["status"]).out).toContain("planned: alpha (express), beta (deep), gamma (fast)\n");
+  expect(ledger(["state", "beta", "fixing", "--round", "2"]).code).toBe(0);
+  expect(ledger(["state", "alpha", "passed"]).code).toBe(0);
+  const out = ledger(["status"]).out;
+  expect(out).toContain("fixing: beta (deep, round 2)\n");
+  expect(out).toContain("passed: alpha (express)\n");
+});
+
 test("status counts an old ledger's rulings as notes with no reach, not as standing", () => {
   const log = join(root, "repo/.agents/ledger.md");
   writeFileSync(join(root, "repo/.agents/coordinator.md"), "- Ledger: file\n");

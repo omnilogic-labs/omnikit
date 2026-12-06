@@ -48,9 +48,9 @@ Notes:
 - Provision output must be ignored by git (for example `node_modules/`), or the new worktree counts as dirty and
   `logic-wt remove` refuses it.
 - The coordinator reads max lanes, the wave check and push policy. Builders, verifiers and planners read the task
-  check and the app commands from the copy in their worktree; when the file is not committed, the coordinator
-  puts those lines in each dispatch. `logic-wt` reads the worktree settings, and `scripts/ledger` reads the last
-  four.
+  check and the app commands from the copy in their worktree, and the builder that integrates a wave reads the
+  wave check there; when the file is not committed, the coordinator puts those lines in each dispatch.
+  `logic-wt` reads the worktree settings, and `scripts/ledger` reads the last four.
 - A task's own checks stay narrow: the test files and specs it names. The whole test suite, the whole e2e suite
   and the production build belong to the wave check.
 - Work that changes two repos is a run in the repo where most of it lands; a task for the other repo can be filed
