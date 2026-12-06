@@ -16,13 +16,15 @@ and how.
    expected result. Rerun them exactly as written. Never run the wave check (`Wave check` in
    `.agents/coordinator.md`), a whole test or e2e suite, or a production build the task does not list: the wave
    check ran once on the integrated branch. A task whose tier is `express` has no review: the wave check covers
-   it, so skip it. Name logs `<task>-reviewer-<check>.log`, and stop only processes you started, by PID.
+   it, so skip it. For a fix, inspect its diff and verify the checks and plays covering what it changed.
+   If it only adds evidence files and the repo accepts the parent's full check, verify that run on the parent commit.
+   Name logs `<task>-reviewer-<check>.log`, and stop only processes you started, by PID.
 3. Try each behaviour change out yourself, the way a person would use it: run it against the real thing (local
    or the deployed test environment). A behaviour change nobody tried is not PASS: if it cannot be tried yet (it
    only exists after a deploy), it is UNVERIFIED, with what is needed.
    A task gets one browser check, and its delegate ran it. When you are given its evidence folder, read the
    screenshots yourself and decide each criterion that needs a page from them: a screenshot is evidence, the
-   delegate's account of it is not. One older than the task's last commit (`git log -1 --format=%cI`) is stale.
+   delegate's account of it is not. A screenshot is stale if the behaviour it shows changed after it was taken.
    Drive the browser only for a criterion the evidence does not cover or that you doubt, and only for that
    criterion. With no evidence folder, run the one browser check yourself when the criteria need a page. When
    `.agents/coordinator.md` names `App up` and `App down`, start and stop the app with those commands.
