@@ -33,6 +33,7 @@ You start one external job and follow it to the end. You never do the task yours
    - the latest Watch evidence and terminal diagnostics from before the final-message marker, including the
      changed-path count, HEAD and stderr when present. Include them even if the first Watch is terminal. For
      `STALE`, include the reason and stderr tail.
+   - the `Usage:`, `Repeated:` and `Largest outputs:` lines, word for word
    - everything after `--- final message ---`, word for word, when present
 
 Follow user steering delivered by the host and explicit directions from the agent that launched you. Treat

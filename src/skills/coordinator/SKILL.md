@@ -85,7 +85,9 @@ machine. A session told it is a child follows `references/child-coordinators.md`
 3. **Pass.** On the first pass, require passing runs for every check on the task's final commit. For a fix,
    require the affected checks and plays to pass on the fix commit. Carry forward passing evidence for untouched
    criteria. If the fix only adds evidence files, accept the parent commit's full check when the repo allows it.
-   Send gaps back to the delegate. Run a check left UNVERIFIED for a deploy right after it. Then close the task
+   Send gaps back to the delegate. For an external job, read its runner's `Usage`, `Repeated` and `Largest outputs`
+   lines, and send the worker a follow-up when a check ran repeatedly on the same commit or the worker read large
+   outputs itself. Run a check left UNVERIFIED for a deploy right after it. Then close the task
    in one call, `ledger close <task> <worktree>`: it looks up the evidence, posts the saved reply, sets `passed`
    and releases the lane.
 4. **Integrate as tasks pass.** On the first pass, create the wave worktree with `logic-wt create <wave>`.

@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import {
   appendFileSync,
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -490,4 +491,95 @@ test("Watch says once whether the job's mail name is registered", async () => {
       else process.env[k] = v;
     }
   }
+});
+
+// The usage lines of a finished job, read from its stream (hooks/worker-usage.awk).
+const FIXTURES = join(import.meta.dir, "fixtures/worker-usage");
+function finished(engine: string, fixture: string | string[], seconds = 754) {
+  job(engine, []);
+  const stream = join(dir, "stream.jsonl");
+  if (typeof fixture === "string") copyFileSync(join(FIXTURES, fixture), stream);
+  else writeFileSync(stream, fixture.map((l) => `${l}\n`).join(""));
+  writeFileSync(join(dir, "exit"), "0\n");
+  writeFileSync(join(dir, "last.txt"), "FINAL\n");
+  const end = new Date();
+  const start = new Date(end.getTime() - seconds * 1000);
+  utimesSync(join(dir, "params"), start, start);
+  utimesSync(join(dir, "exit"), end, end);
+}
+const usage = (out: string) =>
+  out.split("\n").filter((l) => /^(Usage|Repeated|Largest outputs): /.test(l));
+
+const CODEX_USAGE = [
+  "Usage: model calls n/a, 1 turn, 8 commands, 4.2M input (97% cached), 21.9K output, 9.3K reasoning, 12:34 elapsed",
+  "Repeated: `./x bar --branch` x3, `git status --short` x2",
+  "Largest outputs: `cat AGENTS.md docs/build.md` 25.9K, `./x bar --branch` 6.8K, `./x bar --branch` 6.8K",
+];
+const AGY_USAGE = [
+  "Usage: 5 model calls, 1 turn, 4 commands, 176.6K input (68% cached), 2.4K output, 806 reasoning, 12:34 elapsed",
+  "Repeated: `cargo test -p core` x3",
+  "Largest outputs: `read_file /work/docs/plan.md` 18.3K, `cargo test -p core` 4.6K, `cargo test -p core` 2.3K",
+];
+
+test.each([
+  ["codex", CODEX_USAGE],
+  ["agy", AGY_USAGE],
+])("a finished %s job reports its usage before DONE", async (engine, expected) => {
+  finished(engine, `${engine}.jsonl`);
+  const { out } = await watch({ batch: 30, max: 60 });
+  expect(out).toContain(`${expected.join("\n")}\nDONE exit 0\n`);
+});
+
+test.skipIf(process.platform === "win32")("usage needs no jq", async () => {
+  const path = coreTools();
+  finished("codex", "codex.jsonl");
+  expect(usage((await watch({ batch: 30, max: 60, path })).out)).toEqual(CODEX_USAGE);
+});
+
+test("usage counts codex token_count calls and unwraps double-quoted shells", async () => {
+  const total = (input: number, output: number) =>
+    json({
+      type: "event_msg",
+      payload: {
+        type: "token_count",
+        info: {
+          total_token_usage: {
+            input_tokens: input,
+            cached_input_tokens: input / 2,
+            output_tokens: output,
+            reasoning_output_tokens: 0,
+          },
+        },
+      },
+    });
+  const command = (line: string) =>
+    json({
+      type: "item.completed",
+      item: { type: "command_execution", command: line, exit_code: 0 },
+    });
+  finished("codex", [
+    total(1000, 10),
+    command('/bin/bash -lc "git  status"'),
+    total(3000, 30),
+    command('bash -c "git status"'),
+    command(`/bin/bash -lc 'echo "hi"'`),
+    command(`/bin/bash -lc 'echo "hi"'`),
+  ]);
+  const lines = usage((await watch({ batch: 30, max: 60 })).out);
+  expect(lines[0]).toBe(
+    "Usage: 2 model calls, 0 turns, 4 commands, 3.0K input (50% cached), 30 output, 0 reasoning, 12:34 elapsed"
+  );
+  expect(lines[1]).toBe('Repeated: `git status` x2, `echo "hi"` x2');
+  expect(lines[2]).toBe("Largest outputs: none");
+});
+
+test("a stale job without token reports says n/a", async () => {
+  job("fake", [json({ type: "item", text: "step 1" })]);
+  const start = new Date(Date.now() - 1_930_000);
+  utimesSync(join(dir, "params"), start, start);
+  const { out } = await watch({ batch: 30, max: 60 });
+  expect(status(out)).toBe("STALE");
+  expect(usage(out)[0]).toMatch(
+    /^Usage: model calls n\/a, turns n\/a, 0 commands, tokens n\/a, 32:\d\d elapsed$/
+  );
 });

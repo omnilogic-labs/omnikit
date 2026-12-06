@@ -11,6 +11,7 @@
 # status is RUNNING.
 #
 # The report describes new events and the latest known worker activity.
+# DONE and STALE reports add the job's usage (worker-usage.awk).
 # watch.seen holds the byte offset of the last complete line reported.
 # The job's exit code is printed on the DONE line.
 set -e
@@ -308,6 +309,19 @@ terminal_diagnostics() {
   fi
 }
 
+# What the job used, from its own files (worker-usage.awk): tokens, model
+# calls, commands, repeated commands and the largest outputs. Reporting only.
+usage_report() {
+  local ended input=$stream
+  ended=$(date +%s)
+  if [ -f "$dir/exit" ]; then ended=$(mtime "$dir/exit"); fi
+  [ -f "$input" ] || input=/dev/null
+  if ! run_limited 20 awk -v engine="$engine" -v elapsed="$(mmss $((ended - started)))" \
+    -f "${self%/*}/worker-usage.awk" "$input" 2> /dev/null; then
+    echo "Usage: unavailable (the stream could not be read in time)"
+  fi
+}
+
 # Whether the job's mail name reaches the worker. The worker registers it
 # with omsg when its session starts; until then mail to it waits nowhere.
 # Settled once (mail.state): registered, or unavailable when the name is
@@ -385,6 +399,7 @@ elif [ -z "$summary" ]; then
 fi
 report
 mail_check
+if [ -n "$terminal" ]; then usage_report; fi
 if [ "$terminal" = done ]; then
   case "$code" in 124 | 129 | 130 | 137 | 143) terminal_diagnostics ;; esac
   echo "DONE exit $code"
