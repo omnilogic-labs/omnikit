@@ -3,11 +3,11 @@
 import { expect, test } from "bun:test";
 
 import {
+  EMPTYING,
   looksUnclosed,
   removalDenial,
   removalStall,
   unclosedDenial,
-  withoutHeredocs,
 } from "../plugins/logic-fm/hooks/stall-guard";
 
 const S = "/tmp/scratch";
@@ -105,10 +105,18 @@ test("removals the engine lets through are not flagged", () => {
 });
 
 test("each denial names the form that passes", () => {
-  const star = removalStall("cd /w && rm -f out/*");
+  const star = removalStall("cd /w && rm -f ./out/*");
   const variable = removalStall("rm -f $S/*.jar");
-  expect(star && removalDenial(star)).toContain("find /full/path/dir -mindepth 1 -delete");
+  expect(star && removalDenial(star)).toContain(" /full/path/out/*:");
+  expect(star && removalDenial(star)).toContain(EMPTYING.rm);
   expect(variable && removalDenial(variable)).toContain('"${S:?}"/*.jar');
+  // rmdir removes empty directories only, and so does everything its denial names.
+  const dirs = removalStall("cd /w && rmdir scratch/*");
+  const said = dirs === null ? "" : removalDenial(dirs);
+  expect(said).toContain(" /full/path/scratch/*:");
+  expect(said).toContain(EMPTYING.rmdir);
+  expect(said).not.toContain(EMPTYING.rm);
+  expect(said).not.toMatch(/\brm -/);
   expect(unclosedDenial("unexpected EOF")).toContain("logic-browser fill-env");
 });
 
@@ -141,10 +149,40 @@ test("a quote, backtick or $( left open is noticed; balanced commands are not", 
   for (const c of closed) expect({ c, open: looksUnclosed(c) }).toEqual({ c, open: false });
 });
 
-test("heredoc bodies are taken out, and only real heredocs", () => {
-  expect(withoutHeredocs("cat <<EOF > f\nrm -f *\nEOF\nls")).toBe("cat <<EOF > f\n\nls");
-  expect(withoutHeredocs("cat <<-'END'\n\tbody\n\tEND\nls")).toBe("cat <<-'END'\n\nls");
-  expect(withoutHeredocs("echo $((1 << 2))\nls")).toBe("echo $((1 << 2))\nls");
-  expect(withoutHeredocs("grep x <<< hi\nls")).toBe("grep x <<< hi\nls");
-  expect(withoutHeredocs("cat <<EOF\nnever closed")).toBe("cat <<EOF\nnever closed");
+test("a heredoc body is data: nothing in it is judged, even when it feeds a shell", () => {
+  const data = [
+    "cat > notes.md <<'END-NOTES'\nrm -f *\nEND-NOTES",
+    "cat > notes.md <<END-NOTES\nrm -f *\nEND-NOTES",
+    `cd ${S} && cat > notes.md <<'END-NOTES'\ncd /x && rm -f out/* and it's $S/*.jar\nEND-NOTES\nls`,
+    'cat <<"E O F" > f\nrm -f *\nE O F',
+    "cat <<EOF > a; cat <<'X.Y' > b\nrm -f *\nEOF\nrm -f $S/*.jar\nX.Y\nls",
+    "python3 - <<'PY'\nimport os\nos.system('rm -f *')\nPY",
+    "cat <<-EOF\n\trm -f *\n\tEOF\necho done",
+    "cat <<EOF\nrm -f * (the heredoc never ends)",
+    // The engine lets these through too (asked with $.tool.check).
+    `bash <<'EOF'\ncd ${S} && rm -f out/*; ls\nEOF`,
+    "sh -s <<EOF\nrm -f $S/*.jar\nEOF",
+    "ls # rm -f * isn't run\ncat f",
+  ];
+  for (const c of data) {
+    expect({ c, found: removalStall(c), open: looksUnclosed(c) }).toEqual({
+      c,
+      found: null,
+      open: false,
+    });
+  }
+  // What follows a heredoc is the command again, and << is not always a heredoc.
+  const held = [
+    ["cat <<EOF\nnote\nEOF\nrm -f *", "*"],
+    [`cat > n.md <<'END-NOTES'\nnote\nEND-NOTES\ncd ${S} && rm -f out/*`, "out/*"],
+    ["echo $((1 << 2))\nrm -f *", "*"],
+    ["grep x <<< hi\nrm -f *", "*"],
+    ["echo 'a <<EOF'\nrm -f *", "*"],
+  ] as const;
+  for (const [c, target] of held) {
+    expect({ c, found: removalStall(c) }).toEqual({
+      c,
+      found: { kind: "star", command: "rm", target },
+    });
+  }
 });

@@ -6,6 +6,7 @@ import {
   headedDenial,
   headedLaunch,
   launchDenial,
+  liftHeredocs,
   rawLaunch,
 } from "../plugins/logic-fm/hooks/launch-guard";
 
@@ -121,4 +122,54 @@ test("headed browser launches are denied, headless ones allowed", () => {
   for (const c of ok) expect({ c, headed: headedLaunch(c) }).toEqual({ c, headed: false });
   expect(headedDenial).toContain("swiftshader");
   expect(headedDenial).toContain("headless");
+});
+
+test("a heredoc body is data unless it feeds a shell, and a comment is never a command", () => {
+  const data = [
+    // These were denied before: prose and scripts written to a file through a heredoc.
+    "cat > README.md <<'EOF'\nDenies a raw `codex` or `agy` launch.\ncodex exec x\nEOF",
+    "cat > shot.mjs <<'EOF'\nimport { chromium } from 'playwright';\nconst b = await chromium.launch();\nEOF\nnode shot.mjs",
+    "python3 - <<'PY'\nprint('agy -p x; chromium')\nPY",
+    "cat > notes.md <<END-NOTES\ncodex exec x\nEND-NOTES",
+    "cat <<EOF | tee plan.md\nagy -p x\nEOF",
+    "ls # codex exec x; chromium\ncat f",
+  ];
+  for (const c of data) {
+    expect({ c, raw: rawLaunch(c), headed: headedLaunch(c) }).toEqual({
+      c,
+      raw: null,
+      headed: false,
+    });
+  }
+  // A heredoc that feeds a shell is a script, and what follows any heredoc is the command again.
+  expect(rawLaunch("bash <<'EOF'\ncd /w && codex exec x\nEOF")).toBe("codex");
+  expect(rawLaunch("sh -s <<EOF\nagy -p x\nEOF")).toBe("agy");
+  expect(rawLaunch("cat > n.md <<'EOF'\nnote\nEOF\ncodex exec x")).toBe("codex");
+  expect(rawLaunch("echo hi # it's a note\ncodex exec x")).toBe("codex");
+  expect(headedLaunch("bash <<EOF\nAGENT_BROWSER_HEADED=1 logic-browser open x\nEOF")).toBe(true);
+  expect(headedLaunch("cat > n.md <<'EOF'\nnote\nEOF\nchromium https://x")).toBe(true);
+});
+
+test("heredoc bodies are lifted in order, and only real heredocs", () => {
+  const bodies: string[] = [];
+  const text = liftHeredocs(
+    "cat <<EOF > a; cat <<-'X.Y' > b\none\nEOF\n\ttwo\n\tX.Y\nls # done",
+    bodies
+  );
+  expect(bodies).toEqual(["one", "\ttwo"]);
+  expect(text.split("\n")).toHaveLength(2);
+  expect(text.endsWith("\nls ")).toBe(true);
+  const open: string[] = [];
+  liftHeredocs("cat <<EOF\nnever\nclosed", open);
+  expect(open).toEqual(["never\nclosed"]);
+  for (const c of [
+    "echo $((1 << 2))\nls",
+    "grep x <<< hi\nls",
+    "echo 'a <<EOF'\nls",
+    "(( x << 2 ))\nls",
+  ]) {
+    const none: string[] = [];
+    expect(liftHeredocs(c, none)).toBe(c);
+    expect(none).toEqual([]);
+  }
 });

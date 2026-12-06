@@ -8,37 +8,19 @@
 // engine's check with $.tool.check (Claude Code 2.1.337); the forms the
 // denials suggest were confirmed to pass the same way. Kept narrow on purpose:
 // a shape the engine lets through (`rm -rf $S/dir`, `rm -f dir/*` with no cd,
-// `rm *.tgz`) is not flagged. Within the two rm shapes the engine sometimes
+// `rm *.tgz`, anything in a heredoc body, even one fed to a shell) is not
+// flagged. Within the two rm shapes the engine sometimes
 // follows a `cd` or a `S=...` in the same command and lets them through; the
 // guard does not copy that tracking, so there it is the stricter one.
 //
 // Pure and best-effort, like launch-guard.ts, whose command walker it uses.
 
-import { walk } from "./launch-guard";
+import { liftHeredocs, walk } from "./launch-guard";
 
 // Stands in a word where a $(...) or `...` was; such a word is not judged.
 const SUBST = "\uE000";
 const REMOVERS = new Set(["rm", "rmdir"]);
 const CHDIR = new Set(["cd", "pushd", "popd"]);
-
-/** The command with heredoc bodies taken out: they are data, not the command's own words. */
-export function withoutHeredocs(command: string): string {
-  let out = "";
-  let rest = command;
-  for (;;) {
-    const m = /(?<![<$(])<<-?[ \t]*(?:(['"])([^'"\n]+)\1|\\?([A-Za-z_][A-Za-z0-9_]*))[^\n]*\n/.exec(
-      rest
-    );
-    if (m === null) break;
-    const word = (m[2] ?? m[3] ?? "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const body = rest.slice(m.index + m[0].length);
-    const end = new RegExp(`^\\t*${word}[ \\t]*$`, "m").exec(body);
-    if (end === null) break;
-    out += rest.slice(0, m.index + m[0].length);
-    rest = body.slice(end.index + end[0].length);
-  }
-  return out + rest;
-}
 
 // One character of a word with its quotes removed: bare when it stood outside
 // every quote (so `*` globs), live when the shell still expands a `$` there.
@@ -105,9 +87,11 @@ export function removalStall(command: string): Stall | null {
     found: null,
   };
   walk(
-    withoutHeredocs(command),
+    command,
     0,
-    ({ name, rest, raw }) => {
+    ({ name, rest, raw, fed }) => {
+      // The engine does not look into a heredoc, even one that feeds a shell.
+      if (fed) return null;
       if (CHDIR.has(name)) seen.chdir = true;
       if (!REMOVERS.has(name) || seen.found !== null) return null;
       let options = true;
@@ -145,6 +129,12 @@ export function removalStall(command: string): Stall | null {
   return seen.found ?? (seen.chdir ? seen.below : null);
 }
 
+// A find that passes the engine's check, for each remover: rmdir's stays non-recursive.
+export const EMPTYING: Record<string, string> = {
+  rm: "find /full/path/dir -mindepth 1 -delete",
+  rmdir: "find /full/path/dir -mindepth 1 -maxdepth 1 -type d -empty -delete",
+};
+
 const HELD =
   "Claude Code holds this command for the owner's approval even in bypass mode, so an " +
   "unattended agent waits until someone answers. ";
@@ -158,12 +148,15 @@ export function removalDenial(stall: Stall): string {
       "full literal path."
     );
   }
+  // The same target from the root, so the rewrite removes exactly what the command would.
+  const literal = `/full/path/${stall.target.replace(/^(?:\.\/+)+/, "")}`;
   return (
     `${HELD}The ${stall.command} target ${stall.target} is a relative path ending in a bare * ` +
-    "(everything in the current directory, or in a directory reached through cd). Name the " +
-    "directory by its full literal path: `rm -rf /full/path/dir && mkdir -p /full/path/dir`, " +
-    "`rm -f /full/path/dir/*`, or `find /full/path/dir -mindepth 1 -delete`. Emptying the " +
-    "session's own working directory still needs the owner."
+    "(everything in the current directory, or in a directory reached through cd). Keep the " +
+    `command and its flags, and write that target with its full literal path, as ${literal}: ` +
+    `it removes the same things and no more. \`${EMPTYING[stall.command] ?? EMPTYING.rm}\` ` +
+    `also passes (${stall.command === "rmdir" ? "empty directories only" : "it takes everything in the directory"}). ` +
+    "Emptying the session's own working directory still needs the owner."
   );
 }
 
@@ -172,7 +165,7 @@ export function removalDenial(stall: Stall): string {
  * errs toward true: the hook asks `bash -n` before it denies anything.
  */
 export function looksUnclosed(command: string): boolean {
-  const s = withoutHeredocs(command);
+  const s = liftHeredocs(command);
   const n = s.length;
   let i = 0;
   // Each reader starts just past its opener and returns false at the end of the text.

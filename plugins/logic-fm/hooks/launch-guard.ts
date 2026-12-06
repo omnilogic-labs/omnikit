@@ -6,7 +6,9 @@
 //
 // Pure and best-effort: a quote-aware split into simple commands, with
 // $(...), backticks, `bash -c '...'` and `eval` looked into. It never flags the
-// engines' names inside quoted text such as a commit message.
+// engines' names inside quoted text such as a commit message, in a comment, or
+// in a heredoc body, which is data unless the heredoc feeds a shell
+// (`bash <<EOF`), where it is a script.
 
 export type Engine = "codex" | "agy";
 
@@ -32,6 +34,114 @@ const TAKES_ARG = new Set(["timeout", "nice"]);
 const SHELLS = new Set(["bash", "sh", "zsh", "dash", "ksh"]);
 // Shell words that come before a command name (`do rm x`, `if codex exec`).
 const KEYWORDS = new Set(["do", "then", "else", "elif", "if", "while", "until", "!"]);
+
+// Stands where a heredoc was lifted out of a command: HEREDOC<index>HEREDOC.
+const HEREDOC = "\uE001";
+const HEREDOC_WORD = new RegExp(`^${HEREDOC}([0-9]+)${HEREDOC}$`);
+
+/**
+ * Takes heredoc bodies and comments out of a command. Each `<<WORD` (or
+ * `<<-WORD`, quoted or not) becomes a marker word and its body, up to the
+ * line that is WORD alone, is appended to `bodies`; a heredoc that never ends
+ * takes the rest of the text, as it does in bash. Here-strings (`<<<`) and
+ * `<<` inside quotes or `((...))` arithmetic are left alone.
+ */
+export function liftHeredocs(command: string, bodies: string[] = []): string {
+  const n = command.length;
+  const waiting: { word: string; tabs: boolean; index: number }[] = [];
+  let out = "";
+  let quote: "'" | '"' | null = null;
+  let arith = 0;
+  let i = 0;
+  while (i < n) {
+    const c = command[i] ?? "";
+    if (quote === "'") {
+      if (c === "'") quote = null;
+      out += c;
+      i++;
+    } else if (c === "\\" && i + 1 < n) {
+      out += c + command[i + 1];
+      i += 2;
+    } else if (quote === '"') {
+      if (c === '"') quote = null;
+      out += c;
+      i++;
+    } else if (c === "'" || c === '"') {
+      quote = c;
+      out += c;
+      i++;
+    } else if (c === "(" && command[i + 1] === "(") {
+      arith++;
+      out += "((";
+      i += 2;
+    } else if (arith > 0 && c === ")" && command[i + 1] === ")") {
+      arith--;
+      out += "))";
+      i += 2;
+    } else if (c === "#" && (i === 0 || /\s/.test(command[i - 1] ?? ""))) {
+      // A comment runs to the end of its line.
+      const eol = command.indexOf("\n", i);
+      i = eol === -1 ? n : eol;
+    } else if (c === "\n" && waiting.length > 0) {
+      i++;
+      for (const h of waiting) {
+        const lines: string[] = [];
+        while (i < n) {
+          const eol = command.indexOf("\n", i);
+          const line = command.slice(i, eol === -1 ? n : eol);
+          i = eol === -1 ? n : eol + 1;
+          if ((h.tabs ? line.replace(/^\t+/, "") : line) === h.word) break;
+          lines.push(line);
+        }
+        bodies[h.index] = lines.join("\n");
+      }
+      waiting.length = 0;
+      out += "\n";
+    } else if (
+      arith === 0 &&
+      c === "<" &&
+      command[i + 1] === "<" &&
+      command[i + 2] !== "<" &&
+      command[i - 1] !== "<"
+    ) {
+      let j = i + 2;
+      const tabs = command[j] === "-";
+      if (tabs) j++;
+      while (command[j] === " " || command[j] === "\t") j++;
+      // The delimiter is one shell word; quotes and backslashes in it are dropped.
+      let word = "";
+      let closed = true;
+      for (; j < n; j++) {
+        const d = command[j] ?? "";
+        if (d === "'" || d === '"') {
+          const k = command.indexOf(d, j + 1);
+          if (k === -1) {
+            closed = false;
+            break;
+          }
+          word += command.slice(j + 1, k);
+          j = k;
+        } else if (d === "\\" && j + 1 < n) {
+          word += command[++j];
+        } else if (/[\s;&|<>()]/.test(d)) break;
+        else word += d;
+      }
+      if (!closed || word === "") {
+        out += "<<";
+        i += 2;
+      } else {
+        waiting.push({ word, tabs, index: bodies.length });
+        bodies.push("");
+        out += ` ${HEREDOC}${bodies.length - 1}${HEREDOC} `;
+        i = j;
+      }
+    } else {
+      out += c;
+      i++;
+    }
+  }
+  return out;
+}
 
 const INFO_FLAGS = new Set(["--help", "-h", "--version", "-V"]);
 const CODEX_INFO = [["help"], ["login", "status"], ["features", "list"], ["mcp", "list"]];
@@ -167,29 +277,45 @@ function isInfo(engine: Engine, args: string[]): boolean {
 
 // One simple command, found by walk(): its leading VAR=value assignments (also
 // those given to env), its command name, and its arguments with their quotes
-// removed (rest) and as written (raw).
-export type Simple = { assigns: string[]; name: string; rest: string[]; raw: string[] };
+// removed (rest) and as written (raw). `fed` is true when the command stands
+// in a heredoc body that feeds a shell.
+export type Simple = {
+  assigns: string[];
+  name: string;
+  rest: string[];
+  raw: string[];
+  fed: boolean;
+};
 
 /**
  * Calls visit on every simple command in the text, looking into $(...),
- * backticks, `bash -c '...'` and `eval`; returns the first non-null result.
- * `mark` stands in a word where a $(...) or `...` was (a space by default,
- * which splits the word there).
+ * backticks, `bash -c '...'`, `eval` and a heredoc that feeds a shell;
+ * returns the first non-null result. Other heredoc bodies and comments are
+ * skipped. `mark` stands in a word where a $(...) or `...` was (a space by
+ * default, which splits the word there).
  */
 export function walk<T>(
   command: string,
   depth: number,
   visit: (s: Simple) => T | null,
-  mark = " "
+  mark = " ",
+  fed = false,
+  bodies: string[] = []
 ): T | null {
   if (depth > 4) return null;
-  const { parts, nested } = split(command, mark);
+  const { parts, nested } = split(liftHeredocs(command, bodies), mark);
   for (const inner of nested) {
-    const found = walk(inner, depth + 1, visit, mark);
+    const found = walk(inner, depth + 1, visit, mark, fed, bodies);
     if (found !== null) return found;
   }
   for (const part of parts) {
-    const all = words(part);
+    // Heredocs of this command: their marker words are not arguments.
+    const scripts: string[] = [];
+    const all = words(part).filter((x) => {
+      const m = HEREDOC_WORD.exec(x.text);
+      if (m !== null) scripts.push(bodies[Number(m[1])] ?? "");
+      return m === null;
+    });
     const w = all.map((x) => x.text);
     let i = 0;
     const assigns: string[] = [];
@@ -210,25 +336,31 @@ export function walk<T>(
       while (i < w.length && arg(w[i] ?? "")) i++;
     }
     if (i >= w.length) {
-      const found = assigns.length > 0 ? visit({ assigns, name: "", rest: [], raw: [] }) : null;
+      const found =
+        assigns.length > 0 ? visit({ assigns, name: "", rest: [], raw: [], fed }) : null;
       if (found !== null) return found;
       continue;
     }
     const name = base(w[i] ?? "");
     const rest = w.slice(i + 1);
     const raw = all.slice(i + 1).map((x) => x.raw);
-    const found = visit({ assigns, name, rest, raw });
+    const found = visit({ assigns, name, rest, raw, fed });
     if (found !== null) return found;
     if (SHELLS.has(name)) {
       const c = rest.indexOf("-c");
       const script = c === -1 ? undefined : rest[c + 1];
       if (script !== undefined) {
-        const inner = walk(script, depth + 1, visit, mark);
+        const inner = walk(script, depth + 1, visit, mark, fed, bodies);
+        if (inner !== null) return inner;
+      }
+      // `bash <<EOF`: the heredoc is the script.
+      for (const body of scripts) {
+        const inner = walk(body, depth + 1, visit, mark, true, bodies);
         if (inner !== null) return inner;
       }
     }
     if (name === "eval") {
-      const inner = walk(rest.join(" "), depth + 1, visit, mark);
+      const inner = walk(rest.join(" "), depth + 1, visit, mark, fed, bodies);
       if (inner !== null) return inner;
     }
   }

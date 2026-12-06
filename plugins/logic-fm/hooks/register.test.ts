@@ -433,6 +433,7 @@ test("a removal the engine would hold for a person is denied before the engine i
     "find /w/scratch/out -mindepth 1 -delete",
     'S=/w/s; rm -f "${S:?}"/*.jar; rm -rf $S/baseline',
     "cd /w && rm -f *.tgz && rm -rf dist",
+    "cat > notes.md <<'END-NOTES'\nrm -f * stalls an agent\nEND-NOTES",
   ];
   for (const c of passed) expect((await check(c)).decision).toBe("ask");
   expect(asked).toEqual(passed);
@@ -460,9 +461,9 @@ test("a command bash cannot parse is denied only when bash says a quote is left 
   expect(denied.reason).toContain("unexpected EOF while looking for matching");
   expect(denied.reason).toContain("logic-browser fill-env");
   expect(asked).toEqual([]);
-  // The scan suspects this one too (it does not know the heredoc's word), but
-  // bash parses it, so the engine decides.
-  const odd = "cat <<E-O-F\nit's fine\nE-O-F";
+  // The scan suspects this one too (it does not follow a heredoc inside a quoted
+  // substitution), but bash parses it, so the engine decides.
+  const odd = "x=\"$(cat <<'EOF'\nit's fine\nEOF\n)\"";
   expect((await check(odd)).decision).toBe("ask");
   // A balanced command is never sent to bash.
   const fine = `logic-browser fill @e6 "$(grep '^PW=' /w/.env | cut -d= -f2- | tr -d '"')"`;
