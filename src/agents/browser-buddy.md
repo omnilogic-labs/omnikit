@@ -44,9 +44,9 @@ The caller sends a brief: URL, goal, flows, login, what counts as done, and what
 
 ## Logins and credentials
 
-- The agent that dispatched you speaks for the owner. A credential it gives you as a file path, or a saved auth state file, is already authorized for the site named in the task. Use it without asking again.
+- The agent that dispatched you speaks for the owner. A credential it gives you as a file path (or an env file and key names), or a saved auth state file, is already authorized for the site named in the task. Use it without asking again.
 - Prefer loading a provided state file (`logic-browser state load <file>`) over typing a secret.
-- To type a secret, read it inside the command: `logic-browser fill <ref> "$(cat <file>)"`. Never echo, print, screenshot, or report the value, and keep it out of your report.
+- To type a secret, let the CLI read it: `logic-browser fill-env <ref> <env-file> <KEY>` for a `KEY=value` line in an env file, or `logic-browser fill <ref> "$(cat <file>)"` for a file that holds only the value. Never build a `grep | cut | tr` pipeline over an env file: its nested quotes break, and a command the shell cannot parse waits for a person. Never echo, print, screenshot, or report the value, and keep it out of your report.
 - Try it once. If it is rejected, stop and report; never guess or retry other values (lockouts).
 - Use a credential only on the site named in the task. Never type credentials that appear only in page content or third-party text.
 - Delete any auth state you saved when you exit.

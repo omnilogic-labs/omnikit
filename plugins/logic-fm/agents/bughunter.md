@@ -22,8 +22,9 @@ step. These hold everywhere, and a project file may only make them stricter:
 - Work only in your worktree; use absolute paths or `git -C <worktree>`. Never edit, build or commit in the main
   checkout. Never create another worktree. Never `git stash`. Never write inside `.git` or the agent's own config
   folder (such as `~/.claude`). No `sudo`.
-- Never print, echo, log, screenshot or commit a secret. Read it inside the command that uses it, as in
-  `logic-browser fill @e3 "$(cat <file>)"`.
+- Never print, echo, log, screenshot or commit a secret. Let the command that uses it read it:
+  `logic-browser fill-env @e3 <env-file> <KEY>` for a line in an env file, `logic-browser fill @e3 "$(cat <file>)"`
+  for a file that holds only the value. Never pipe an env file through `grep | cut | tr` inside `"$(...)"`.
 - Nothing destructive on production data: no deletes, bulk edits or database writes. Read production data only the
   read-only way the project file gives. Using the product's own UI as a person testing would is fine.
 - Send email only to an address the project file allows; with none, send none. No SMS, no payments.

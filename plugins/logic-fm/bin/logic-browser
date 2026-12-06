@@ -27,6 +27,13 @@
 # agent-browser link) refuses --headed, drops AGENT_BROWSER_HEADED, and passes
 # `--headed false` first so a "headed": true in any agent-browser config file
 # loses too. There is no escape hatch.
+#
+# And it adds one command of its own, `fill-env <ref> <env-file> <KEY>`: fill a
+# field with KEY's value from a dotenv-style file. Agents used to build
+# `fill <ref> "$(grep '^KEY=' .env | cut -d= -f2- | tr -d ...)"` for this; the
+# nested quotes break, and Claude Code holds a command it cannot parse for a
+# person's approval, which stalls an unattended agent. The value is read here
+# and never printed, and the file is read as text: nothing in it runs.
 set -e
 
 SOURCE="${BASH_SOURCE[0]}"
@@ -255,6 +262,85 @@ _flag_guard() {
 }
 
 # ---------------------------------------------------------------------------
+# fill-env
+# ---------------------------------------------------------------------------
+
+_env_value() {
+  # Print KEY's value from a dotenv-style file ($1 file, $2 KEY); the last
+  # KEY= line wins, as when the file is sourced. Handles `export KEY=`, spaces
+  # around `=`, CRLF, one pair of surrounding quotes (the text between them is
+  # kept as written), and a ` # comment` after an unquoted value. Returns 1
+  # when the file has no such line.
+  local file="$1" key="$2" line value quote found=1 out=""
+  while IFS= read -r line || [ -n "$line" ]; do
+    # ${x#"${x%%[![:space:]]*}"} drops leading blanks without a subshell.
+    line="${line%$'\r'}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    case "$line" in
+      export[[:space:]]*)
+        line="${line#export}"
+        line="${line#"${line%%[![:space:]]*}"}"
+        ;;
+    esac
+    case "$line" in "$key="* | "$key"[[:space:]]*) ;; *) continue ;; esac
+    value="${line#"$key"}"
+    value="${value#"${value%%[![:space:]]*}"}"
+    [ "${value:0:1}" = "=" ] || continue
+    value="${value:1}"
+    value="${value#"${value%%[![:space:]]*}"}"
+    quote="${value:0:1}"
+    if { [ "$quote" = '"' ] || [ "$quote" = "'" ]; } && [[ ${value:1} == *"$quote"* ]]; then
+      value="${value:1}"
+      value="${value%"$quote"*}"
+    else
+      value="${value%%[[:space:]]#*}"
+      value="${value%"${value##*[![:space:]]}"}"
+    fi
+    found=0
+    out="$value"
+  done < "$file"
+  [ "$found" = 0 ] && printf '%s' "$out"
+  return "$found"
+}
+
+# Everything before `fill-env` is global flags and everything after KEY is
+# passed on, so `--session s` works on either side. _tail carries the value to
+# the exec line as `-- <value>`: the guards below never see it, and a value
+# that looks like a flag stays text.
+_tail=()
+_n=0
+for _a in "$@"; do
+  [ "$_a" = "--" ] && break
+  if [ "$_a" = "fill-env" ]; then
+    _before=("${@:1:_n}")
+    _rest=("${@:_n+2}")
+    _ref="${_rest[0]-}" _file="${_rest[1]-}" _key="${_rest[2]-}"
+    if [ "${#_rest[@]}" -lt 3 ] || [[ ! $_key =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+      echo "logic-browser: usage: logic-browser fill-env <ref> <env-file> <KEY>" >&2
+      echo "Fills <ref> with KEY's value from a dotenv-style file (KEY=value lines). The value is never printed." >&2
+      exit 2
+    fi
+    if [ ! -r "$_file" ] || [ -d "$_file" ]; then
+      echo "logic-browser: fill-env cannot read $_file" >&2
+      exit 1
+    fi
+    if ! _value="$(_env_value "$_file" "$_key")"; then
+      echo "logic-browser: fill-env found no $_key= line in $_file" >&2
+      exit 1
+    fi
+    if [ -z "$_value" ]; then
+      echo "logic-browser: fill-env found $_key empty in $_file" >&2
+      exit 1
+    fi
+    set -- ${_before[@]+"${_before[@]}"} fill "$_ref" "${_rest[@]:3}"
+    _tail=(-- "$_value")
+    unset _value
+    break
+  fi
+  _n=$((_n + 1))
+done
+
+# ---------------------------------------------------------------------------
 # Headless guard
 # ---------------------------------------------------------------------------
 
@@ -303,4 +389,4 @@ if [ "$_merged" = 0 ]; then
 fi
 
 # `--headed false` overrides "headed": true from any config file; env is cleared above.
-exec "$AB" --headed false ${_argv[@]+"${_argv[@]}"}
+exec "$AB" --headed false ${_argv[@]+"${_argv[@]}"} ${_tail[@]+"${_tail[@]}"}
