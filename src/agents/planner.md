@@ -25,8 +25,9 @@ first. Plan from what the code actually does.
    - **Goal:** one sentence.
    - **Files:** the files or folders it owns. Tasks in the same wave must not share files.
    - **Steps:** a sketch of one approach, short enough that the builder can choose its own route.
-   - **Tier:** `fast` for rote or straightforward work, `deep` for anything complicated. Write the tier, never
-     a model name.
+   - **Tier:** `fast` for rote or straightforward work, `deep` for anything complicated, `express` for a simple
+     change with no judged goal and nothing to try on a page: it gets a fast-tier builder and no verifier
+     round, so the wave check is its only independent check. Write the tier, never a model name.
    - **Wave:** the wave it runs in.
    - **Depends on:** other task names, comma separated, or none.
    - **Acceptance criteria**, in two numbered lists. Either list may be empty: a pure look task can have no

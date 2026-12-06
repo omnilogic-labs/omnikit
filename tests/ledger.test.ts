@@ -124,6 +124,18 @@ test("import reads plan fields written without a list marker", () => {
   expect(c).toContain("tier:deep");
 });
 
+test("import marks an express task, and makes its label where the repo lacks it", () => {
+  writeFileSync(
+    join(stub, "issues.json"),
+    JSON.stringify([{ number: 1, title: "Run: Ship it", body: "" }])
+  );
+  const plan = join(root, "plan.md");
+  writeFileSync(plan, PLAN("- **Goal:** Do alpha\n- **Tier:** express\n- **Depends on:** none"));
+  expect(ledger(["import", plan]).code).toBe(0);
+  expect(creates().find((x) => x.includes("--title alpha: Do alpha"))).toContain("tier:express");
+  expect(calls().filter((c) => c.startsWith("label create tier:express"))).toHaveLength(1);
+});
+
 test("import fails loudly on a field line without bold markers", () => {
   const plan = join(root, "plan.md");
   writeFileSync(plan, PLAN("Wave: G9"));
@@ -655,10 +667,12 @@ test("status shows each task's tier and round; brief keeps no stray markers", ()
   status([
     task(2, "a: x", ["state:fixing", "tier:deep", "round:2"]),
     task(3, "b: x", ["state:planned", "tier:fast"]),
+    task(4, "c: x", ["state:passed", "tier:express"]),
   ]);
   const out = ledger(["status"]).out;
   expect(out).toContain("fixing: a #2 (deep, round 2)\n");
   expect(out).toContain("ready: b #3 (fast)\n");
+  expect(out).toContain("passed: c #4 (express)\n");
   one({ ...issue(2, "2026-11-02T10:00:00Z", []), body: "**Goal:** ship\n\n- **Wave:** G1" });
   expect(ledger(["show", "2", "--brief", "--last", "0"]).out).toContain("\nGoal: ship\nWave: G1");
 });

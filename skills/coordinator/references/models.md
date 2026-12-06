@@ -8,6 +8,8 @@ it when a host ships new models.
 - **fast:** the model for rote building and per-task verification. It is cheaper and quicker, not necessarily
   the smallest model the host offers.
 
+A plan may also write `express` as a task's tier: that is the fast tier with no verifier round, not a third model.
+
 | Tier | Claude Code | Codex                         | Antigravity (agy)     |
 | ---- | ----------- | ----------------------------- | --------------------- |
 | deep | `opus`      | `gpt-6.2-sol`, effort `high`  | `gemini-4-neon-xhigh` |

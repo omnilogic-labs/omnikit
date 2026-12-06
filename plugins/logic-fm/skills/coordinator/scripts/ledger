@@ -375,6 +375,7 @@ state:passed|0e8a16|Verified; waiting for its wave to land
 state:blocked|b60205|Waiting on the owner or a credential
 tier:deep|5319e7|Deep-tier builder
 tier:fast|bfdadc|Fast-tier builder
+tier:express|c2e0c6|Fast-tier builder, no verifier round
 EOF
   say "labels ready in $REPO"
 }
@@ -448,7 +449,14 @@ gh_import() {
       continue
     fi
     labels="task,state:planned"
-    case "$tier" in deep | fast) labels="$labels,tier:$tier" ;; esac
+    case "$tier" in
+      deep | fast) labels="$labels,tier:$tier" ;;
+      express)
+        # A repo set up before the express lane has no such label yet.
+        ensure_label tier:express c2e0c6 "Fast-tier builder, no verifier round"
+        labels="$labels,tier:express"
+        ;;
+    esac
     if [ "$wave" != "-" ]; then
       ensure_label "wave:$wave" c5def5 "Wave $wave"
       labels="$labels,wave:$wave"

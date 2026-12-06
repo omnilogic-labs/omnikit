@@ -46,7 +46,7 @@ pass `--run <n>` on every call, or set `LEDGER_RUN`. Each coordinator touches on
 
 `planned`, `building`, `verifying`, `fixing` (with `--round n`), `passed`, `blocked`, `merged`, `dropped`. On
 GitHub they are labels (`state:building`, `round:2`) and `merged`/`dropped` are the issue closed as completed or
-not planned. Other labels: `run`, `task`, `tier:deep`/`tier:fast`, and `wave:<name>` from the plan.
+not planned. Other labels: `run`, `task`, `tier:deep`/`tier:fast`/`tier:express`, and `wave:<name>` from the plan.
 
 ## Quiet by default
 
@@ -97,8 +97,8 @@ Standing owner notes: 1 (in the run body)
   2026-11-02, in chat: never print secrets, in any command
 ```
 
-Each task shows its builder tier and fix round. `ready` tasks have every "blocked by" task closed; `waiting` ones
-do not. Read this, not the issues.
+Each task shows its builder tier and fix round; `express` is a fast-tier builder with no verifier round. `ready`
+tasks have every "blocked by" task closed; `waiting` ones do not. Read this, not the issues.
 
 An `OWNER` line is an owner note with its reach: one line for each note among the run's last ten comments and each
 open task's last four, cut at 160 characters. A task's line is about that task alone: its words go to the task's

@@ -34,10 +34,10 @@ do that in their own contexts and send back short reports.
    when there is a reason for it and it makes sense; when changing work that tries to meet an existing number,
    ask whether that number still helps.
 3. **Builders use the fast tier for rote or straightforward work, and the deep tier for complicated
-   implementations.** Each builder works in its own git worktree.
+   implementations.** Each builder works in its own git worktree. A plan's `express` tier is the fast tier.
 4. **Verifiers use the fast tier per task, and the deep tier for a milestone review.** A verifier reports
    PASS, FAIL, or UNVERIFIED for each check, and MEETS, CLOSE, MISSES, or UNJUDGED with reasons for each
-   judged goal. UNVERIFIED never counts as passed.
+   judged goal. UNVERIFIED never counts as passed. An `express` task has no verifier round: the wave check verifies it.
 5. **Two failed verify rounds on a task mean the planner rescopes it.** Do not send it to a builder a third time.
 6. **Integrate one wave at a time.** Rebase each task onto the integration branch, run the wave check (the one
    full check and full e2e run), then fast-forward the base branch. History stays linear and keeps the builders' commits.
@@ -109,8 +109,8 @@ A task gets one browser check: the builder's, whose evidence the verifier reuses
      worktree path, never the plan text: workers read their own task;
    - `scripts/ledger state <task> building`.
 3. **Verify.** Post the builder's saved reply, `ledger note <task> --from <worktree> --head "Builder (<tier>),
-<branch>, <sha>"`, dispatch a verifier on that worktree with the task reference and the builder's browser
-   evidence folder (never its claims), and set `verifying`.
+<branch>, <sha>"`. An `express` task with every check PASS goes straight to `passed`. Else dispatch a verifier on
+   that worktree with the task reference and the builder's browser evidence folder (never its claims); set `verifying`.
 4. **Fix.** Post every verdict: `ledger note <task> --from <worktree> --head "Verify round n: PASS|FAIL"`. On any
    FAIL, UNVERIFIED, MISSES, or UNJUDGED, send those lines back to the builder and set `fixing --round n`. After the
    second failed round, dispatch a planner to rescope; import its plan and set the old task `dropped`.
@@ -161,7 +161,7 @@ When every task is `merged` and the milestone review passes:
 
 - Ask workers for replies of ten lines or fewer, with file paths instead of pasted output. Never retype a reply.
 - If a reply is unclear, ask the worker a follow-up question. Do not open the file yourself.
-- A builder's "done", or the cause it names for a failure, is a claim. Only a verifier's report moves a task forward.
+- A builder's "done" or the cause it names is a claim. Only a verifier's report (the wave check, for `express`) moves a task forward.
 
 ## Helpers
 
