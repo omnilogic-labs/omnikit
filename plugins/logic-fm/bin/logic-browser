@@ -32,8 +32,11 @@
 # field with KEY's value from a dotenv-style file. Agents used to build
 # `fill <ref> "$(grep '^KEY=' .env | cut -d= -f2- | tr -d ...)"` for this; the
 # nested quotes break, and Claude Code holds a command it cannot parse for a
-# person's approval, which stalls an unattended agent. The value is read here
-# and never printed, and the file is read as text: nothing in it runs.
+# person's approval, which stalls an unattended agent. The file is read as
+# text (nothing in it runs) and the value is kept out of every place another
+# process or a log could read it: it is never printed, never an argument (the
+# CLI gets it on stdin, as the command list `batch` reads), and shell tracing
+# is switched off before it is read.
 set -e
 
 SOURCE="${BASH_SOURCE[0]}"
@@ -303,15 +306,38 @@ _env_value() {
   return "$found"
 }
 
+_json_string() {
+  # Print $1 as a JSON string, with builtins only: no process is given the text.
+  local s="$1" out="" c code i
+  for ((i = 0; i < ${#s}; i++)); do
+    c="${s:i:1}"
+    case "$c" in
+      '"') out+='\"' ;;
+      '\') out+='\\' ;;
+      *)
+        printf -v code '%d' "'$c"
+        if [ "$code" -ge 0 ] && [ "$code" -lt 32 ]; then
+          printf -v c '\\u%04x' "$code"
+        fi
+        out+="$c"
+        ;;
+    esac
+  done
+  printf '"%s"' "$out"
+}
+
 # Everything before `fill-env` is global flags and everything after KEY is
-# passed on, so `--session s` works on either side. _tail carries the value to
-# the exec line as `-- <value>`: the guards below never see it, and a value
-# that looks like a flag stays text.
-_tail=()
+# passed on, so `--session s` works on either side. The fill is sent as a
+# one-command list on stdin (`batch`), because any user can read a process's
+# arguments with ps. --omit-command keeps `--json` from echoing the list.
+_fill_json=""
 _n=0
 for _a in "$@"; do
   [ "$_a" = "--" ] && break
   if [ "$_a" = "fill-env" ]; then
+    # A traced shell (bash -x, or xtrace passed down in SHELLOPTS) prints every
+    # line it runs with its values filled in: no tracing from here to the end.
+    { set +x; } 2> /dev/null
     _before=("${@:1:_n}")
     _rest=("${@:_n+2}")
     _ref="${_rest[0]-}" _file="${_rest[1]-}" _key="${_rest[2]-}"
@@ -332,9 +358,9 @@ for _a in "$@"; do
       echo "logic-browser: fill-env found $_key empty in $_file" >&2
       exit 1
     fi
-    set -- ${_before[@]+"${_before[@]}"} fill "$_ref" "${_rest[@]:3}"
-    _tail=(-- "$_value")
+    _fill_json="[[\"fill\",$(_json_string "$_ref"),$(_json_string "$_value")]]"
     unset _value
+    set -- ${_before[@]+"${_before[@]}"} batch --bail --omit-command "${_rest[@]:3}"
     break
   fi
   _n=$((_n + 1))
@@ -389,4 +415,10 @@ if [ "$_merged" = 0 ]; then
 fi
 
 # `--headed false` overrides "headed": true from any config file; env is cleared above.
-exec "$AB" --headed false ${_argv[@]+"${_argv[@]}"} ${_tail[@]+"${_tail[@]}"}
+if [ -n "$_fill_json" ]; then
+  # fill-env: the command list, with the value in it, goes in on stdin.
+  set +e
+  printf '%s' "$_fill_json" | "$AB" --headed false ${_argv[@]+"${_argv[@]}"}
+  exit "${PIPESTATUS[1]}"
+fi
+exec "$AB" --headed false ${_argv[@]+"${_argv[@]}"}

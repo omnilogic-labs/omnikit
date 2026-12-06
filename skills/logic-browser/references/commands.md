@@ -112,7 +112,7 @@ logic-browser fill-env @e5 /work/app/.env ADMIN_EMAIL
 logic-browser fill-env @e6 /work/app/.env ADMIN_PASSWORD
 ```
 
-`fill-env <ref> <env-file> <KEY>` takes the last `KEY=` line (with or without `export`), drops one pair of surrounding quotes or a trailing ` # comment`, and fills the field; it never prints the value, and stops with an error when the file or the key is missing or the value is empty. Do not read the file with a `grep | cut | tr` pipeline inside `"$(...)"`: the nested quotes break. For a saved login, use the vault:
+`fill-env <ref> <env-file> <KEY>` takes the last `KEY=` line (with or without `export`), drops one pair of surrounding quotes or a trailing ` # comment`, and fills the field; it never prints the value or passes it as a process argument (the CLI gets it on stdin), and stops with an error when the file or the key is missing or the value is empty. Do not read the file with a `grep | cut | tr` pipeline inside `"$(...)"`: the nested quotes break. For a saved login, use the vault:
 
 ```bash
 logic-browser auth save my-app --url https://app.example.com/login \
