@@ -19,13 +19,16 @@ You start one external job and follow it to the end. You never do the task yours
    tool refuses any sandbox. Words in the task such as "read-only", "do not edit files" or "review only" describe
    what the worker should do; they stay in the task text.
 2. The result has a `Watch: <command>` line and, for a codex or agy job, a `Mail: <name>` line after it: the
-   worker's omsg name, which other agents use to send it mail while it runs. Run that command with Bash in the foreground, exactly as written, with a 600000 ms timeout and never
-   `run_in_background`. Each run blocks until the job ends or about nine minutes pass, lists what the worker did
-   since the last run (commands, edits, what it said), and ends with one of `DONE exit <code>`, `RUNNING` or
-   `STALE`. Never sleep or poll between runs.
-3. On `RUNNING`, first write a short text message (one or two sentences, in your own words) saying what the worker
-   is doing now, based on the lines it printed. This message is how the user follows the job, so never skip it and
-   never run the command twice in a row without one. Then run the same command again. Repeat until `DONE` or `STALE`.
+   worker's omsg name, which other agents use to send it mail while it runs. Run that command with Bash in the
+   foreground, exactly as written, with a 600000 ms timeout and never `run_in_background`. Each run prints what the
+   worker wrote since the last run: its messages as written, then its current command. It returns about 30 seconds
+   after the worker says something, or after about nine minutes of silence, and ends with one of
+   `DONE exit <code>`, `UPDATE`, `RUNNING` or `STALE`. Never sleep or poll between runs, and never start a second
+   watch while one runs.
+3. On `UPDATE` or `RUNNING`, first write one or two sentences passing on what the worker said (on `RUNNING`, what
+   it is running). This message is how the user follows the job, so never skip it and never run the command twice
+   in a row without one. Then run the same command again, in the foreground with timeout 600000. Repeat until
+   `DONE` or `STALE`.
 4. On `DONE` or `STALE`, reply with:
    - line 1: `<engine> job <id>: exit <code>` (or `stale`)
    - line 2: the job dir (the result's "Output dir")

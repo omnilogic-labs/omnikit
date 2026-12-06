@@ -45,6 +45,7 @@ function world(on: On, options: WorldOptions = {}) {
   const toasts: string[] = [];
   const omsg: string[][] = [];
   const shells: string[] = [];
+  const reads: { path: string; offset: number; as?: string }[] = [];
   on("session.id", async () => ({ value: SESSION }));
   on("session.root", async () => ({ value: "/repo" }));
   on("session.start", async (_$, e) => ({ cwd: e.cwd }));
@@ -110,15 +111,32 @@ function world(on: On, options: WorldOptions = {}) {
     files.set(key(e.path), e.text);
     return { value: undefined };
   });
+  // A range read answers that range of the file's UTF-8 bytes, as the engine does.
   on("fs.read", async (_$, e) => {
     const text = files.get(key(e.path));
     if (text === undefined) return { deny: `ENOENT ${e.path}` };
-    return { value: text };
+    if (e.offset === undefined && e.length === undefined && e.as !== "bytes")
+      return { value: text };
+    reads.push({ path: key(e.path), offset: e.offset ?? 0, as: e.as });
+    const all = new TextEncoder().encode(text);
+    const start = e.offset ?? 0;
+    const part = all.subarray(start, e.length === undefined ? undefined : start + e.length);
+    if (e.as === "bytes") {
+      let bin = "";
+      for (const b of part) bin += String.fromCharCode(b);
+      return { value: { base64: btoa(bin) } };
+    }
+    return { value: new TextDecoder().decode(part) };
   });
   on("fs.stat", async (_$, e) => {
     const mtime = options.mtimes?.get(key(e.path));
     if (mtime !== undefined) {
       return { value: { kind: "file" as const, size: 0, mtimeMs: mtime, isLink: false } };
+    }
+    const text = files.get(key(e.path));
+    if (text !== undefined) {
+      const size = new TextEncoder().encode(text).length;
+      return { value: { kind: "file" as const, size, mtimeMs: 0, isLink: false } };
     }
     if (key(e.path) !== "/repo") return { deny: `ENOENT ${e.path}` };
     return { value: { kind: "dir" as const, size: 0, mtimeMs: 0, isLink: false } };
@@ -140,7 +158,7 @@ function world(on: On, options: WorldOptions = {}) {
     state.jobs = e.value as WorkerJob[];
     return next(e);
   });
-  return { files, bash, timeouts, toasts, state, omsg, shells };
+  return { files, bash, timeouts, toasts, state, omsg, shells, reads };
 }
 
 test("a fake job moves from running to done when exit appears", async ($, on) => {
@@ -167,7 +185,8 @@ test("a fake job moves from running to done when exit appears", async ($, on) =>
   await clock.advance(1_000);
   const [mid] = w.state.jobs;
   expect(mid?.status).toBe("running");
-  expect(mid?.lines).toBe(2);
+  expect(mid?.bytes).toBe(16);
+  expect(mid?.lastLine).toBe('{"n":2}');
 
   w.files.set(`${job?.dir}/last.txt`, "fake worker finished: SENTINEL-42\n");
   w.files.set(`${job?.dir}/exit`, "0\n");
@@ -192,7 +211,7 @@ test("on Windows with WSL the job dir is made by Git Bash, under %TEMP%", async 
   expect(w.shells.length).toBeGreaterThan(0);
   expect(new Set(w.shells)).toEqual(new Set([GIT_BASH]));
   // One path that $.fs, Git Bash and native programs all read.
-  expect(job?.dir).toBe(`${WIN_TEMP}/omnilogic-labs/workers/${SESSION}/${job?.id}`);
+  expect(job?.dir).toBe(`${WIN_TEMP}/logic-fm/workers/${SESSION}/${job?.id}`);
   expect(w.files.get(key(`${job?.dir}/task.txt`))).toBe("x");
   expect(w.bash[0]).toContain(`'${job?.dir}'`);
   expect(String(started.result)).toContain(`/hooks/watch-worker.sh' '${job?.dir}'`);
@@ -281,26 +300,89 @@ test("the band summarizes codex item.completed lines", async ($, on) => {
   await ui.unmount();
 });
 
-test("the workers pane tails the stream with status", async ($, on) => {
-  const clock = mock.clock(on, { now: 1_000 });
-  const w = world(on);
-  await $.tool.call({ tool: TOOL, task: "x", engine: "fake", ...RUNNER });
-  const [job] = w.state.jobs;
-  w.files.set(`${job?.dir}/stream.jsonl`, '{"n":1}\n{"n":2}\n');
-  w.files.set(`${job?.dir}/exit`, "0\n");
-  await clock.advance(1_000);
-  const ui = await $.ui.mount({
+const CODEX_LINES = [
+  '{"type":"item.completed","item":{"type":"agent_message","text":"Reading the plan."}}',
+  '{"type":"item.started","item":{"type":"command_execution","command":"/bin/bash -lc \'cargo test\'","exit_code":null}}',
+  '{"type":"item.completed","item":{"type":"command_execution","command":"/bin/bash -lc \'cargo test\'","exit_code":0}}',
+  '{"type":"item.completed","item":{"type":"agent_message","text":"Tests pass."}}',
+];
+
+const pane = ($: Engine, view: { agentId?: string } = {}) =>
+  $.ui.mount({
     plugin: "logic-fm",
     surface: "terminal",
     component: "Pane",
     requestId: "workers",
-    props: { title: "Workers" } as never,
+    props: { title: "Workers", view } as never,
   });
+
+test("the workers pane shows a finished job's feed with status", async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000 });
+  const w = world(on);
+  await $.tool.call({ tool: TOOL, task: "x", engine: "codex", ...RUNNER });
+  const [job] = w.state.jobs;
+  w.files.set(`${job?.dir}/stream.jsonl`, CODEX_LINES.join("\n") + "\n");
+  w.files.set(`${job?.dir}/exit`, "0\n");
+  await clock.advance(1_000);
+  const ui = await pane($);
+  await clock.settle();
   const text = JSON.stringify(await ui.drawn());
   expect(text).toContain("done");
   expect(text).toContain("exit 0");
-  expect(text).toContain('{\\"n\\":2}');
+  expect(text).toContain("said: Reading the plan.");
+  expect(text).toContain("ran: cargo test (exit 0");
+  expect(text).toContain("said: Tests pass.");
+  expect(text).toContain("last: cargo test (exit 0) · 1 commands, 0 edits");
   await ui.unmount();
+});
+
+test("a running job's stream is parsed only while someone looks at it", async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000 });
+  const w = world(on);
+  const session = mock.session(on);
+  await $.tool.call({ tool: TOOL, task: "x", engine: "codex", ...RUNNER });
+  const [job] = w.state.jobs;
+  expect(job?.agentId).toBe(RUNNER.agentId);
+  const stream = `${job?.dir}/stream.jsonl`;
+  w.files.set(stream, CODEX_LINES.slice(0, 2).join("\n") + "\n");
+
+  // On the main conversation with no pane: no byte reads, no feed, no notice.
+  const main = await band($, {});
+  await clock.advance(3_000);
+  await clock.settle();
+  expect(w.reads.filter((r) => r.as === "bytes")).toHaveLength(0);
+  expect(session.appended().filter((r) => r.agentId !== undefined)).toHaveLength(0);
+  await main.unmount();
+
+  // The person opens the runner's transcript: its feed arrives there as notices.
+  const looking = await band($, { agentId: RUNNER.agentId });
+  await clock.advance(1_000);
+  await clock.settle();
+  const notices = () =>
+    session
+      .appended()
+      .filter((r) => r.agentId === RUNNER.agentId)
+      .map((r) => r.message as { type: string; name?: string; content: { text: string }[] });
+  expect(notices()).toHaveLength(1);
+  expect(notices()[0]?.type).toBe("system");
+  expect(notices()[0]?.name).toBe("logic-fm.worker");
+  expect(notices()[0]?.content[0]?.text).toContain("said: Reading the plan.");
+  expect(notices()[0]?.content[0]?.text).toContain("running: cargo test");
+
+  // Only new lines are read, from the saved offset; a quiet tick adds nothing.
+  w.files.set(stream, CODEX_LINES.join("\n") + "\n");
+  await clock.advance(1_000);
+  await clock.settle();
+  await clock.advance(1_000);
+  await clock.settle();
+  expect(notices()).toHaveLength(2);
+  const second = notices()[1]?.content[0]?.text ?? "";
+  expect(second).toContain("said: Tests pass.");
+  expect(second).not.toContain("Reading the plan.");
+  const offsets = w.reads.filter((r) => r.as === "bytes").map((r) => r.offset);
+  expect(offsets[0]).toBe(0);
+  expect(offsets.at(-1)).toBeGreaterThan(0);
+  await looking.unmount();
 });
 
 test("a call from the main loop is denied and points at the external-runner agent", async ($, on) => {

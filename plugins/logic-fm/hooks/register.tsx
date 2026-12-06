@@ -1,7 +1,7 @@
 import { atom, read, update } from "claude-code";
 import type { EngineInterface, Register } from "claude-code";
 
-import type { MailBand, WorkerEngine, WorkerJob } from "../types";
+import type { MailBand, WorkerEngine, WorkerFeed, WorkerJob } from "../types";
 import {
   ARTIFACT_URL,
   MAIL_MAX,
@@ -20,6 +20,16 @@ import { headedDenial, headedLaunch, launchDenial, rawLaunch } from "./launch-gu
 import { looksUnclosed, removalDenial, removalStall, unclosedDenial } from "./stall-guard";
 import { SWEEP_EVERY_MS, sweepable, sweptNote, sweptNotice, type SweepAgent } from "./sweep";
 import { idleLanes, jobLines, ledgerLines, sweepPrompt, sweepReport } from "./worker-sweep";
+import {
+  CATCHUP_BYTES,
+  READ_MAX,
+  emptyFeed,
+  itemLine,
+  noticeText,
+  parseLines,
+  splitChunk,
+  statusLine,
+} from "./worker-stream";
 
 // The plugin's name, as .claude-plugin/plugin.json gives it. The tool is listed
 // as mcp__<plugin>__<name>; the tool.call matcher below spells the full name as
@@ -50,6 +60,12 @@ const RUNNER = `${PLUGIN}:external-runner`;
 const TASK_PREVIEW = 80;
 
 const jobs = atom({ plugin: "logic-fm", key: "jobs" } as const, []);
+// Each job's live feed, by job id: parsed only while someone looks at the job.
+const feeds = atom({ plugin: "logic-fm", key: "feeds" } as const, {} as Record<string, WorkerFeed>);
+// Feeds kept, newest jobs first.
+const FEEDS_KEPT = 10;
+// How much of the stream's end the poll reads for the band's last line.
+const TAIL_BYTES = 4096;
 
 type WorkerInput = {
   task?: unknown;
@@ -227,6 +243,95 @@ async function addJob($: EngineInterface, job: WorkerJob): Promise<void> {
   await update($, jobs, (list) => [...list, job].slice(-50));
 }
 
+async function streamSize($: EngineInterface, path: string): Promise<number | null> {
+  try {
+    const st = await $.fs.stat(path);
+    return st.kind === "file" ? st.size : null;
+  } catch {
+    return null;
+  }
+}
+
+// The last complete line of the stream's last TAIL_BYTES: the band's summary.
+async function tailLine($: EngineInterface, path: string, size: number): Promise<string> {
+  const offset = Math.max(0, size - TAIL_BYTES);
+  const text = await $.fs.read(path, { offset, length: size - offset }).catch(() => "");
+  const lines = text.split("\n").filter((l) => l.trim() !== "");
+  return (lines.at(-1) ?? "").slice(0, 200);
+}
+
+// Whether someone looks at the job now: its runner's transcript is on screen,
+// or the /workers pane is open on it.
+async function looking($: EngineInterface, job: WorkerJob): Promise<boolean> {
+  if (job.agentId !== null && viewed === job.agentId) return true;
+  const shown = await read($, jobs);
+  if ((selected ?? shown.at(-1)?.id) !== job.id) return false;
+  const panes = await $.ui.panes().catch(() => []);
+  return panes.some((p) => p.id === PANE && p.isPlaced);
+}
+
+// One tick at a time per job.
+const feeding = new Set<string>();
+
+// Parses what the job's stream added since its feed's offset (one bounded
+// read), and when the runner's transcript is on screen sends the new items
+// there as one notice the model never reads. A first look at a long stream
+// starts CATCHUP_BYTES from its end.
+async function feedTick($: EngineInterface, job: WorkerJob): Promise<void> {
+  if (feeding.has(job.id)) return;
+  feeding.add(job.id);
+  try {
+    const path = `${job.dir}/stream.jsonl`;
+    const size = await streamSize($, path);
+    if (size === null) return;
+    let feed = (await read($, feeds))[job.id] ?? emptyFeed(Math.max(0, size - CATCHUP_BYTES));
+    if (feed.offset > size) feed = emptyFeed(0);
+    if (feed.offset < size) {
+      const length = Math.min(READ_MAX, size - feed.offset);
+      const got = await $.fs.read(path, { as: "bytes", offset: feed.offset, length });
+      const bytes = (Uint8Array as unknown as { fromBase64: (s: string) => Uint8Array }).fromBase64(
+        got.base64
+      );
+      const chunk = splitChunk(bytes, feed.offset, feed.aligned);
+      feed = parseLines(
+        { ...feed, offset: chunk.offset, aligned: chunk.aligned },
+        job.engine,
+        chunk.lines,
+        await $.clock.now()
+      );
+    }
+    if (job.agentId !== null && viewed === job.agentId) {
+      const notice = noticeText(`${job.engine} job ${job.id}`, feed, await $.clock.now());
+      if (notice !== null) {
+        feed = { ...feed, shown: notice.shown };
+        await $.session
+          .append({
+            agentId: job.agentId,
+            message: {
+              type: "system",
+              name: "logic-fm.worker",
+              content: [{ type: "text", text: notice.text }],
+            },
+          })
+          .catch(() => undefined);
+      }
+    }
+    const kept = new Set((await read($, jobs)).slice(-FEEDS_KEPT).map((j) => j.id));
+    const before = (await read($, feeds))[job.id];
+    if (before !== undefined && JSON.stringify(before) === JSON.stringify(feed)) return;
+    await update($, feeds, (all) => {
+      const next: Record<string, WorkerFeed> = {};
+      for (const [id, f] of Object.entries(all)) if (kept.has(id)) next[id] = f;
+      next[job.id] = feed;
+      return next;
+    });
+  } catch {
+    // Quiet: the next tick tries again.
+  } finally {
+    feeding.delete(job.id);
+  }
+}
+
 function poll($: EngineInterface, id: string): void {
   if (timers.has(id)) return;
   const timer = $.clock.every(POLL_MS, () => {
@@ -237,11 +342,15 @@ function poll($: EngineInterface, id: string): void {
         timers.delete(id);
         return;
       }
-      const stream = (await readText($, `${job.dir}/stream.jsonl`)) ?? "";
-      const lines = stream.split("\n").filter(Boolean);
+      // A stat each tick; the stream's end is read only when it grew.
+      const path = `${job.dir}/stream.jsonl`;
+      const size = (await streamSize($, path)) ?? 0;
+      const grown =
+        size === job.bytes ? {} : { bytes: size, lastLine: await tailLine($, path, size) };
       const exitText = await readText($, `${job.dir}/exit`);
       const now = await $.clock.now();
       const exitCode = exitText === null ? null : Number(exitText.trim());
+      if (await looking($, job)) await feedTick($, job);
 
       if (exitCode === null) {
         // A job from a process that died (a resumed session) never writes exit.
@@ -249,8 +358,7 @@ function poll($: EngineInterface, id: string): void {
         const staleAfterMs = (job.timeoutSec + 60) * 1000;
         if (now - job.startedAt > staleAfterMs) {
           await patchJob($, id, {
-            lines: lines.length,
-            lastLine: (lines.at(-1) ?? "").slice(0, 200),
+            ...grown,
             status: "failed",
             error: "stale: no exit file past the timeout",
             endedAt: now,
@@ -259,17 +367,13 @@ function poll($: EngineInterface, id: string): void {
           timers.delete(id);
           return;
         }
-        await patchJob($, id, {
-          lines: lines.length,
-          lastLine: (lines.at(-1) ?? "").slice(0, 200),
-        });
+        if (size !== job.bytes) await patchJob($, id, grown);
         return;
       }
 
       const failed = !Number.isFinite(exitCode) || exitCode !== 0;
       await patchJob($, id, {
-        lines: lines.length,
-        lastLine: (lines.at(-1) ?? "").slice(0, 200),
+        ...grown,
         exitCode: Number.isFinite(exitCode) ? exitCode : null,
         status: failed ? "failed" : "done",
         error: failed ? `exit ${exitText?.trim() ?? "?"}` : null,
@@ -616,7 +720,7 @@ export const register: Register = (on) => {
     });
     await $.command.register({
       name: "workers",
-      description: "Show external worker jobs and tail the newest one's output",
+      description: "Show external worker jobs and the newest one's live feed",
       argumentHint: "[job id]",
     });
     for (const job of await read($, jobs)) if (job.status === "running") poll($, job.id);
@@ -701,9 +805,11 @@ export const register: Register = (on) => {
         </Box>
       );
     }
-    const stream = (await readText($, `${job.dir}/stream.jsonl`)) ?? "";
-    const room = Math.max(1, Math.min(TAIL_LINES, (e.viewport?.rows ?? 24) - 5));
-    const tail = stream.split("\n").filter(Boolean).slice(-room);
+    // A running job's feed moves with the poll; a finished one's is caught up here.
+    const feed = (await read($, feeds))[job.id];
+    if (job.status !== "running") void feedTick($, job);
+    const room = Math.max(1, Math.min(TAIL_LINES, (e.viewport?.rows ?? 24) - 6));
+    const tail = (feed?.items ?? []).slice(-room);
     const now = await $.clock.now();
     const code = job.status === "running" ? "" : ` (exit ${job.exitCode ?? "?"})`;
     return (
@@ -716,10 +822,27 @@ export const register: Register = (on) => {
         {list.length > 1 && (
           <Text dimColor>jobs: {list.map((j) => j.id).join(" ")} (/workers &lt;id&gt;)</Text>
         )}
+        {feed !== undefined && <Text>{statusLine(feed, job.endedAt ?? now)}</Text>}
         {tail.length === 0 && <Text dimColor>No output yet.</Text>}
-        {tail.map((l, i) => (
-          <Text key={`${job.lines}-${i}`} dimColor>
-            {l.slice(0, 200)}
+        {tail.map((item, i) => (
+          <Text key={`${feed?.seq ?? 0}-${i}`} dimColor={item.kind !== "say"}>
+            {itemLine(item)}
+          </Text>
+        ))}
+      </Box>
+    );
+  });
+
+  // A worker feed notice in the runner's transcript: every line, not just the first.
+  on("ui.render", { plugin: "logic-fm", component: "worker" }, async ($, e) => {
+    const { Box, Text } = $.ui.resolve(e);
+    const [head = "", ...rest] = e.props.text.split("\n");
+    return (
+      <Box flexDirection="column">
+        <Text dimColor>{head}</Text>
+        {rest.map((l, i) => (
+          <Text key={String(i)} dimColor={!l.startsWith("  said: ")}>
+            {l}
           </Text>
         ))}
       </Box>
@@ -861,8 +984,9 @@ export const register: Register = (on) => {
       task: task.slice(0, 200),
       dir,
       taskId: null,
+      agentId: e.agentId ?? null,
       timeoutSec,
-      lines: 0,
+      bytes: 0,
       lastLine: "",
       status: "running",
       exitCode: null,
@@ -917,8 +1041,8 @@ export const register: Register = (on) => {
       result:
         `Started ${engine} job ${id} as background task ${taskId ?? "(none)"} in ${cwd}. ` +
         `Output dir: ${dir}.${await staleWarning($)} Now run the Watch command with Bash, passing timeout: 600000 so it stays in the foreground. It returns ` +
-        `after up to nine minutes, or as soon as the job ends: after each RUNNING, write one or two sentences on what the worker is doing, ` +
-        `then run it again; reply only once it prints DONE or STALE. ` +
+        `about 30 seconds after the worker says something, after up to nine minutes of silence, or as soon as the job ends: after each UPDATE or ` +
+        `RUNNING, write one or two sentences passing on what the worker said, then run it again; reply only once it prints DONE or STALE. ` +
         `Watch: ${watchCommand($.plugin.root, dir)}${mailLine}`,
     };
   }).catch(() => ({
