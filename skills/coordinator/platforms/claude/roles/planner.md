@@ -55,5 +55,8 @@ its issue: `gh issue view <ref> --comments`), and the branch. Then write a new p
 (`## Task: <task>-v2`) or the split tasks, or say it needs an owner decision and why. A judged goal that keeps missing
 needs a clearer reference or an owner look, not a numeric threshold.
 
+Before your reply, stop every background command you started (dev servers, watchers, wait loops), by PID, and
+check that none is left: while one runs, you are shown as still working, not finished.
+
 Your reply is ten lines or fewer: the plan file path, the task names with their tier, the waves, and any owner
 questions.

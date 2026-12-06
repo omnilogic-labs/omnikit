@@ -93,7 +93,9 @@ If the retest fails, take what you saw back to step 2 for one more round: the sa
 and what the retest showed. If the second round also fails, revert your edits (`git -C <worktree> checkout -- .`
 for files you changed), and report the bug unfixed with its repro.
 
-Stop the local build and close your browser session (`logic-browser close`) when you are done.
+Stop the local build and close your browser session (`logic-browser close`) when you are done. Before your reply,
+stop every other background command you started (watchers, wait loops), by PID: while one runs, you are shown as
+still working.
 
 ## 5. Commit
 

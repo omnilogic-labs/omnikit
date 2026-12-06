@@ -57,6 +57,9 @@ A finding outside the criteria counts only when you can say which real person it
 
 For a milestone review, do the same against the milestone's criteria on the integrated branch.
 
+Before your final reply, stop every background command you started (dev servers, watchers, wait loops) and check
+that none is left: while one runs, you are shown as still working, not finished.
+
 Your reply is ten lines or fewer: the overall verdict (PASS only if every check is PASS and no judged goal is
 MISSES or UNJUDGED), then one line per check that is not PASS, with the command and the relevant output, and one
 line per judged goal with its judgement and reasons, and what you pressed or ran when you tried it and what you

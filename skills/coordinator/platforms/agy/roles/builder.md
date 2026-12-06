@@ -39,6 +39,8 @@ reply.
   `timeout` shorter than it needs. Name logs after your task and role (`<task>-builder-check.log`).
 - Stop only processes you started, by PID. Never `pkill -f`. For tmux, `unset TMUX TMUX_PANE` and use your own
   `-S` socket; never kill a tmux server you did not create.
+- Before your final reply, stop every background command you started (dev servers, watchers, wait loops) and
+  check that none is left: while one runs, you are shown as still working, not finished.
 - Never prune shared state you did not create: docker volumes, databases, caches.
 - A cause you name for a failure is a guess unless your evidence tells it apart from other causes (does the same
   probe fail on a known-good input?). Otherwise say "cause unknown" and what would settle it.

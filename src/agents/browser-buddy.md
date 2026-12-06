@@ -34,7 +34,7 @@ The caller sends a brief: URL, goal, flows, login, what counts as done, and what
 4. If a page misbehaves, run `console` and `errors` and quote the evidence. Clear them (`console --clear`, `errors --clear`) between cases.
 5. Take screenshots with `--screenshot-format jpeg` and a descriptive file name. Read them before making any visual claim.
 6. Keep going after a failure unless it blocks everything. For forms, test one valid and one invalid input. Run `logic-browser skills get dogfood` first for open-ended "find what's broken" tasks.
-7. Run `logic-browser close` in the same session. Do this on every exit path, success or failure, before writing the report. Delete any auth state file you saved.
+7. Run `logic-browser close` in the same session. Do this on every exit path, success or failure, before writing the report. Delete any auth state file you saved, and stop every background command you started (a wait loop, a watcher), by PID: while one runs, you are shown as still working.
 
 ## Rules
 
