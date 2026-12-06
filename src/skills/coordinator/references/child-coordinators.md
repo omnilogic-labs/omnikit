@@ -6,13 +6,14 @@ are the limit, or when work must be proven on another platform.
 
 ## Who does what
 
-| Parent                                                    | Child                                                       |
-| --------------------------------------------------------- | ----------------------------------------------------------- |
-| plans, imports, assigns every task                        | takes only the tasks the parent assigns                     |
-| integrates each passed task into the wave; owns the base  | integrates each passed task into its batch branch           |
-| `ledger import`, `land`, `now`, `merged`, `dropped`       | `ledger state` and `note` for its own tasks, up to `passed` |
+| Parent                                                         | Child                                                       |
+| -------------------------------------------------------------- | ----------------------------------------------------------- |
+| plans, imports, assigns every task                             | takes only the tasks the parent assigns                     |
+| integrates each passed task into the wave; owns the base       | integrates each passed task into its batch branch           |
+| `ledger import`, `land`, `now`, `merged`, `dropped`            | `ledger state` and `note` for its own tasks, up to `passed` |
 | rescopes after two failed fix attempts or two blocked attempts | sends the task back for rescope at the same trigger         |
-| watches the child; takes tasks back when it goes silent   | reports every event; pushes branches as it goes             |
+| watches the child; takes tasks back when it goes silent        | reports every event; pushes branches as it goes             |
+| keeps one ready task queued per child lane, base in place      | starts the queued task as soon as a lane frees              |
 
 The child's task checks run on its own machine. Each machine claims tasks in the ledger with a lane note
 (`lane: <machine>`), so `ledger status` shows who holds what.
@@ -56,7 +57,8 @@ When the child has been silent past the limit (three hours by default) and its b
 
 1. Send one message asking for status.
 2. If an hour passes with still no answer, set the child's tasks back to `planned` with a note "taken back from
-   <machine>: silent since <time>". Continue them on the parent's lanes from their pushed branches.
+   <machine>: silent since <time>". The state change prints each task's pushed branch; continue each one on the
+   parent's lanes from that branch (SKILL.md, Stopping).
 
 ## Landing
 

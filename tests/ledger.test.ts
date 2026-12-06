@@ -835,3 +835,66 @@ test("a file ledger groups tasks under goal headings, counts them, and regroups 
   expect(out).toContain("goal speed: open 1, merged 0, dropped 0\n");
   expect(out).toContain("goal docs: open 2, merged 0, dropped 0\n");
 });
+
+test("building warns of files shared with a task in building, naming that task", () => {
+  writeFileSync(join(root, "repo/.agents/coordinator.md"), "- Ledger: file\n");
+  const plan = join(root, "plan.md");
+  writeFileSync(
+    plan,
+    PLAN("- **Goal:** Do alpha\n- **Files:** `src/a/{x,y}.rs`, `docs/`") +
+      "\n## Task: beta\n\n- **Goal:** Do beta\n- **Files:** new `src/a/y.rs`, `docs/guide.md`\n" +
+      "\n## Task: gamma\n\n- **Goal:** Do gamma\n- **Files:** `src/b.rs`\n"
+  );
+  expect(ledger(["import", plan]).code).toBe(0);
+  expect(ledger(["state", "alpha", "building"]).err).not.toContain("warning");
+  const r = ledger(["state", "beta", "building"]);
+  expect(r.code).toBe(0);
+  expect(r.err).toContain("warning: beta shares files with alpha (building): docs, src/a/y.rs");
+  expect(ledger(["state", "gamma", "building"]).err).not.toContain("warning");
+});
+
+test("stopped records the pushed branch, and close passes a task in four lines", () => {
+  const repo = join(root, "repo");
+  git(root, "init", "-q", "--bare", "origin.git");
+  git(repo, "checkout", "-q", "-b", "main");
+  git(repo, "config", "user.name", "t");
+  git(repo, "config", "user.email", "t@example.com");
+  git(repo, "commit", "-q", "--allow-empty", "-m", "base");
+  git(repo, "remote", "add", "origin", join(root, "origin.git"));
+  git(repo, "push", "-q", "origin", "main");
+  writeFileSync(
+    join(repo, ".agents/coordinator.md"),
+    "- Ledger: file\n- Base branch: main\n- Evidence: echo run 7 PASS on {sha}\n" +
+      "- Release: echo {task} > ../released.txt\n"
+  );
+  writeFileSync(join(root, "plan.md"), PLAN("- **Goal:** Do alpha"));
+  expect(ledger(["import", join(root, "plan.md")]).code).toBe(0);
+  const wt = join(root, "wt-alpha");
+  git(repo, "worktree", "add", "-q", "-b", "wave/alpha", wt);
+  git(wt, "commit", "-q", "--allow-empty", "-m", "one");
+  git(wt, "commit", "-q", "--allow-empty", "-m", "two");
+  git(wt, "push", "-q", "origin", "wave/alpha");
+  const sha = git(wt, "rev-parse", "HEAD");
+  const r = ledger(["state", "alpha", "stopped"]);
+  expect(r.code).toBe(0);
+  const line = `Resume from origin/wave/alpha at ${sha.slice(0, 10)} (2 commits); do not reset it.`;
+  expect(r.out).toBe(`${line}\n`);
+  expect(readFileSync(join(repo, ".agents/ledger.md"), "utf8")).toContain(
+    `alpha: Branch\n\n${line}\n`
+  );
+
+  const reply = git(wt, "rev-parse", "--path-format=absolute", "--git-path", "ledger-reply.md");
+  writeFileSync(reply, "Done.\n");
+  const c = ledger(["close", "alpha", wt]);
+  expect(c.code).toBe(0);
+  const lines = c.out.trimEnd().split("\n");
+  expect(lines.length).toBeLessThanOrEqual(5);
+  expect(lines[0]).toBe(`alpha passed: wave/alpha at ${sha.slice(0, 7)}`);
+  expect(lines[1]).toBe(`evidence: run 7 PASS on ${sha}`);
+  expect(lines[3]).toBe("lane: released");
+  expect(existsSync(`${reply}.posted`)).toBe(true);
+  expect(readFileSync(join(root, "released.txt"), "utf8")).toBe("alpha\n");
+  const log = readFileSync(join(repo, ".agents/ledger.md"), "utf8");
+  expect(log).toContain(`Done.\n\nEvidence: run 7 PASS on ${sha}\n`);
+  expect(ledger(["status"]).out).toContain("passed: alpha (fast)\n");
+});

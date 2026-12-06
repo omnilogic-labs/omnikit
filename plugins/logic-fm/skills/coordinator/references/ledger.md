@@ -35,7 +35,11 @@ the run, so `regroup` can move them.
 |                                                 | under its goal, with labels and "blocked by" links; skips names that already exist    |
 | `regroup <goal\|#n\|run> <task...>`             | moves existing tasks (names or numbers) under a goal, opening it under the run when   |
 |                                                 | missing; `run` moves issues under the run and labels them `goal`                      |
-| `state <task> <state> [--round n]`              | swaps the `state:` label (silent); `merged` and `dropped` close the issue             |
+| `state <task> <state> [--round n]`              | swaps the `state:` label; `merged` and `dropped` close the issue; `building` warns of |
+|                                                 | Files shared with a task in `building` or `fixing`; `stopped` and `planned` post and  |
+|                                                 | print the task branch's pushed sha and commits ahead of base                          |
+| `close <task> <worktree> [--head TEXT]`         | a passed task in one call: the `Evidence` command, the saved reply (moved aside),     |
+|                                                 | `passed`, the `Release` command; prints four lines                                    |
 | `note <task\|run> <file\|-> [--head TEXT]`      | a comment: a delegate report, a verdict, a blocked reason                             |
 | `note <task\|run> --from <path> [--head TEXT]`  | a comment from a saved reply file or worktree directory (see Writing cheaply)         |
 | `owner <task\|run> <file\|-> --by WHO [--date]` | a comment quoting the owner's exact words on the task (or run) they are about         |
@@ -55,8 +59,9 @@ pass `--run <n>` on every call, or set `LEDGER_RUN`. Each coordinator touches on
 
 ## States
 
-`planned`, `building`, `verifying`, `fixing` (with `--round n`), `passed`, `blocked`, `merged`, `dropped`.
-`building`: a delegate has it. `passed`: passing evidence covers the task and it can enter wave integration.
+`planned`, `building`, `verifying`, `fixing` (with `--round n`), `passed`, `stopped`, `blocked`, `merged`,
+`dropped`. `building`: a delegate has it. `stopped`: its worker ended before it passed; its work is on its
+branch. `passed`: passing evidence covers the task and it can enter wave integration.
 Initial checks run on the task's final commit. Fix rounds cite new runs for affected checks and plays and prior
 runs for untouched criteria. A fix that only adds evidence files may use its parent commit's full check when
 the repo allows it.

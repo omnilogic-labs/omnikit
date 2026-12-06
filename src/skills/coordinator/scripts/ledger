@@ -16,7 +16,16 @@ set -e
 #                                    as goals
 #   ledger state <task> <state> [--round N]
 #                                    planned building verifying fixing passed
-#                                    blocked merged dropped
+#                                    stopped blocked merged dropped; building
+#                                    warns of Files shared with tasks in
+#                                    building or fixing; stopped and planned
+#                                    record the task branch's pushed sha and
+#                                    commits ahead of base
+#   ledger close <task> <worktree> [--head TEXT]
+#                                    a passed task in one call: the Evidence
+#                                    command, the saved reply posted and moved
+#                                    aside, state passed, the Release command;
+#                                    prints four lines
 #   ledger note <task|run> <file|-|--from PATH> [--head TEXT]
 #                                    a result, as a comment; --from posts the
 #                                    reply the worker saved, then moves it aside
@@ -430,6 +439,7 @@ state:building|fbca04|A delegate is on it
 state:verifying|1d76db|Its wave is under review
 state:fixing|d93f0b|Back with its delegate after a failed review
 state:passed|0e8a16|Checks recorded; waiting for its wave review
+state:stopped|c5def5|Its worker stopped; resume from its branch
 state:blocked|b60205|Waiting on the owner or a credential
 tier:deep|5319e7|Deep-tier delegate
 tier:fast|bfdadc|Fast-tier delegate
@@ -634,7 +644,7 @@ gh_regroup() {
   done
 }
 
-STATES=" planned building verifying fixing passed blocked merged dropped "
+STATES=" planned building verifying fixing passed stopped blocked merged dropped "
 
 gh_state() {
   local n st="$2" round="" rm add cur
@@ -942,7 +952,7 @@ gh_status_text() {
       (($r.body | capture("<!-- ledger:now -->\n(?<x>(?s:.*?))\n<!-- /ledger:now -->").x // "")
         | split("\n") | map(select(length > 0))[:8][] | "  " + .),
       "Wave now: \([$open[] | lbl("wave:")[0] // empty] | sort_by(capture("^(?<p>[^0-9]*)(?<n>[0-9]*)(?<s>.*)$") | [.p, (.n | tonumber? // 0), .s]) | .[0] // "-")",
-      (["building", "verifying", "fixing", "passed"][] as $s
+      (["building", "verifying", "fixing", "passed", "stopped"][] as $s
         | [$open[] | select(.s == $s)] | select(length > 0)
         | "\($s): " + (map(ref) | join(", "))),
       ([$open[] | select(.s == "planned")] as $p
@@ -1155,7 +1165,7 @@ file_status() {
       open++; go[gk]++
     }
     END {
-      n = split("building verifying fixing passed planned blocked", order, " ")
+      n = split("building verifying fixing passed stopped planned blocked", order, " ")
       for (i = 1; i <= n; i++) if (by[order[i]] != "") print order[i] ": " by[order[i]]
       printf "merged: %d, dropped: %d, open: %d\n", done["merged"], done["dropped"], open
       for (i = 1; i <= ng; i++) printf "goal %s: open %d, merged %d, dropped %d\n", goals[i], go[goals[i]], gd[goals[i], "merged"], gd[goals[i], "dropped"]
@@ -1190,13 +1200,20 @@ file_status() {
 # file mode reads: the task's row, its plan section, and its log entries.
 plan_files() { section_get plan < "$FILE" | sed -n 's/^Plan file: //p' | sed "s#^\([^/]\)#$MAIN/\1#"; }
 
+# plan_section <task>: the task's section from the imported plan files.
+plan_section() {
+  local p
+  for p in $(plan_files); do
+    [ -f "$p" ] && awk -v t="$1" '/^## Task:/ { on = ($0 ~ ("^## Task:[[:space:]]*`?" t "`?[[:space:]]*$")); next } /^##? / { on = 0 } on' "$p"
+  done
+  return 0
+}
+
 file_show() {
   local t="${1:?show needs a task}" p
   need_file
   grep "^| $t |" "$FILE" || die "no task named '$t' in $FILE"
-  for p in $(plan_files); do
-    [ -f "$p" ] && awk -v t="$t" '/^## Task:/ { on = ($0 ~ ("^## Task:[[:space:]]*`?" t "`?[[:space:]]*$")); next } /^##? / { on = 0 } on' "$p"
-  done
+  plan_section "$t"
   file_comments "$t" --last "$(echo "$*" | sed -n 's/.*--last \([0-9]*\).*/\1/p' | grep . || echo 1)"
 }
 
@@ -1211,6 +1228,169 @@ file_comments() {
 file_grep() {
   need_file
   grep -in -e "${1:?grep needs a pattern}" "$FILE" $(plan_files) 2> /dev/null | cut -c1-200 | head -n 60 || true
+}
+
+# ------------------------------------------------- dispatch, stop and close
+
+# files_paths: stdin "**Files:**" lines; one path per line: each `quoted` path (or
+# each comma-separated item when none is quoted), with {a,b} expanded.
+files_paths() {
+  local line tok
+  while IFS= read -r line; do
+    line="${line#*Files:\*\*}"
+    if [[ "$line" == *'`'* ]]; then
+      printf '%s\n' "$line" | grep -o '`[^`]*`' | tr -d '`' || true
+    else
+      printf '%s\n' "$line" | tr ',' '\n' | awk 'NF { print $NF }'
+    fi
+  done | while IFS= read -r tok; do expand_braces "$tok"; done \
+    | sed 's#^\./##; s#/\*\*$##; s#/\*$##; s#/$##; s#[.;:)]$##' | grep . | sort -u || true
+}
+
+expand_braces() {
+  local s="$1" pre rest alt post a
+  case "$s" in *'{'*'}'*) ;; *)
+    printf '%s\n' "$s"
+    return
+    ;;
+  esac
+  pre="${s%%\{*}" rest="${s#*\{}"
+  alt="${rest%%\}*}" post="${rest#*\}}"
+  local IFS=,
+  for a in $alt; do expand_braces "$pre$a$post"; done
+}
+
+# overlap <mine>: the stdin paths that share a file or folder with a path in <mine>.
+# A path holding a glob counts as its text before the glob.
+overlap() {
+  awk 'function cut(p,   k) { k = match(p, /[*?[]/); return k ? substr(p, 1, k - 1) : p }
+    function under(a, ga, b) { return index(a, b (ga ? "" : "/")) == 1 }
+    FNR == NR { m[++n] = $0; next }
+    { b = cut($0); gb = (b != $0)
+      for (i = 1; i <= n; i++) { a = cut(m[i]); ga = (a != m[i])
+        if (a == b || under(b, ga, a) || under(a, gb, b)) { print $0; next } } }' "$1" -
+}
+
+# gh_files / file_files: one line per open task: name, state, number, its Files line.
+gh_files() {
+  walk "$(run_number)" | jq -r "$LEAN_DEFS"'select(.state == "OPEN")
+    | "\(tname)\t\(st)\t\(.number)\t\([.body | split("\n")[] | select(test("\\*\\*Files:\\*\\*"))][0] // "")"' \
+    | tr -d '\r'
+}
+
+file_files() {
+  need_file
+  section_get tasks < "$FILE" | awk -F'|' '/^\| / && !/^\| (Task|---) \|/ {
+    t = $2; s = $6; gsub(/^ +| +$/, "", t); split(s, w, " "); print t "\t" w[1] }' \
+    | while IFS=$'\t' read -r t s; do
+      printf '%s\t%s\t%s\t%s\n' "$t" "$s" "$t" "$(plan_section "$t" | grep -m1 '\*\*Files:\*\*' || true)"
+    done
+}
+
+# warn_overlap <task>: name each task in building or fixing that shares a file with it.
+warn_overlap() {
+  local name st num line shared
+  "${MODE/github/gh}_files" > "$TMP/files.tsv"
+  awk -F'\t' -v t="$1" '$1 == t || $3 == t || "#" $3 == t { print $4 }' "$TMP/files.tsv" | files_paths > "$TMP/mine.txt"
+  [ -s "$TMP/mine.txt" ] || return 0
+  while IFS=$'\t' read -r name st num line; do
+    [ "$name" != "$1" ] && [ "$num" != "${1#\#}" ] || continue
+    case "$st" in building | fixing) ;; *) continue ;; esac
+    shared="$(printf '%s\n' "$line" | files_paths | overlap "$TMP/mine.txt" | head -n 5 | paste -sd, - | sed 's/,/, /g')"
+    [ -z "$shared" ] || say "warning: $1 shares files with $name ($st): $shared"
+  done < "$TMP/files.tsv"
+}
+
+# base_branch / task_branch <task>: the settings logic-wt uses.
+base_branch() {
+  local b
+  b="$(cfg 'base branch')"
+  echo "${b:-$(git -C "$MAIN" symbolic-ref --quiet --short HEAD || echo main)}"
+}
+task_branch() {
+  local p
+  p="$(cfg 'branch prefix')"
+  echo "${p:-wave/}$1"
+}
+
+# branch_line <task>: where a stopped task's work is: the pushed branch tip and its
+# commits ahead of base, or a warning that the work is only on this machine.
+branch_line() {
+  local b base sha n
+  b="$(task_branch "$1")"
+  base="$(base_branch)"
+  sha="$(git -C "$MAIN" ls-remote origin "refs/heads/$b" 2> /dev/null | cut -f1)"
+  if [ -n "$sha" ]; then
+    git -C "$MAIN" cat-file -e "$sha^{commit}" 2> /dev/null || git -C "$MAIN" fetch -q origin "refs/heads/$b" 2> /dev/null || true
+    n="$(git -C "$MAIN" rev-list --count "$base..$sha" 2> /dev/null || echo "an unknown number of")"
+    echo "Resume from origin/$b at ${sha:0:10} ($n commits); do not reset it."
+  elif sha="$(git -C "$MAIN" rev-parse -q --verify "refs/heads/$b^{commit}" 2> /dev/null)"; then
+    n="$(git -C "$MAIN" rev-list --count "$base..$sha" 2> /dev/null || echo "an unknown number of")"
+    echo "Not pushed: $b at ${sha:0:10} ($n commits) is only on this machine; push it, then resume from origin/$b."
+  fi
+}
+
+# record_branch <task>: print the branch line and keep it on the task.
+record_branch() {
+  local line
+  line="$(branch_line "${1#\#}")"
+  [ -n "$line" ] || return 0
+  echo "$line"
+  printf '%s\n' "$line" > "$TMP/branch.md"
+  "${MODE/github/gh}_note" "$1" "$TMP/branch.md" --head Branch > /dev/null
+}
+
+# setting_cmd <key> <task> <branch> <sha>: the setting's command with {task}, {branch}
+# and {sha} filled in, or nothing when it is not set.
+setting_cmd() {
+  local c
+  c="$(cfg "$1")"
+  [ -n "$c" ] || return 0
+  c="${c//\{task\}/$2}"
+  c="${c//\{branch\}/$3}"
+  echo "${c//\{sha\}/$4}"
+}
+
+# cmd_close <task> <worktree> [--head TEXT]: a passed task in one call, four lines out.
+cmd_close() {
+  local t="${1:?close needs a task}" wt="${2:?close needs a worktree}" head="" sha short br c ev lane reply
+  [ "${3:-}" = --head ] && head="${4:?--head needs text}"
+  sha="$(git -C "$wt" rev-parse HEAD)" || die "not a worktree: $wt"
+  short="$(git -C "$wt" rev-parse --short HEAD)"
+  br="$(git -C "$wt" branch --show-current)"
+  ev="none (no Evidence setting)"
+  c="$(setting_cmd evidence "$t" "$br" "$sha")"
+  if [ -n "$c" ]; then
+    if ! (cd "$wt" && bash -c "$c") > "$TMP/ev.txt" 2>&1; then
+      echo "$t: not closed; Evidence failed on $short: $(grep . "$TMP/ev.txt" | tail -n1 | cut -c1-160)"
+      return 1
+    fi
+    ev="$(grep . "$TMP/ev.txt" | tail -n1 | cut -c1-160)"
+  fi
+  reply="$(saved_reply "$wt")"
+  [ -s "$reply" ] || die "no saved reply at $reply"
+  {
+    cat "$reply"
+    printf '\nEvidence: %s\n' "$ev"
+  } > "$TMP/close.md"
+  "$SELF" ${RUN:+--run "$RUN"} note "$t" "$TMP/close.md" --head "${head:-Delegate, $br, $short}" > /dev/null 2> "$TMP/close.err" \
+    || die "note failed: $(tail -n1 "$TMP/close.err")"
+  mv -- "$reply" "$reply.posted"
+  "$SELF" ${RUN:+--run "$RUN"} state "$t" passed > /dev/null 2> "$TMP/close.err" \
+    || die "state failed: $(tail -n1 "$TMP/close.err")"
+  lane="kept (no Release setting)"
+  c="$(setting_cmd release "$t" "$br" "$sha")"
+  if [ -n "$c" ]; then
+    if (cd "$MAIN" && bash -c "$c") > "$TMP/rel.txt" 2>&1; then
+      lane="released"
+    else
+      lane="release failed: $(grep . "$TMP/rel.txt" | tail -n1 | cut -c1-120)"
+    fi
+  fi
+  echo "$t passed: $br at $short"
+  echo "evidence: $ev"
+  echo "reply: posted; moved to $reply.posted"
+  echo "lane: $lane"
 }
 
 # ---------------------------------------------------------- queue and dispatch
@@ -1278,7 +1458,15 @@ dispatch() {
         "$MODE" "${REPO:--}" "${RUN:--}" "${PROJECT:--}" "$PLAN_DIR"
       ;;
     labels) [ "$MODE" = file ] && say "file mode has no labels" || gh_labels ;;
-    init | import | regroup | state | note | owner | land | now | ref | status | show | comments | grep) "${MODE/github/gh}_$sub" "$@" ;;
+    state)
+      "${MODE/github/gh}_state" "$@"
+      case "${2:-}" in
+        building) warn_overlap "$1" || say "could not check $1 for shared files" ;;
+        stopped | planned) record_branch "$1" ;;
+      esac
+      ;;
+    init | import | regroup | note | owner | land | now | ref | status | show | comments | grep) "${MODE/github/gh}_$sub" "$@" ;;
+    close) cmd_close "$@" ;;
     ruling)
       # The old name: running coordinators and queued writes still use it.
       say "'ruling' is now 'owner': the note is about its task unless you pass --standing"

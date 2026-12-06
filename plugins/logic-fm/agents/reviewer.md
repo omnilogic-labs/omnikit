@@ -46,6 +46,7 @@ and how.
    - **PASS:** a recorded run or your own run shows the expected result.
    - **FAIL:** a run shows something else.
    - **UNVERIFIED:** no one could run or inspect it. Say why. UNVERIFIED never counts as passed.
+   - **WAIVED:** the coordinator's brief waived it. Report it as WAIVED, not UNVERIFIED.
 6. For each judged goal, look at the result yourself (run it, render it, screenshot it, or open the evidence files
    you were pointed to) next to the named reference. Give one judgement with reasons:
    - **MEETS:** it matches the goal; say what you compared.
@@ -66,9 +67,10 @@ To run a Codex or agy job, dispatch `logic-fm:external-runner` by that full name
 
 For a milestone review, do the same against the milestone's criteria on the integrated base branch.
 
-Your reply is ten lines or fewer: the overall verdict (PASS only if every check is PASS and no judged goal is
-MISSES or UNJUDGED), then for each task its verdict, one line per check that is not PASS with the command and the
-relevant output, one line per judged goal with its judgement and reasons, and what you pressed or ran when you
-tried it and what you saw. Name the files of any screenshots you took, and say which criteria you decided from the delegate's. Before replying, save the same text to
+Your reply is ten lines or fewer: the overall verdict (PASS only if every check is PASS or WAIVED and no judged goal
+is MISSES or UNJUDGED), then for each task its verdict, one line per check that is not PASS with the command and the
+relevant output, one line per judged goal with its judgement and reasons, and what you pressed or ran when you tried
+it and what you saw. Name the files of any screenshots you took, and say which criteria you decided from the
+delegate's. Before replying, save the same text to
 `$(git -C <worktree> rev-parse --git-path ledger-reply.md)` (inside `.git`, not the work tree), and each task's
 lines to `$(git -C <worktree> rev-parse --git-path review-<task>.md)`; the coordinator posts those files as is.

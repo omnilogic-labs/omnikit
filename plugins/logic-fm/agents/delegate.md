@@ -16,6 +16,7 @@ records your reply.
 
 1. Work only in that worktree. Your shell may not keep its directory between commands, so use absolute paths or
    `git -C <worktree>`. Never edit, commit, or build in the main checkout. Never create another worktree.
+   When the brief says to resume from a branch, build on its commits; never reset it.
 2. Name your approach in a sentence before you build, and give it in your reply. Touch only the files the task
    owns; note anything worthwhile but out of scope in your reply.
    Before removing a tool or setting called out in an older backlog item, check this run's decisions.
@@ -75,7 +76,7 @@ cover what the fix touched. If the fix only adds evidence files such as screensh
 the repo allows it, reuse the parent commit's passing full check. Cite its commit and run record.
 Changes to what the task must deliver go back to the planner.
 
-**Integrate mode.** Land each passed task on the wave's integration branch as it arrives. Handle cherry-picks
+**Integrate mode.** Land the passed tasks you are given on the wave's integration branch. Handle cherry-picks
 and resolve conflicts from `git rebase <integration branch>` in the task's worktree. Rerun checks affected
 by a conflict. On the integration branch, run that task's plays and exercise its flows with related tasks
 already there.

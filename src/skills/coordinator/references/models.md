@@ -4,6 +4,9 @@ The coordinator names two tiers, never a model. This file is the only place a ti
 
 A plan may also write `express` as a task's tier: that is the fast tier, with no wave review of the task, not a third model.
 
+When the project names an engine for a kind of work (in its `AGENTS.md` or `.agents/coordinator.md`), route each
+task of that kind there. Split a task that mixes kinds, such as asset work and code, into one task per kind.
+
 | Tier | Claude Code            | Codex                                                 | Antigravity (agy)  |
 | ---- | ---------------------- | ----------------------------------------------------- | ------------------ |
 | deep | `{{claude.tier.deep}}` | `{{codex.tier.deep}}`, effort `{{codex.effort.deep}}` | `{{agy.cli.deep}}` |

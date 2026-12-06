@@ -13,8 +13,10 @@ shape below exactly.
    `-` (it names the worktree and the issue). Split any task you estimate will take a worker over about
    60 minutes. Give each field as a `- **Field:**` line:
    - **Goal:** one sentence.
-   - **Files:** the files or folders it owns. Give each file one owner per wave. If two tasks must edit
-     the same file, put them in successive waves and make the second depend on the first.
+   - **Files:** the files or folders it owns, each in backticks. Give each file one owner per wave. If two tasks
+     must edit the same file, put them in successive waves and make the second depend on the first. A capability
+     two tasks need, or a shared API both would edit, becomes one prerequisite task they both depend on. Split
+     a task that mixes kinds of work the project gives to different engines.
    - **Steps:** a sketch of one approach, short enough that the delegate can choose its own route.
    - **Tier:** `fast` for rote or straightforward work, `deep` for anything complicated, `express` for a simple
      change with no judged goal and nothing to try on a page: it gets a fast-tier delegate and the wave reviewer

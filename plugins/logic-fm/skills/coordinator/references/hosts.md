@@ -1,11 +1,13 @@
 # Dispatching workers on Claude Code
 
 Every dispatch prompt names the task reference (`scripts/ledger ref <task>`) and the worktree path, never the plan
-text, and asks for a reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md`. Paste the
-known issues from the ledger. State the intent and expected outcome. Instruct workers to use hosted CI only
-when an acceptance criterion names it, and to check and report any external wait over 20 minutes. A delegate may
-start fast-tier helpers of its own; you never dispatch them. When the delegates ran on one family, run the
-reviewer on another through an external worker (External workers, below), with "do not edit files" in the task.
+text, and asks for a reply of ten lines or fewer, also saved to
+`$(git -C <worktree> rev-parse --git-path ledger-reply.md)` (inside `.git`, not the work tree). Paste the known
+issues from the ledger. Run each task on the engine the project names for its kind of work (`models.md`). State the
+intent and expected outcome. Instruct workers to use hosted CI only when an acceptance criterion names it, and to
+check and report any external wait over 20 minutes. A delegate may start fast-tier helpers of its own; you never
+dispatch them. When the delegates ran on one family, run the reviewer on another through an external worker
+(External workers, below), with "do not edit files" in the task.
 
 ## Claude Code
 
@@ -68,6 +70,5 @@ To pass an explicit instruction to the worker through the runner, use `SendMessa
 run exactly `omsg send <its Mail name> '<text>'` as its next tool call, substituting the job's `Mail` name from
 the launch result and your literal message. The runner continues to watch the same job afterward.
 
-The runner replies with the worker's exit code, job dir, terminal diagnostics and final message. The worker's
-own background task notice is separate from the runner's Watch task notices. Call `mcp__logic-fm__external_worker` through
-the runner agent.
+The runner replies with the worker's exit code, job dir, terminal diagnostics and final message. The job's own
+task notices belong to the runner: give them no reply turn. Call `mcp__logic-fm__external_worker` through the runner agent.

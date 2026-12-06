@@ -21,7 +21,7 @@ coordinator hands batches to child coordinator sessions on other machines (`refe
    <!-- @if claude -->
    and read only its reply. If a reply is unclear, ask the worker a follow-up. For an external worker, check
    the runner's relays and inspect targeted job and project evidence when a relay is missing, silent or vague
-   (`references/hosts.md`, External workers).
+   (`references/hosts.md`, External workers). A notice for a job a runner owns gets no reply turn.
    <!-- @endif -->
    <!-- @if codex,agy -->
    and read only its reply. If a reply is unclear, ask the worker a follow-up; never open its files yourself.
@@ -58,10 +58,11 @@ machine. A session told it is a child follows `references/child-coordinators.md`
 2. Run `scripts/ledger status` and resume from it: it gives each open task's state and tier, enough to dispatch.
    Read a task (`ledger show <task> --brief`) only for what status lacks. With no run, import starts one.
 3. **Leftover work comes first.** Before dispatching, release stale lane claims, remove every worktree and branch
-   that is empty, already landed or abandoned, and check the disk (`references/sessions.md`). No worker survives a
-   restart: redispatch `building` and `fixing` tasks to delegates and a `verifying` wave to a reviewer. Finish,
-   review and land parked or stopped tasks with pushed work before any new task starts; then start `ready` ones
-   up to max lanes.
+   that is empty, already landed or abandoned, and check the disk (`references/sessions.md`). Set each
+   `building` and `fixing` task whose worker is gone to `stopped` and redispatch it from its branch (Stopping); give
+   a `verifying` wave to a reviewer. Finish, review and land stopped tasks with pushed work before any new task
+   starts; then start `ready` ones up to max lanes.
+4. Do not restart the session while workers run: a restart ends them. Apply plugin changes at a wave boundary.
 
 ## The loop
 
@@ -70,20 +71,27 @@ machine. A session told it is a child follows `references/child-coordinators.md`
    tasks and the waves. Run `scripts/ledger import <plan>`: it opens the run if needed, files goals under it and
    tasks under their goal as `planned`, and prints each task's reference. Nothing is committed.
 2. **Delegate.** Fast-forward the base branch. Give the next ready task to the first machine with a free lane
-   that can run it. Keep one ready task queued per lane across all machines while work remains.
-   - Create its worktree with `logic-wt create <task>`.
+   that can run it, on the engine the project names for that kind of work (`references/models.md`). Keep one
+   ready task queued per lane across all machines while work remains.
+   - Create its worktree with `logic-wt create <task>`, passing the integration branch as its base when one
+     exists.
    - Give the delegate the task reference (`scripts/ledger ref <task>`) and worktree path. State the intent and
      expected outcome. Leave implementation to the delegate.
-   - Dispatch on the plan's tier and set `scripts/ledger state <task> building`. Use hosted CI only when an
-     acceptance criterion names it. Check and report any external wait over 20 minutes.
-3. **Pass.** Post the saved reply with `ledger note <task> --from <worktree> --head "Delegate (<tier>), <branch>, <sha>"`.
-   On the first pass, require passing runs for every check on the task's final commit. For a fix, require the
-   affected checks and plays to pass on the fix commit. Carry forward passing evidence for untouched criteria.
-   If the fix only adds evidence files, accept the parent commit's full check when the repo allows it. Send gaps
-   back to the delegate. Run a check left UNVERIFIED for a deploy right after it.
+   - Dispatch on the plan's tier and set `scripts/ledger state <task> building`. It warns when the task's Files
+     overlap a task in `building` or `fixing`; hold one of them until the other lands. When two ready tasks need
+     the same new capability, or would both edit a shared API, send it to the planner as one prerequisite task.
+   - Use hosted CI only when an acceptance criterion names it. Check and report any external wait over 20 minutes.
+   - A process change applies to new dispatches. Mail a running worker about it only when it saves that work.
+3. **Pass.** On the first pass, require passing runs for every check on the task's final commit. For a fix,
+   require the affected checks and plays to pass on the fix commit. Carry forward passing evidence for untouched
+   criteria. If the fix only adds evidence files, accept the parent commit's full check when the repo allows it.
+   Send gaps back to the delegate. Run a check left UNVERIFIED for a deploy right after it. Then close the task
+   in one call, `ledger close <task> <worktree>`: it looks up the evidence, posts the saved reply, sets `passed`
+   and releases the lane.
 4. **Integrate as tasks pass.** On the first pass, create the wave worktree with `logic-wt create <wave>`.
-   Give each passed task to the integration delegate immediately. It lands the task on the wave branch, handles
-   cherry-picks and conflicts, and runs the task's plays there (the end-to-end checks for its user flows).
+   Give each batch of passed tasks to a fresh integration delegate, with the branch tip and the conflict
+   resolutions known so far. It lands the tasks on the wave branch, handles cherry-picks and conflicts, and runs
+   each task's plays there (the end-to-end checks for its user flows).
    Prioritize tasks the planner marked as sharing a flow or code. Run their plays together as each related task
    lands. The delegate runs the full wave check once on the finished wave.
 5. **Review.** Set the wave's tasks `verifying`; dispatch one reviewer on the integration worktree with the task
@@ -91,12 +99,15 @@ machine. A session told it is a child follows `references/child-coordinators.md`
    the run (`--head "Wave <w> review: PASS|FAIL"`) and each `review-<task>.md` on its task
    (`--head "Review: ..."`). Each wave gets one review, once.
 6. **Fix.** A task with any FAIL, UNVERIFIED, MISSES, or UNJUDGED goes back to its delegate (`fixing --round n`)
-   with its reference, those lines and the known issues. The delegate reruns the checks and plays covering what
-   the fix touched and records the results; those runs on the fix commit are its proof, and nobody reviews it
-   again. A judged goal gets one fresh sighted look inside the fix job. The integration delegate lands the fix. Send new design intent or a task at the rescope trigger (rule 5) to the planner. Import the rescope,
+   with its reference, those lines and the known issues. Fix round 1 for a visual defect names the technique
+   shipped products use for that kind of defect; ask for tuning only when that technique is already in place.
+   The delegate reruns the checks and plays covering what the fix touched and records the results; those runs on
+   the fix commit are its proof, and nobody reviews it again. A judged goal gets one fresh sighted look inside the fix job. The integration delegate lands the fix. Send new design intent or a task at the rescope trigger (rule 5) to the planner. Import the rescope,
    drop the old task and rebuild its branch.
-7. **Land.** Require a passing wave check on the final integration commit after all fixes. Reuse a passing run
-   on that SHA or have the integration delegate run the wave check there. When every check is PASS and every
+7. **Land.** Close the wave when 4 to 6 of its tasks have passed or 2 hours after its first pass, whichever
+   comes first. Never hold it for a last fix: tasks still building or fixing move to the next wave. Require a
+   passing wave check on the final integration commit after all fixes. Reuse a passing run on that SHA or have
+   the integration delegate run the wave check there. When every check is PASS and every
    judged goal is MEETS or CLOSE (`ledger status` lists CLOSE lines), fast-forward the base with
    `git merge --ff-only <prefix><wave>`, then
    `scripts/ledger land <wave> <sha> <tasks...> --check "<one line>"` and `logic-wt remove` each task and
@@ -108,6 +119,10 @@ machine. A session told it is a child follows `references/child-coordinators.md`
    hand over to a fresh session (`references/sessions.md`).
 
 ## Stopping
+
+To take a task from a stopped worker, set it `stopped` (or `planned`). The ledger prints where its work is and
+records it on the task; start the next brief with that line: "Resume from origin/<branch> at <sha> (N commits);
+do not reset it."
 
 An agy external job cannot receive mail mid-run. On a stop order, run `logic-fm-stop "<job dir or id>"`
 on the job's machine (use Git Bash on Windows). It ends the worker group and prints the worktree, HEAD and
