@@ -1063,14 +1063,14 @@ test("past the handoff threshold the main conversation is warned once per step",
     } as never);
   const warnings = () => texts(session).filter((t) => t.includes("handoff threshold"));
 
-  await measure(240_000);
+  await measure(490_000);
   expect(warnings()).toHaveLength(0);
-  await measure(262_000);
+  await measure(512_000);
   expect(warnings()).toHaveLength(1);
-  expect(warnings()[0]).toContain("Context is at 262k tokens, past the 250k handoff threshold.");
+  expect(warnings()[0]).toContain("Context is at 512k tokens, past the 500k handoff threshold.");
   expect(w.toasts.filter((t) => t.includes("handoff threshold"))).toHaveLength(1);
-  await measure(290_000);
+  await measure(540_000);
   expect(warnings()).toHaveLength(1);
-  await measure(301_000);
+  await measure(551_000);
   expect(warnings()).toHaveLength(2);
 });

@@ -100,7 +100,7 @@ machine. A session told it is a child follows `references/child-coordinators.md`
 8. **Milestone.** Dispatch the reviewer on the milestone's criteria on the base branch. For judged goals, get a
    second look from another model when one is available, then show the owner the result next to the reference,
    with each CLOSE (the questionnaire skill builds that page). The owner decides; record it as owner notes.
-9. **Repeat** with the next wave. Push as the Push setting says. Keep `ledger now -` current. At about 250k tokens,
+9. **Repeat** with the next wave. Push as the Push setting says. Keep `ledger now -` current. At about 500k tokens,
    hand over to a fresh session (`references/sessions.md`).
 
 ## Stopping

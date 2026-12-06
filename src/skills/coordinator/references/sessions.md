@@ -13,7 +13,7 @@
 
 ## Handing over to a fresh session
 
-At about 250k tokens of context, hand over:
+At about 500k tokens of context, hand over:
 
 1. Write the handoff: `ledger now -` with what is in flight and what comes next, plus the repo's handoff file if
    its AGENTS.md names one.

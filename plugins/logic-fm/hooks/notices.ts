@@ -33,8 +33,8 @@ export const ownedNotice = (job: WorkerJob) =>
   `Output: ${job.dir}`;
 
 // The context size past which the main conversation is told to hand off, in
-// tokens: LOGIC_FM_HANDOFF_TOKENS when set (0 turns the warning off), else 250k.
-export const HANDOFF_TOKENS_DEFAULT = 250_000;
+// tokens: LOGIC_FM_HANDOFF_TOKENS when set (0 turns the warning off), else 500k.
+export const HANDOFF_TOKENS_DEFAULT = 500_000;
 // After the first warning, another each time the context grows this much more.
 export const HANDOFF_STEP = 50_000;
 
