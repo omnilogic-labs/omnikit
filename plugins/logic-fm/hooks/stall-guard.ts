@@ -13,6 +13,11 @@
 // follows a `cd` or a `S=...` in the same command and lets them through; the
 // guard does not copy that tracking, so there it is the stricter one.
 //
+// A denial never suggests a command that removes more than the one it denies.
+// A target that goes on into a brace or parenthesis expansion (`"$S"/{a,b}`,
+// `out/*(x)`) reaches the guard cut at the brace, so it is denied with no
+// rewrite: a rewrite of its start alone would take the whole directory.
+//
 // Pure and best-effort, like launch-guard.ts, whose command walker it uses.
 
 import { liftHeredocs, walk } from "./launch-guard";
@@ -47,10 +52,15 @@ function chars(raw: string): Ch[] {
   return out;
 }
 
-/** What a removal that would stall is, and what its target was. */
+/**
+ * What a removal that would stall is, and what its target was. An "expansion"
+ * is a target of either shape that goes on into a brace or parenthesis
+ * expansion: its `target` is only the start of the word, up to the expansion.
+ */
 export type Stall =
   | { kind: "star"; command: string; target: string }
-  | { kind: "variable"; command: string; target: string; guarded: string };
+  | { kind: "variable"; command: string; target: string; guarded: string }
+  | { kind: "expansion"; command: string; target: string };
 
 // A target that is a plain $VAR or ${VAR}, a slash, then a glob or nothing:
 // `$S/*.jar`, `"$S"/*`, `$S/`. With $S empty that is `/*.jar` or `/`.
@@ -89,7 +99,7 @@ export function removalStall(command: string): Stall | null {
   walk(
     command,
     0,
-    ({ name, rest, raw, fed }) => {
+    ({ name, rest, raw, fed, cut }) => {
       // The engine does not look into a heredoc, even one that feeds a shell.
       if (fed) return null;
       if (CHDIR.has(name)) seen.chdir = true;
@@ -111,16 +121,20 @@ export function removalStall(command: string): Stall | null {
         if ((options && text.startsWith("-")) || text.includes(SUBST)) continue;
         const cs = chars(word);
         const guarded = variableGlob(word, cs);
-        if (guarded !== null) {
-          seen.found = { kind: "variable", command: name, target: word, guarded };
+        const star = guarded === null ? relativeStar(cs) : null;
+        if (guarded === null && star === null) continue;
+        // Only the last word can be cut, and then nothing is known of the rest of it.
+        const partial = cut && i === rest.length - 1;
+        const stall: Stall = partial
+          ? { kind: "expansion", command: name, target: word }
+          : guarded !== null
+            ? { kind: "variable", command: name, target: word, guarded }
+            : { kind: "star", command: name, target: word };
+        if (star === "below") seen.below ??= stall;
+        else {
+          seen.found = stall;
           return null;
         }
-        const star = relativeStar(cs);
-        if (star === "here") {
-          seen.found = { kind: "star", command: name, target: word };
-          return null;
-        }
-        if (star === "below") seen.below ??= { kind: "star", command: name, target: word };
       }
       return null;
     },
@@ -140,6 +154,14 @@ const HELD =
   "unattended agent waits until someone answers. ";
 
 export function removalDenial(stall: Stall): string {
+  if (stall.kind === "expansion") {
+    return (
+      `${HELD}The ${stall.command} target that starts ${stall.target} goes on into a brace or ` +
+      "parenthesis expansion, which this check cannot rewrite safely: a rewrite of the start " +
+      "alone would remove more than the command does. Write out each path the expansion stands " +
+      "for as its own full literal path, with no variable in it."
+    );
+  }
   if (stall.kind === "variable") {
     return (
       `${HELD}The ${stall.command} target ${stall.target} is a variable, a slash, then a glob or ` +

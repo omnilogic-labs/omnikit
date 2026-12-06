@@ -150,6 +150,68 @@ test("a heredoc body is data unless it feeds a shell, and a comment is never a c
   expect(headedLaunch("cat > n.md <<'EOF'\nnote\nEOF\nchromium https://x")).toBe(true);
 });
 
+test("a comment or heredoc the lexer is not sure of hides no launch after it", () => {
+  // Bash runs the launch in each of these (asked of bash 5.2). Codex review,
+  // round 2: the escaped space was read as a comment start and the shift as a
+  // heredoc, so the launch after them went unseen.
+  const launches = [
+    "echo a\\ #x; codex exec x",
+    "echo a\\ #x\ncodex exec x",
+    "echo a\\\t#x; codex exec x",
+    // A backslash and newline join the lines: `a#x` is one word.
+    "echo a\\\n#x; codex exec x",
+    "a[1<<2]=ok; codex exec x",
+    "a[1<<2]=ok\ncodex exec x",
+    "a[1 << 2]=ok\ncodex exec x",
+    "a[1<<2]+=ok\ncodex exec x",
+    "b=1 a[1<<2]=ok\ncodex exec x",
+    "a=([1<<2]=ok)\ncodex exec x",
+    "a=([0]=z [ 1<<2 ]=ok)\ncodex exec x",
+    "echo ${a[1<<2]}\ncodex exec x",
+    "echo ${x:1<<1}\ncodex exec x",
+    "echo $[1<<2]\ncodex exec x",
+    "echo $[ 1<<2 ]\ncodex exec x",
+    "echo ${a:- #}; codex exec x",
+    // Bash reads these the other way, as a heredoc or a comment after a `[`,
+    // and what follows is the command again.
+    "echo x[1<<2]\nit's\n2]\ncodex exec x",
+    "declare a[1<<2]=ok\nit's\n2]=ok\ncodex exec x",
+    "[ 1 << 2 ]\nit's\n2\ncodex exec x",
+    "echo x[<<EOF\nit's\nEOF\ncodex exec x",
+    "echo x[1 # don't\ncodex exec x",
+    // Two places in doubt that bash reads differently.
+    "a[1<<2]=ok; echo x[<<EOF\nit's\nEOF\ncodex exec x",
+    "a[1 << 2]=ok\necho x[1 # don't\ncodex exec x",
+  ];
+  for (const c of launches) expect({ c, found: rawLaunch(c) }).toEqual({ c, found: "codex" });
+  const headed = [
+    "echo a\\ #x; chromium https://x",
+    "a[1<<2]=ok\nAGENT_BROWSER_HEADED=1 logic-browser open x",
+    "echo ${a[1<<2]}\nlogic-browser --headed open x",
+  ];
+  for (const c of headed) expect({ c, headed: headedLaunch(c) }).toEqual({ c, headed: true });
+  // Real comments and heredocs beside the same characters are still data.
+  const data = [
+    // An escaped backslash, then a space that is a space.
+    "echo a\\\\ #x; codex exec x",
+    // The joined line reads `echo a #x; ...`.
+    "echo a \\\n#x; codex exec x",
+    "echo ${x} # codex exec x; chromium",
+    "echo ${#arr[@]} $# # codex exec x; chromium",
+    "arr[$i]=x # codex exec x; chromium",
+    "[ -f x ] && cat <<EOF\ncodex exec x\nEOF",
+    "if [[ $a == [yY]* ]]; then cat <<'EOF'\nchromium https://x\nEOF\nfi",
+    "echo ${arr[0]} > f; cat <<EOF\nagy -p x\nEOF",
+  ];
+  for (const c of data) {
+    expect({ c, raw: rawLaunch(c), headed: headedLaunch(c) }).toEqual({
+      c,
+      raw: null,
+      headed: false,
+    });
+  }
+});
+
 test("heredoc bodies are lifted in order, and only real heredocs", () => {
   const bodies: string[] = [];
   const text = liftHeredocs(
@@ -167,9 +229,20 @@ test("heredoc bodies are lifted in order, and only real heredocs", () => {
     "grep x <<< hi\nls",
     "echo 'a <<EOF'\nls",
     "(( x << 2 ))\nls",
+    "a[1<<2]=ok\nls",
+    "echo ${a[1<<2]} $[1<<2] ${a:- #}\nls",
+    "echo a\\ #x\nls",
   ]) {
     const none: string[] = [];
     expect(liftHeredocs(c, none)).toBe(c);
     expect(none).toEqual([]);
   }
+  // Inside an open `[` the other reading is there for the asking, one place at a time.
+  const second: string[] = [];
+  const doubt = { lift: [false, true], rest: false, seen: 0 };
+  const read = liftHeredocs("a[1<<2]=ok; echo x[1<<EOF\nbody\nEOF\nls", second, doubt);
+  expect(second).toEqual(["body"]);
+  expect(doubt.seen).toBe(2);
+  expect(read.startsWith("a[1<<2]=ok; echo x[1 ")).toBe(true);
+  expect(read.endsWith("\nls")).toBe(true);
 });

@@ -8,7 +8,8 @@
 // $(...), backticks, `bash -c '...'` and `eval` looked into. It never flags the
 // engines' names inside quoted text such as a commit message, in a comment, or
 // in a heredoc body, which is data unless the heredoc feeds a shell
-// (`bash <<EOF`), where it is a script.
+// (`bash <<EOF`), where it is a script. Where it cannot tell a comment or a
+// heredoc from command text, it reads the text both ways and flags either.
 
 export type Engine = "codex" | "agy";
 
@@ -39,27 +40,54 @@ const KEYWORDS = new Set(["do", "then", "else", "elif", "if", "while", "until", 
 const HEREDOC = "\uE001";
 const HEREDOC_WORD = new RegExp(`^${HEREDOC}([0-9]+)${HEREDOC}$`);
 
+// How to read each `<<` or `#` that stands inside an open `${` or `[`, in the
+// order they come. Bash reads such a one either way: `a[1<<2]=x`, `${a[1<<2]}`
+// and `$[1<<2]` are arithmetic, while `echo a[1<<2]` starts a heredoc. `lift`
+// says which ones to take as a heredoc or comment, and `rest` says it for
+// those past its end; the others stay text. `seen` counts them, so a caller
+// can look at every reading.
+export type Doubt = { lift: boolean[]; rest: boolean; seen: number };
+
 /**
  * Takes heredoc bodies and comments out of a command. Each `<<WORD` (or
  * `<<-WORD`, quoted or not) becomes a marker word and its body, up to the
  * line that is WORD alone, is appended to `bodies`; a heredoc that never ends
  * takes the rest of the text, as it does in bash. Here-strings (`<<<`) and
- * `<<` inside quotes or `((...))` arithmetic are left alone.
+ * `<<` inside quotes or `((...))` arithmetic are left alone. A `#` starts a
+ * comment only where a word starts: at the beginning, or after whitespace
+ * that is neither quoted nor escaped. Inside an open `${` or `[` neither is
+ * certain, and `doubt` says how to read them (as text, by default).
  */
-export function liftHeredocs(command: string, bodies: string[] = []): string {
+export function liftHeredocs(
+  command: string,
+  bodies: string[] = [],
+  doubt: Doubt = { lift: [], rest: false, seen: 0 }
+): string {
   const n = command.length;
   const waiting: { word: string; tabs: boolean; index: number }[] = [];
+  // The closer of each `${` and `[` still open, innermost last.
+  const open: string[] = [];
+  // True for a `<<` or `#` to leave as text: one inside an open `${` or `[`
+  // that `doubt` does not lift. Each call counts one such place.
+  const doubtful = () => open.length > 0 && !(doubt.lift[doubt.seen++] ?? doubt.rest);
   let out = "";
   let quote: "'" | '"' | null = null;
   let arith = 0;
+  // True where a word can start.
+  let start = true;
   let i = 0;
   while (i < n) {
     const c = command[i] ?? "";
+    const atStart: boolean = start;
+    start = false;
     if (quote === "'") {
       if (c === "'") quote = null;
       out += c;
       i++;
     } else if (c === "\\" && i + 1 < n) {
+      // A backslash and its newline vanish, so what follows stands where they did.
+      // Any other escaped character, a space too, is part of a word.
+      if (quote === null && command[i + 1] === "\n") start = atStart;
       out += c + command[i + 1];
       i += 2;
     } else if (quote === '"') {
@@ -78,7 +106,19 @@ export function liftHeredocs(command: string, bodies: string[] = []): string {
       arith--;
       out += "))";
       i += 2;
-    } else if (c === "#" && (i === 0 || /\s/.test(command[i - 1] ?? ""))) {
+    } else if (c === "$" && command[i + 1] === "{") {
+      open.push("}");
+      out += "${";
+      i += 2;
+    } else if (c === "[") {
+      open.push("]");
+      out += c;
+      i++;
+    } else if ((c === "]" || c === "}") && open[open.length - 1] === c) {
+      open.pop();
+      out += c;
+      i++;
+    } else if (c === "#" && atStart && !doubtful()) {
       // A comment runs to the end of its line.
       const eol = command.indexOf("\n", i);
       i = eol === -1 ? n : eol;
@@ -97,12 +137,14 @@ export function liftHeredocs(command: string, bodies: string[] = []): string {
       }
       waiting.length = 0;
       out += "\n";
+      start = true;
     } else if (
       arith === 0 &&
       c === "<" &&
       command[i + 1] === "<" &&
       command[i + 2] !== "<" &&
-      command[i - 1] !== "<"
+      command[i - 1] !== "<" &&
+      !doubtful()
     ) {
       let j = i + 2;
       const tabs = command[j] === "-";
@@ -136,6 +178,7 @@ export function liftHeredocs(command: string, bodies: string[] = []): string {
         i = j;
       }
     } else {
+      start = /\s/.test(c);
       out += c;
       i++;
     }
@@ -149,9 +192,13 @@ const AGY_INFO = [["models"], ["agents"], ["agent"], ["changelog"], ["help"]];
 
 // Splits at shell separators outside quotes. $(...) and `...` bodies are
 // returned as extra commands to look into, wherever they appear outside
-// single quotes; `mark` stands in the text where each one was.
-function split(command: string, mark: string): { parts: string[]; nested: string[] } {
-  const parts: string[] = [];
+// single quotes; `mark` stands in the text where each one was. A part is `cut`
+// when a `{`, `}` or `(` right against its last word ended it: that is a brace
+// or pattern expansion (`$S/{a,b}`, `out/*(x)`), so the word goes on past it.
+type Part = { text: string; cut: boolean };
+
+function split(command: string, mark: string): { parts: Part[]; nested: string[] } {
+  const parts: Part[] = [];
   const nested: string[] = [];
   let cur = "";
   let quote: "'" | '"' | null = null;
@@ -206,13 +253,13 @@ function split(command: string, mark: string): { parts: string[]; nested: string
       continue;
     }
     if (";&|\n\r(){}".includes(c)) {
-      parts.push(cur);
+      parts.push({ text: cur, cut: "{}(".includes(c) && /\S$/.test(cur) });
       cur = "";
       continue;
     }
     cur += c;
   }
-  parts.push(cur);
+  parts.push({ text: cur, cut: false });
   return { parts, nested };
 }
 
@@ -278,21 +325,29 @@ function isInfo(engine: Engine, args: string[]): boolean {
 // One simple command, found by walk(): its leading VAR=value assignments (also
 // those given to env), its command name, and its arguments with their quotes
 // removed (rest) and as written (raw). `fed` is true when the command stands
-// in a heredoc body that feeds a shell.
+// in a heredoc body that feeds a shell. `cut` is true when its last word is
+// only the start of what was written: the walker split it at a brace or
+// parenthesis that stood right against it.
 export type Simple = {
   assigns: string[];
   name: string;
   rest: string[];
   raw: string[];
   fed: boolean;
+  cut: boolean;
 };
+
+// The most readings walk() takes of one text: every way to read three places in doubt.
+const READINGS = 8;
 
 /**
  * Calls visit on every simple command in the text, looking into $(...),
  * backticks, `bash -c '...'`, `eval` and a heredoc that feeds a shell;
  * returns the first non-null result. Other heredoc bodies and comments are
  * skipped. `mark` stands in a word where a $(...) or `...` was (a space by
- * default, which splits the word there).
+ * default, which splits the word there). Where a `<<` or `#` could be read
+ * either way (see Doubt), the commands of each reading are visited, so no
+ * reading hides one; a command can then be visited more than once.
  */
 export function walk<T>(
   command: string,
@@ -303,12 +358,39 @@ export function walk<T>(
   bodies: string[] = []
 ): T | null {
   if (depth > 4) return null;
-  const { parts, nested } = split(liftHeredocs(command, bodies), mark);
+  const read = (doubt: Doubt) =>
+    inspect(liftHeredocs(command, bodies, doubt), depth, visit, mark, fed, bodies);
+  // First with every place in doubt as text, then each other way to read them.
+  const todo: boolean[][] = [[]];
+  for (let n = 0; n < READINGS && todo.length > 0; n++) {
+    const lift = todo.shift() ?? [];
+    const doubt: Doubt = { lift, rest: false, seen: 0 };
+    const found = read(doubt);
+    if (found !== null) return found;
+    // This reading left each place past its choices as text: queue the one that lifts it.
+    for (let j = lift.length; j < doubt.seen; j++) {
+      todo.push([...lift, ...Array<boolean>(j - lift.length).fill(false), true]);
+    }
+  }
+  // More places than that: at least read them all as heredocs and comments.
+  return todo.length > 0 ? read({ lift: [], rest: true, seen: 0 }) : null;
+}
+
+// walk() for one reading of a command: `text` has its heredocs and comments lifted out.
+function inspect<T>(
+  text: string,
+  depth: number,
+  visit: (s: Simple) => T | null,
+  mark: string,
+  fed: boolean,
+  bodies: string[]
+): T | null {
+  const { parts, nested } = split(text, mark);
   for (const inner of nested) {
     const found = walk(inner, depth + 1, visit, mark, fed, bodies);
     if (found !== null) return found;
   }
-  for (const part of parts) {
+  for (const { text: part, cut } of parts) {
     // Heredocs of this command: their marker words are not arguments.
     const scripts: string[] = [];
     const all = words(part).filter((x) => {
@@ -337,14 +419,14 @@ export function walk<T>(
     }
     if (i >= w.length) {
       const found =
-        assigns.length > 0 ? visit({ assigns, name: "", rest: [], raw: [], fed }) : null;
+        assigns.length > 0 ? visit({ assigns, name: "", rest: [], raw: [], fed, cut }) : null;
       if (found !== null) return found;
       continue;
     }
     const name = base(w[i] ?? "");
     const rest = w.slice(i + 1);
     const raw = all.slice(i + 1).map((x) => x.raw);
-    const found = visit({ assigns, name, rest, raw, fed });
+    const found = visit({ assigns, name, rest, raw, fed, cut });
     if (found !== null) return found;
     if (SHELLS.has(name)) {
       const c = rest.indexOf("-c");

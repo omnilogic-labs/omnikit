@@ -54,14 +54,51 @@ test("rm on a variable that goes straight to a glob is flagged, with the guarded
     ["rm -f $S/[ab].txt", "$S/[ab].txt", '"${S:?}"/[ab].txt'],
     ["rm -rf $TMP/", "$TMP/", '"${TMP:?}"/'],
     ["for d in a b; do rm -f $S/*.jar; done", "$S/*.jar", '"${S:?}"/*.jar'],
-    // The walker cuts a word at a brace, so this one is caught as `$S/`.
-    ["rm -f $S/{a,b}.txt", "$S/", '"${S:?}"/'],
+    // A group's own braces and a subshell's closing parenthesis cut no word.
+    ["{ rm -f $S/*.jar; }", "$S/*.jar", '"${S:?}"/*.jar'],
+    ["(rm -f $S/*.jar)", "$S/*.jar", '"${S:?}"/*.jar'],
+    // The first target is whole, whatever comes after it.
+    ["rm -f $S/*.jar $S/{a,b}", "$S/*.jar", '"${S:?}"/*.jar'],
   ] as const;
   for (const [c, target, guarded] of held) {
     expect({ c, found: removalStall(c) }).toEqual({
       c,
       found: { kind: "variable", command: "rm", target, guarded },
     });
+  }
+});
+
+test("a target that goes on into a brace or parenthesis expansion is denied with no rewrite", () => {
+  // The walker cuts a word at a brace or parenthesis, so only the start of such
+  // a target is known. The denial once rewrote that start, `"$S"/` for
+  // `"$S"/{a,b}`, which names the whole directory (Codex review, round 2).
+  const cut = [
+    ['rm -rf "$S"/{a,b}', '"$S"/'],
+    ["rm -f $S/{a,b}.txt", "$S/"],
+    ["rm -f ${S}/*.{jar,log}", "${S}/*."],
+    ["rm -f $S/*{a,b}", "$S/*"],
+    ["rm -f $S/*(x)", "$S/*"],
+    ["rm -f $S/?(x|y).jar", "$S/?"],
+    ["ls | xargs -I{} rm -f $S/{}", "$S/"],
+    ["rm -f *{.log,.tmp}", "*"],
+    [`cd ${S} && rm -rf out/*{a,b}`, "out/*"],
+    [`cd ${S} && rmdir out/*(x)`, "out/*"],
+  ] as const;
+  for (const [c, target] of cut) {
+    const found = removalStall(c);
+    expect({ c, found }).toEqual({
+      c,
+      found: { kind: "expansion", command: c.includes("rmdir") ? "rmdir" : "rm", target },
+    });
+    // It names no command to run instead: not the guarded variable, not the
+    // start as a literal path, not a find that empties the directory.
+    const said = found === null ? "" : removalDenial(found);
+    const rewrites = ['"${S:?}"', "/full/path/", EMPTYING.rm, EMPTYING.rmdir];
+    expect({ c, rewrites: rewrites.filter((r) => said.includes(r)) }).toEqual({ c, rewrites: [] });
+  }
+  // The start has to be one of the two shapes: these were never flagged.
+  for (const c of ["rm -f $S/out/{a,b}", `cd ${S} && rm -f out/{a,b}/x`, "rm -f out/*{a,b}"]) {
+    expect({ c, found: removalStall(c) }).toEqual({ c, found: null });
   }
 });
 
@@ -178,6 +215,10 @@ test("a heredoc body is data: nothing in it is judged, even when it feeds a shel
     ["echo $((1 << 2))\nrm -f *", "*"],
     ["grep x <<< hi\nrm -f *", "*"],
     ["echo 'a <<EOF'\nrm -f *", "*"],
+    // A shift in a subscript is arithmetic, and an escaped space starts no comment.
+    ["a[1<<2]=ok\nrm -f *", "*"],
+    ["echo ${a[1<<2]}\nrm -f *", "*"],
+    ["echo a\\ #x; rm -f *", "*"],
   ] as const;
   for (const [c, target] of held) {
     expect({ c, found: removalStall(c) }).toEqual({
