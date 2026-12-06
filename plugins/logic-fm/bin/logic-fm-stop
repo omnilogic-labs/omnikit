@@ -69,5 +69,5 @@ if [ ! -f "$dir/exit" ]; then
 fi
 
 printf 'Job dir: %s\nWorktree: %s\n' "$dir" "$cwd"
-checkout_state "$cwd" "$((SECONDS + 4))"
+checkout_state "$cwd" "$((SECONDS + 8))"
 printf 'DONE exit %s\n' "$(< "$dir/exit")"

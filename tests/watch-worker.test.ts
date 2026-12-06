@@ -340,7 +340,10 @@ test.each([
   const evidence = out.slice(0, out.indexOf(marker));
   expect(evidence).toContain("latest worker messages:\n  Preserve this context");
   expect(evidence).toContain("last observed command: git diff (running)");
-  expect(evidence).toContain(`HEAD: ${head}\nChanged paths: 3\n`);
+  expect(evidence).toMatch(/Branch: \(detached HEAD\), 1 commit ahead of (main|master)\n/);
+  expect(evidence).toContain(
+    `HEAD: ${head} worktree\nPushed: no, HEAD is on no remote branch\nUncommitted paths: 3\n`
+  );
   expect(evidence).toContain("stderr tail:\nLast worker error");
   if (stale) expect(status(out)).toBe("STALE");
   else expect(out.endsWith("DONE exit 124\n--- final message ---\nFinal worker text\n")).toBe(true);
@@ -350,7 +353,9 @@ test("a timeout with unavailable git state still prints the terminal result", as
   job("codex", [], join(dir, "missing worktree"));
   writeFileSync(join(dir, "exit"), "124\n");
   const { out } = await watch({ batch: 30, max: 60 });
-  expect(out).toContain("HEAD: unavailable\nChanged paths: unavailable\nDONE exit 124\n");
+  expect(out).toContain(
+    `Checkout: unavailable (not a git checkout: ${join(dir, "missing worktree")})\nDONE exit 124\n`
+  );
 });
 
 test("bounded reports retain the latest messages", async () => {
@@ -434,3 +439,55 @@ test.skipIf(process.platform === "win32")(
     expect(next.out).toContain("worker said:\n  Parser recovered");
   }
 );
+
+test("Watch says once whether the job's mail name is registered", async () => {
+  const omsg = join(import.meta.dir, "../plugins/logic-fm/bin/omsg");
+  const saved = { dir: process.env.OMSG_DIR, grace: process.env.WATCH_MAIL_GRACE };
+  process.env.OMSG_DIR = join(dir, "mail");
+  try {
+    const name = "codex-abcd1234";
+    const params = (mail: string) =>
+      writeFileSync(join(dir, "params"), `codex\n${dir}\n1800\n\n\n\n${mail}\n`);
+    job("codex", [said("started")]);
+    params(name);
+    // Within the grace period an unregistered name says nothing yet.
+    expect((await watch({ batch: 0, max: 0 })).out).not.toContain("ail: ");
+
+    process.env.WATCH_MAIL_GRACE = "0";
+    const missing = await watch({ batch: 0, max: 0 });
+    expect(missing.out).toContain(
+      `mail: unavailable (${name} is not registered with omsg; do not send it mail)`
+    );
+    expect((await watch({ batch: 0, max: 0 })).out).not.toContain("ail: ");
+
+    rmSync(join(dir, "mail.state"));
+    const sid = "11111111-2222-3333-4444-555555555555";
+    const reserve = Bun.spawnSync(
+      [
+        BASH,
+        omsg,
+        "hook",
+        "reserve",
+        "--host",
+        "codex",
+        "--sid",
+        sid,
+        "--cwd",
+        dir,
+        "--alias",
+        name,
+      ],
+      { env: { ...process.env } }
+    );
+    expect(reserve.exitCode).toBe(0);
+    expect((await watch({ batch: 0, max: 0 })).out).toContain(`Mail: ${name} is registered`);
+  } finally {
+    for (const [k, v] of [
+      ["OMSG_DIR", saved.dir],
+      ["WATCH_MAIL_GRACE", saved.grace],
+    ] as const) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});

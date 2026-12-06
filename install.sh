@@ -882,6 +882,23 @@ fi
 build_dist
 prune_root_skill_links
 
+# The clone's own git hooks (.githooks): the pre-commit guard refuses hand
+# edits to generated trees. A hooks path set to something else is left alone.
+repo_hooks() {
+  local current
+  [ -d "$REPO_ROOT/.githooks" ] && git -C "$REPO_ROOT" rev-parse --git-dir > /dev/null 2>&1 || return 0
+  current="$(git -C "$REPO_ROOT" config --get core.hooksPath || true)"
+  [ "$current" = .githooks ] && return 0
+  if [ -n "$current" ]; then
+    say "core.hooksPath is $current, so the omnikit pre-commit guard in .githooks is off"
+  elif $CHECK; then
+    problem hooks "$REPO_ROOT/.githooks"
+  else
+    run git -C "$REPO_ROOT" config core.hooksPath .githooks
+  fi
+}
+repo_hooks
+
 # skipped <tool> <binary>: says a target was not chosen because its CLI is
 # missing, so a silent install never looks like a successful one.
 skipped() {

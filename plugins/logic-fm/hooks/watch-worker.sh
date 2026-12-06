@@ -34,6 +34,10 @@ fi
   IFS= read -r engine || true
   IFS= read -r cwd || true
   IFS= read -r timeout_sec || true
+  IFS= read -r _ || true
+  IFS= read -r _ || true
+  IFS= read -r _ || true
+  IFS= read -r mail_name || true
 } < "$dir/params"
 timeout_sec=${timeout_sec:-1800}
 mtime() { stat -c %Y "$1" 2> /dev/null || stat -f %m "$1" 2> /dev/null; }
@@ -304,6 +308,25 @@ terminal_diagnostics() {
   fi
 }
 
+# Whether the job's mail name reaches the worker. The worker registers it
+# with omsg when its session starts; until then mail to it waits nowhere.
+# Settled once (mail.state): registered, or unavailable when the name is
+# still unknown a minute after the start or when the job has ended.
+mail_grace=${WATCH_MAIL_GRACE:-60}
+mail_check() {
+  local names
+  [ -n "$mail_name" ] && [ ! -f "$dir/mail.state" ] || return 0
+  names=$(run_limited 10 bash "${self%/*}/../bin/omsg" who --json 2> /dev/null \
+    | grep -o '"alias": *"[^"]*"' | sed 's/.*"\([^"]*\)"$/\1/' | tr -d '\r') || names=
+  if printf '%s\n' "$names" | grep -Fxq -- "$mail_name"; then
+    echo registered > "$dir/mail.state"
+    echo "Mail: $mail_name is registered"
+  elif finished || [ "$(($(date +%s) - started))" -ge "$mail_grace" ]; then
+    echo unavailable > "$dir/mail.state"
+    echo "mail: unavailable ($mail_name is not registered with omsg; do not send it mail)"
+  fi
+}
+
 terminal=
 if [ "$at" != "$seen" ]; then
   # A legacy cursor may lack its snapshot. Only read the nearby history.
@@ -361,6 +384,7 @@ elif [ -z "$summary" ]; then
   read_page "$scanned" "$scanned"
 fi
 report
+mail_check
 if [ "$terminal" = done ]; then
   case "$code" in 124 | 129 | 130 | 137 | 143) terminal_diagnostics ;; esac
   echo "DONE exit $code"

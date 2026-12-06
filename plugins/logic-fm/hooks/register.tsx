@@ -17,6 +17,14 @@ import {
   type MailPaths,
 } from "./mail";
 import { headedDenial, headedLaunch, launchDenial, rawLaunch } from "./launch-guard";
+import {
+  handoffStep,
+  handoffThreshold,
+  handoffWarning,
+  ownedJob,
+  ownedNotice,
+  runnerReports,
+} from "./notices";
 import { looksUnclosed, removalDenial, removalStall, unclosedDenial } from "./stall-guard";
 import { SWEEP_EVERY_MS, sweepable, sweptNote, sweptNotice, type SweepAgent } from "./sweep";
 import { idleLanes, jobLines, ledgerLines, sweepPrompt, sweepReport } from "./worker-sweep";
@@ -367,6 +375,8 @@ const mailKey = (sessionId: string) => `mail.${sessionId}`;
 
 // Module-local: a reload drops them, and session.start arms the timer again.
 let mailTimer: { cancel: () => void } | null = null;
+// The last handoff warning step told to the main conversation; -1 for none.
+let handoffWarned = -1;
 let lastNotify: number | null = null;
 let lastOwnerNotify: number | null | undefined;
 
@@ -1027,6 +1037,42 @@ export const register: Register = (on) => {
   }).catch(() => ({
     deny: "external_worker failed to start the job (hook error or timeout); see the debug log.",
   }));
+
+  // ---------- notices kept out of the main conversation's way (notices.ts) ----------
+
+  // The background Bash task of a runner-owned job ends with a notice to the
+  // main conversation. The runner already reports the job, so the notice is
+  // dropped there, its reason shown to the person; it passes on when the
+  // runner is gone and nobody else would report the job.
+  on("prompt.submit", async ($, e, next) => {
+    if (e.origin.kind !== "task-notification") return next(e);
+    if ((e as { agentId?: string }).agentId !== undefined) return next(e);
+    const job = ownedJob(await read($, jobs), e.text);
+    if (job === null || job.agentId === null) return next(e);
+    const agents = await $.agent.list().catch(() => []);
+    if (!runnerReports(agents, job.agentId)) return next(e);
+    return { drop: ownedNotice(job) };
+  });
+
+  // Past the handoff threshold, the main conversation reads a warning at its
+  // next turn, and again for each further step; the person gets a toast.
+  on("session.measure", async ($, e, next) => {
+    const env =
+      (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
+    const threshold = handoffThreshold(env.LOGIC_FM_HANDOFF_TOKENS);
+    const tokens = e.context.tokens;
+    const step = handoffStep(tokens, threshold);
+    if (step < 0) handoffWarned = -1;
+    else if (step > handoffWarned && tokens !== undefined) {
+      handoffWarned = step;
+      const text = handoffWarning(tokens, threshold);
+      $.ui.toast(text, { timeoutMs: 15_000 });
+      await $.session
+        .append({ message: { type: "user", content: [{ type: "text", text }] } })
+        .catch(() => undefined);
+    }
+    return next(e);
+  });
 
   // ---------- omsg mail ----------
 

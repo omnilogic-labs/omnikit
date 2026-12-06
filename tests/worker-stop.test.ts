@@ -188,7 +188,9 @@ for (const form of WINDOWS ? ["id", "drive", "slash"] : ["id", "directory"]) {
     }
     const p = await start(form === "slash" ? slash(job) : native(job));
     const result = command(BASH, STOP, arg);
-    expect(result).toContain(`HEAD: ${head}\nChanged paths: 1\nDONE exit 143`);
+    expect(result).toContain(
+      `HEAD: ${head} base\nPushed: no, HEAD is on no remote branch\nUncommitted paths: 1\nDONE exit 143`
+    );
     expect(command(BASH, STOP, arg)).toBe(result);
     await p.exited;
     await stopped();
@@ -204,7 +206,9 @@ test("Watch detects a killed runner and stop cleans up its orphaned group", asyn
   expect(existsSync(join(job, "exit"))).toBe(false);
   const report = command(BASH, WATCH, native(job), "0");
   expect(report).toContain("Last progress");
-  expect(report).toContain(`HEAD: ${head}\nChanged paths: 1\nSTALE: runner is gone`);
+  expect(report).toContain(
+    `HEAD: ${head} base\nPushed: no, HEAD is on no remote branch\nUncommitted paths: 1\nSTALE: runner is gone`
+  );
   expect(command(BASH, STOP, native(job))).toContain("DONE exit 143");
   await stopped();
 });
@@ -306,4 +310,120 @@ same_process "$leader" "$started"
     native(join(root, "identity")),
     "launch"
   );
+});
+
+function git(dir: string, ...args: string[]) {
+  return command(
+    "git",
+    "-C",
+    dir,
+    "-c",
+    "user.name=Stop Test",
+    "-c",
+    "user.email=stop@example.test",
+    "-c",
+    "commit.gpgsign=false",
+    ...args
+  );
+}
+
+test("stop reports a branch's pushed commits, not only its uncommitted paths", async () => {
+  const remote = join(root, "remote.git");
+  command("git", "init", "-q", "--bare", remote);
+  git(cwd, "init", "-q", "-b", "main");
+  git(cwd, "commit", "--allow-empty", "-qm", "base");
+  git(cwd, "remote", "add", "origin", native(remote));
+  git(cwd, "push", "-q", "origin", "main");
+  git(cwd, "switch", "-qc", "task");
+  writeFileSync(join(job, "params"), `fake\n${native(cwd)}\n20\n`);
+  writeFileSync(join(job, "task.txt"), "steps=30");
+  runner = launch();
+  await until(() => statSync(join(job, "stream.jsonl"), { throwIfNoEntry: false })?.size !== 0);
+  git(cwd, "commit", "--allow-empty", "-qm", "the task's work");
+  git(cwd, "push", "-qu", "origin", "task");
+  const sha = git(cwd, "rev-parse", "HEAD");
+  const result = command(BASH, STOP, native(job));
+  expect(result).toContain(
+    `Branch: task, 1 commit ahead of main\nHEAD: ${sha} the task's work\n` +
+      "Pushed: yes, HEAD is on origin/task\nUncommitted paths: 0\nDONE exit 143"
+  );
+  await runner.exited;
+});
+
+// An engine stand-in: prints the given JSONL lines, notes its editor
+// variables, and exits with the given code.
+function engine(lines: unknown[], code: number) {
+  const body = lines.map((l) => `console.log(${JSON.stringify(JSON.stringify(l))});`).join("\n");
+  writeFileSync(
+    join(root, "engine.ts"),
+    `require("node:fs").writeFileSync(process.env.HEARTBEAT, [process.env.GIT_EDITOR, process.env.EDITOR].join(" "));
+${body}
+process.exit(${code});`
+  );
+}
+
+test("a job that ends on a usage limit reports the stream's error, not a bare exit", async () => {
+  const limit = "You've hit your usage limit. Upgrade or try again at 3:05 PM.";
+  engine(
+    [
+      { type: "thread.started", thread_id: "t" },
+      { type: "error", message: "Reconnecting... 1/5" },
+      { type: "error", message: limit },
+      { type: "turn.failed", error: { message: limit } },
+    ],
+    1
+  );
+  writeFileSync(join(job, "params"), `codex\n${native(cwd)}\n20\n`);
+  runner = launch(native(job), { LOGIC_CODEX_BIN: native(join(root, "test-engine")) });
+  expect(await runner.exited).toBe(1);
+  const last = readFileSync(join(job, "last.txt"), "utf8");
+  expect(last).toStartWith(`(no final message; exit 1)\nworker error: ${limit}\n`);
+  expect((await new Response(runner.stdout).text()).trim()).toStartWith(
+    "(no final message; exit 1)"
+  );
+});
+
+test("agy's final message is its last response step, and git never waits on an editor", async () => {
+  const say = (step_index: number, text_delta: string) => ({
+    event: "step_update",
+    step_update: { step_index, state: "ACTIVE", step_type: "agent_response", text_delta },
+  });
+  engine(
+    [
+      say(1, "Waiting for the build to finish."),
+      { event: "step_update", step_update: { step_index: 2, step_type: "tool", state: "DONE" } },
+      say(3, "Waiting for the tests."),
+      say(5, "All checks pass. "),
+      say(5, "Commit abc123."),
+      {
+        event: "result",
+        result: {
+          status: "SUCCESS",
+          response:
+            "Waiting for the build to finish.Waiting for the tests.All checks pass. Commit abc123.",
+        },
+      },
+    ],
+    0
+  );
+  runner = launch();
+  expect(await runner.exited).toBe(0);
+  expect(readFileSync(join(job, "last.txt"), "utf8")).toBe("All checks pass. Commit abc123.\n");
+  expect(readFileSync(join(root, "heartbeat"), "utf8")).toBe("true true");
+});
+
+test("an agy job's reply file, saved during the job, is its final message", async () => {
+  git(cwd, "init", "-q");
+  engine([{ event: "result", result: { status: "SUCCESS", response: "Waiting for review." } }], 0);
+  const reply = native(
+    git(cwd, "rev-parse", "--path-format=absolute", "--git-path", "ledger-reply.md")
+  );
+  writeFileSync(
+    join(root, "engine.ts"),
+    `require("node:fs").writeFileSync(${JSON.stringify(reply)}, "Branch task, commit abc123.\\n");\n` +
+      readFileSync(join(root, "engine.ts"), "utf8")
+  );
+  runner = launch();
+  expect(await runner.exited).toBe(0);
+  expect(readFileSync(join(job, "last.txt"), "utf8")).toBe("Branch task, commit abc123.\n");
 });

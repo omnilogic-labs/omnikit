@@ -98,24 +98,73 @@ run_limited() {
   return "$rc"
 }
 
+# The checkout's state for a stop or terminal report, read from inside it.
+# Work that is committed, or committed and pushed, counts as much as edits:
+# a report of "0 uncommitted paths" alone reads as "no work" when it is not.
+git_state() {
+  local sha subject branch def base= b ahead upstream behind remote
+  if ! sha=$(git rev-parse -q --verify HEAD); then
+    echo "HEAD: none (no commits)"
+  else
+    subject=$(git log -1 --format=%s HEAD)
+    branch=$(git symbolic-ref -q --short HEAD) || branch="(detached HEAD)"
+    # The base is the default branch: origin's when it names one, else main or
+    # master, preferring the local branch the work started from.
+    def=$(git symbolic-ref -q --short refs/remotes/origin/HEAD) && def=${def#origin/}
+    for b in "$def" main master; do
+      [ -n "$b" ] || continue
+      if git rev-parse -q --verify "refs/heads/$b" > /dev/null; then
+        base=$b
+        break
+      fi
+      if git rev-parse -q --verify "refs/remotes/origin/$b" > /dev/null; then
+        base=origin/$b
+        break
+      fi
+    done
+    if [ -n "$base" ] && ahead=$(git rev-list --count "$base..HEAD"); then
+      [ "$ahead" = 1 ] && b=commit || b=commits
+      echo "Branch: $branch, $ahead $b ahead of $base"
+    else
+      echo "Branch: $branch (no main or master to compare with)"
+    fi
+    echo "HEAD: $sha $subject"
+    if upstream=$(git rev-parse -q --abbrev-ref --symbolic-full-name '@{upstream}' 2> /dev/null); then
+      behind=$(git rev-list --count "$upstream..HEAD")
+      if [ "$behind" = 0 ]; then
+        echo "Pushed: yes, HEAD is on $upstream"
+      else
+        [ "$behind" = 1 ] && b=commit || b=commits
+        echo "Pushed: no, $behind $b not on $upstream"
+      fi
+    elif remote=$(git branch -r --contains HEAD --format='%(refname:short)' 2> /dev/null | head -n 1) && [ -n "$remote" ]; then
+      echo "Pushed: yes, HEAD is on $remote"
+    else
+      echo "Pushed: no, HEAD is on no remote branch"
+    fi
+  fi
+  printf 'Uncommitted paths: %s\n' "$(git status --porcelain --untracked-files=all | awk 'NF {n++} END {print n+0}')"
+}
+
+# Prints git_state for cwd, bounded by the caller's deadline (at least two
+# seconds, at most eight). Lines printed before a timeout are kept.
 checkout_state() {
-  local cwd=$1 deadline=$2 head paths remaining
+  local cwd=$1 deadline=$2 remaining state rc=0
   if [ -z "$cwd" ]; then
-    printf 'HEAD: unavailable\nChanged paths: unavailable\n'
+    echo "Checkout: unavailable (no cwd)"
+    return
+  fi
+  if ! (cd -- "$cwd" 2> /dev/null && git rev-parse --git-dir > /dev/null 2>&1); then
+    echo "Checkout: unavailable (not a git checkout: $cwd)"
     return
   fi
   remaining=$((deadline - SECONDS))
-  ((remaining > 0)) || remaining=1
-  ((remaining <= 4)) || remaining=4
-  head=$(cd -- "$cwd" 2> /dev/null && run_limited "$remaining" git rev-parse --verify HEAD 2> /dev/null) || head=unavailable
-  remaining=$((deadline - SECONDS))
-  ((remaining > 0)) || remaining=1
-  ((remaining <= 4)) || remaining=4
-  paths=$(
-    set -o pipefail
-    cd -- "$cwd" 2> /dev/null || exit 1
-    GIT_OPTIONAL_LOCKS=0 run_limited "$remaining" git status --porcelain --untracked-files=all 2> /dev/null \
-      | awk 'NF {n++} END {print n+0}'
-  ) || paths=unavailable
-  printf 'HEAD: %s\nChanged paths: %s\n' "$head" "$paths"
+  ((remaining >= 2)) || remaining=2
+  ((remaining <= 8)) || remaining=8
+  state=$(
+    cd -- "$cwd" || exit 1
+    GIT_OPTIONAL_LOCKS=0 run_limited "$remaining" bash -c "$(declare -f git_state); git_state" 2> /dev/null
+  ) || rc=$?
+  [ -z "$state" ] || printf '%s\n' "$state"
+  if [ "$rc" -ne 0 ]; then echo "Checkout: incomplete (git exit $rc)"; fi
 }

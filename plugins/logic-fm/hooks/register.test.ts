@@ -1017,3 +1017,60 @@ test("/sweep reports the workers, and hands the report to the session unless qui
   expect(asked()).toHaveLength(1);
   expect(asked()[0]).toContain("Workers: 0 finished");
 });
+
+// A background-task notice as the engine delivers it to the main conversation.
+const taskNotice = ($: Engine, taskId: string, description: string) =>
+  $.prompt.submit({
+    text:
+      `<task-notification>\n<task-id>${taskId}</task-id>\n<status>completed</status>\n` +
+      `<summary>Background command "${description}" completed (exit code 0)</summary>\n</task-notification>`,
+    origin: { kind: "task-notification" },
+    wait: false,
+  } as never);
+
+test("a runner-owned job's notice is routed away from the main conversation", async ($, on) => {
+  mock.clock(on, { now: 1_000 });
+  const w = world(on);
+  const list = [held(RUNNER.agentId, "logic-fm:external-runner")];
+  agents(on, list);
+  const entered = prompts(on);
+  await $.tool.call({ tool: TOOL, task: "x", engine: "codex", ...RUNNER });
+  const job = w.state.jobs[0];
+
+  const owned = await taskNotice($, "bg-1", `codex worker job ${job?.id}`);
+  expect(owned.drop).toBe(
+    `codex worker job ${job?.id} ended: owned by runner ${RUNNER.agentId}; no action. Output: ${job?.dir}`
+  );
+  expect(entered).toHaveLength(0);
+
+  // Any other task's notice passes, and so does the job's once its runner is gone.
+  expect((await taskNotice($, "bg-other", "npm test")).drop).toBeUndefined();
+  list.splice(0, 1);
+  expect((await taskNotice($, "bg-1", `codex worker job ${job?.id}`)).drop).toBeUndefined();
+  expect(entered).toHaveLength(2);
+});
+
+test("past the handoff threshold the main conversation is warned once per step", async ($, on) => {
+  mock.clock(on, { now: 1_000 });
+  const session = mock.session(on);
+  const w = world(on);
+  on("session.measure", async (_$, e) => ({ changed: e.changed }));
+  const measure = (tokens: number) =>
+    $.session.measure({
+      context: { tokens, window: 1_000_000 },
+      rateLimits: [],
+      changed: ["context"],
+    } as never);
+  const warnings = () => texts(session).filter((t) => t.includes("handoff threshold"));
+
+  await measure(240_000);
+  expect(warnings()).toHaveLength(0);
+  await measure(262_000);
+  expect(warnings()).toHaveLength(1);
+  expect(warnings()[0]).toContain("Context is at 262k tokens, past the 250k handoff threshold.");
+  expect(w.toasts.filter((t) => t.includes("handoff threshold"))).toHaveLength(1);
+  await measure(290_000);
+  expect(warnings()).toHaveLength(1);
+  await measure(301_000);
+  expect(warnings()).toHaveLength(2);
+});

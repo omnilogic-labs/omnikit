@@ -1,0 +1,44 @@
+#!/bin/bash
+# Refuses a commit that edits generated trees without a matching source change,
+# and one whose generated trees are stale. src/ and scripts/build/ are the
+# source; the build's committedDirs() names the trees made from them.
+# install.sh points core.hooksPath here. Bypass once with git commit --no-verify.
+set -e
+
+say() { echo "pre-commit: $*" >&2; }
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+if ! command -v bun > /dev/null 2>&1; then
+  say "bun not found; cannot check the generated trees"
+  exit 1
+fi
+
+generated=$(bun -e 'const { committedDirs } = await import("./scripts/build/build.ts");
+console.log(committedDirs().join("\n"));' | tr -d '\r')
+[ -n "$generated" ] || {
+  say "could not list the generated trees"
+  exit 1
+}
+
+staged=$(git diff --cached --name-only --no-renames -z | tr '\0' '\n')
+hand=()
+source_changed=false
+while IFS= read -r path; do
+  [ -n "$path" ] || continue
+  case "$path" in src/* | scripts/build/*) source_changed=true ;; esac
+  while IFS= read -r dir; do
+    case "$path" in "$dir"/*) hand+=("$path") ;; esac
+  done <<< "$generated"
+done <<< "$staged"
+
+if [ "${#hand[@]}" -gt 0 ] && ! $source_changed; then
+  say "these generated files change with no change under src/ or scripts/build/:"
+  printf '  %s\n' "${hand[@]}" >&2
+  say "edit src/, run bun run build, and stage both"
+  exit 1
+fi
+
+if ! bun run --silent build:check; then
+  say "generated trees are stale: run bun run build and stage the result"
+  exit 1
+fi
