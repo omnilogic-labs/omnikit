@@ -12,12 +12,12 @@ Most choices are not questions: take a default instead (`references/asking-the-o
 - Two or more decisions at once, or one decision that needs pictures, history, or trade-offs to judge.
 - Not for a yes/no the owner can answer from one sentence of context. Ask that in chat.
 
-Never ask a decision as a terse chat line ("A or B?"). Give each question its whole context: why it comes up, what
-happened, what each option costs, and what happens if the owner does not know or does not answer.
+Never ask a decision as a terse chat line ("A or B?"). Give each question its whole context: 1 to 3 sentences of
+background, what happened, what each option costs, and what happens if the owner does not know or does not answer.
 
 ## Steps
 
-1. Write the spec as JSON in a scratch directory (the shape is below). Put image files next to it, or give paths
+1. Write the spec as JSON in a scratch directory (shape below, full in `references/spec.md`). Put image files next to it, or give paths
    relative to the spec file. Look at every image yourself before you use it.
 2. Build the page. `bin/questionnaire` is at the root of this skill directory:
 
@@ -55,79 +55,73 @@ say again what waits on it. If no block ever comes back, every question takes it
 
 ## Spec shape
 
-```json
-{
-  "title": "Rover art pass decisions",
-  "intro": "Markdown shown above the questions.",
-  "questions": [
-    {
-      "id": "style",
-      "title": "Which look should the rover models use?",
-      "tag": "Art direction",
-      "background": "Why this question exists. Markdown.",
-      "what_happened": "What you tried or saw. Markdown.",
-      "images": [{ "path": "ref.png", "caption": "Reference" }, "render.png"],
-      "options": [
-        {
-          "label": "Low poly",
-          "value": "lowpoly",
-          "description": "What it costs and what follows.",
-          "images": [{ "path": "lowpoly.png", "caption": "Low poly test" }, "ref.png"]
-        },
-        { "label": "Smooth PBR", "value": "pbr", "description": "...", "images": ["pbr.png"] }
-      ],
-      "multi": false,
-      "idk": "What you will do if the owner picks I don't know.",
-      "no_reply": "What happens if the owner does not answer. Defaults to idk."
-    }
-  ]
-}
-```
+The full shape, with a comparison example, is in `references/spec.md`; `examples/sample.json` builds a working
+page with every feature. In short:
 
-Required: `title`, and per question `id` (unique), `title`, `options` (each with `label`), and `idk`; `no_reply`
-when `blocking` is true. Everything else is optional. `before` and `after` are plain text placed above and below the answer block, so the
-copied block can be a ready-to-paste brief for another agent. `value` defaults to `label`. An image is a path, or `{ "path", "caption", "alt" }`. `multi: true` makes the options checkboxes. Every question gets an
-optional note box and an "I don't know" choice. Markdown means paragraphs, `-` and `1.` lists, `**bold**`,
-`*italic*`, `` `code` ``, and `[links](https://...)`; HTML in the spec shows as text.
+- Spec: `title` (required), `intro`, `before`, `after` (plain text above and below the copied answer block).
+- Question: `id` (unique), `title`, `background`, `options` (each with `label`, and optional `value`,
+  `description`, `images`) and `idk` are required; `no_reply` too when `blocking` is true. Optional: `tag`,
+  `what_happened`, `images`, `multi`, `compare`.
+- `compare`: a list of subjects, each `{ "subject", "caption", "candidates": [{ "label", "path", "caption" }] }`,
+  for before/after pairs, variants or candidates. Without it, two or more options with images get a comparison of
+  their first images; `compare: false` turns that off.
+- An image is a path, or `{ "path", "caption", "alt" }`. Markdown fields take paragraphs, `-` and `1.` lists,
+  `**bold**`, `*italic*`, `` `code` `` and `[links](https://...)`; HTML shows as text.
 
 ## Writing good questions
 
-- One decision per question. Split "which engine and which platforms" into two.
-- `background`: why this is a decision now, and what it affects. Assume the owner has not read the session.
+- **Every question explains itself.** `background` is required: 1 to 3 plain sentences on what this is, why it
+  matters now, and what happened so far. Assume the owner has not read the session. The builder refuses a
+  question without it and warns past 3 sentences; put detail in `what_happened`
+  (owner note: docs/owner-notes.md#2026-12-06-questionnaire-context-and-visuals).
+- One decision per question. Split "which framework and which platforms" into two.
 - `what_happened`: the facts you have, including what failed. Show pictures of anything visual. You must have
   looked at each image yourself.
 - Each option's `description` states its consequence: time, cost, risk, and what it rules out.
 - `idk` is a real plan you will carry out, never "we'll ask again". It is also the default for an unanswered
   question that does not block, unless `no_reply` says otherwise.
 - Mark `blocking: true` only when a missing credential or account stops the work; say in `no_reply` what waits.
-- Use short, stable `id`s (`style`, `targets`); the answer block names questions by id.
+- Use short, stable `id`s (`logo`, `targets`); the answer block names questions by id.
+- Visual questions: show the pictures, not a description of them. Use `compare` whenever the owner judges
+  candidates against each other, one subject per page, with every candidate on each page.
+
+## Visual formats
+
+Built into every page; nothing to turn on. Images ship at native resolution and are never downscaled.
+
+- Any image opens full window on a click: Fit and Actual size toggles, arrow keys step through that question's or
+  option's images, Escape closes.
+- A comparison shows one subject per page in a grid (2 by 2, 2 by 3, ...) chosen so every image is as large as the
+  space allows. Prev and Next or the arrow keys page subjects. Full window repeats it at window size, with a
+  one-at-a-time view that steps through the candidates. Each candidate takes a 1 to 5 rating and a "like / don't
+  like" note.
+- Answers, ratings and notes persist in the viewer's browser storage and go into the answer block.
 
 ## Answer block
 
 ```text
-Answers: Rover art pass decisions
+Answers: Website refresh decisions
 (2 of 3 answered; unanswered: names)
 
-style. Which look should the rover models use?
-  Answer: Smooth PBR [pbr]
-  Note: Match the concept art.
+logo. Which logo variant goes on the new site?
+  Answer: Variant B [b]
+  Note: Thicker outline, please.
+  Ratings:
+    On the light header / A: 4 of 5
+    On the dark header / B: not rated. Like / don't like: too thin
 
-targets. Which platforms must the first build run on?
-  Answer: I don't know. Default applies: We ship Windows only and add the others when asked.
+targets. Which browsers must the first release support?
+  Answer: I don't know. Default applies: We test Chrome and Safari and add Firefox when asked.
 
-names. Should the parts keep their placeholder names?
+names. Should the page files keep their placeholder names?
   Answer: (none). With no reply: We keep the placeholders; renaming later is one find-and-replace.
 ```
 
 A multi-select answer lists its choices in spec order, separated by `; `. The `[value]` follows the label when the
-two differ.
+two differ. Ratings name the subject only when the comparison has more than one.
 
 ## Notes
 
 - Images: local png, jpg, gif, webp, svg or avif files, or `data:` URIs. Download remote images first: artifact
-  pages cannot load other sites. Questions and options take any number. Images sit side by side and wrap; options
-  with images become cards. Clicking any image opens a viewer: arrows step through that question's or option's
-  images (so a capture and its reference flip in place), and clicking the picture shows actual size.
-- Answers persist in the viewer's browser storage, so a reload keeps them. Nothing reaches you until the owner
-  pastes the block.
-- The example spec in `examples/sample.json` builds a working page; copy it as a starting point.
+  pages cannot load other sites. Options with images become cards; clicking an image never picks the option.
+- Nothing reaches you until the owner pastes the block.

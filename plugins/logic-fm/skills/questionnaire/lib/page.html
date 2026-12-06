@@ -79,8 +79,8 @@
   .opts-visual .opt-idk { grid-column: 1 / -1; }
   .opt-figs { padding: 0 0.75rem 0.75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
   .opt-figs .zoom img { max-height: 50vh; }
-  /* Lightbox: fit to the screen; click the picture for actual size, then scroll. */
-  #q-box { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: rgb(8 10 14 / 0.98); color: #e5e9ef; }
+  /* Lightbox: Fit scales the picture to the window; Actual size shows its native pixels, then scroll. */
+  #q-box { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: rgb(8 10 14); color: #e5e9ef; }
   #q-box::backdrop { background: rgb(8 10 14 / 0.7); }
   #q-box[open] { display: grid; grid-template-rows: auto 1fr auto; }
   .box-bar { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 16px; }
@@ -88,10 +88,49 @@
   #q-box-count { font: 500 0.875rem var(--font-mono); font-variant-numeric: tabular-nums; margin-right: auto; }
   #q-box.is-single #q-box-prev, #q-box.is-single #q-box-next { display: none; }
   #q-box-stage { overflow: auto; display: grid; place-items: center; min-height: 0; padding: 0 16px; }
-  #q-box-img { max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-in; }
+  #q-box-img { width: 100%; height: 100%; object-fit: contain; cursor: zoom-in; }
   #q-box.is-actual #q-box-stage { place-items: start; }
-  #q-box.is-actual #q-box-img { max-width: none; max-height: none; cursor: zoom-out; }
+  #q-box.is-actual #q-box-img { width: auto; height: auto; cursor: zoom-out; }
   #q-box-cap { padding: 0.5rem 16px 0.75rem; font-size: 0.9375rem; text-align: center; min-height: 1.5em; }
+  .box-bar button[aria-pressed="true"] { background: rgb(255 255 255 / 0.16); border-color: rgb(255 255 255 / 0.7); }
+  /* Comparison: one subject per page, candidates in a grid sized to the space, a rating and a note per candidate. */
+  .cmp { display: grid; gap: 0.5rem; min-width: 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding-block: 0.75rem; }
+  .cmp:focus { outline: none; }
+  .cmp-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+  .cmp-bar h3 { margin: 0 auto 0 0; }
+  .cmp-count { font: 500 0.875rem var(--font-mono); font-variant-numeric: tabular-nums; }
+  .cmp-subject { font-weight: 600; }
+  .cmp-cap { color: var(--muted); font-size: 0.9375rem; max-width: 46rem; }
+  .cmp-grid { display: grid; gap: 0.75rem; justify-content: center; grid-template-columns: repeat(var(--cols, 2), minmax(0, var(--cell, 1fr))); }
+  .cell { display: grid; gap: 0.375rem; align-content: start; min-width: 0; margin: 0; }
+  .cell .zoom img { max-height: var(--img-h, 60vh); }
+  .cell-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.5rem; }
+  .cell-label { font-weight: 600; }
+  .rate { display: inline-flex; gap: 0.25rem; align-items: center; }
+  .rate button { min-width: 2rem; padding: 0.25rem 0.5rem; font: 500 0.8125rem var(--font-mono); }
+  .rate button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--surface); }
+  .rate-name { font-size: 0.8125rem; color: var(--muted); }
+  .cnote { font-size: 0.875rem; }
+  #q-cmp-box { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: rgb(8 10 14); color: #e5e9ef; }
+  #q-cmp-box::backdrop { background: rgb(8 10 14 / 0.7); }
+  #q-cmp-box[open] { display: grid; grid-template-rows: auto 1fr auto; }
+  #q-cmp-box button { background: transparent; color: inherit; border-color: rgb(255 255 255 / 0.3); }
+  #q-cmp-box .rate button[aria-pressed="true"] { background: #e5e9ef; color: #12161c; }
+  #q-cmp-box .cap, #q-cmp-box .rate-name { color: #b5bfcc; }
+  #q-cmp-box textarea { background: #1a2029; color: #e5e9ef; border-color: #3a4452; }
+  #q-cmp-title { font-weight: 600; margin-right: auto; overflow-wrap: anywhere; }
+  #q-cmp-stage { min-height: 0; overflow: auto; padding: 0 16px; display: grid; place-items: center; }
+  #q-cmp-stage .cmp-grid { width: 100%; }
+  #q-cmp-stage .zoom { background: transparent; border-color: rgb(255 255 255 / 0.15); }
+  #q-cmp-stage .cell .zoom img { width: 100%; height: var(--img-h, auto); max-height: none; object-fit: contain; }
+  .single { display: grid; grid-template-rows: 1fr auto; gap: 0.5rem; width: 100%; height: 100%; min-height: 0; }
+  .single-stage { overflow: auto; display: grid; place-items: center; min-height: 0; }
+  .single-stage img { width: 100%; height: 100%; object-fit: contain; cursor: zoom-in; }
+  #q-cmp-box.is-actual .single-stage { place-items: start; }
+  #q-cmp-box.is-actual .single-stage img { width: auto; height: auto; cursor: zoom-out; }
+  .single-foot { display: grid; gap: 0.375rem; max-width: 46rem; width: 100%; justify-self: center; padding-bottom: 0.5rem; }
+  #q-cmp-box:not(.is-single) .single-only { display: none; }
+  #q-cmp-hint { padding: 0.25rem 16px 0.5rem; font-size: 0.8125rem; color: #b5bfcc; text-align: center; margin: 0; }
   .opts { border: 0; margin: 0; padding: 0; display: grid; gap: 0.5rem; min-width: 0; }
   .opts legend { font: 500 0.75rem/1.4 var(--font-mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); padding: 0; margin-bottom: 0.5rem; }
   .opt { display: grid; border: 1px solid var(--line); border-radius: 4px; min-width: 0; }
@@ -157,10 +196,30 @@
     <span id="q-box-count"></span>
     <button type="button" id="q-box-prev" aria-label="Previous image">&larr; Prev</button>
     <button type="button" id="q-box-next" aria-label="Next image">Next &rarr;</button>
+    <button type="button" id="q-box-fit" aria-pressed="true">Fit</button>
+    <button type="button" id="q-box-actual" aria-pressed="false">Actual size</button>
     <button type="button" id="q-box-close" autofocus>Close</button>
   </div>
   <div id="q-box-stage"><img id="q-box-img" alt="" /></div>
   <p id="q-box-cap"></p>
+</dialog>
+
+<dialog id="q-cmp-box" aria-label="Comparison viewer">
+  <div class="box-bar">
+    <span id="q-cmp-title"></span>
+    <span id="q-cmp-count"></span>
+    <button type="button" id="q-cmp-prev" aria-label="Previous">&larr; Prev</button>
+    <button type="button" id="q-cmp-next" aria-label="Next">Next &rarr;</button>
+    <button type="button" id="q-cmp-grid" aria-pressed="true">Grid</button>
+    <button type="button" id="q-cmp-one" aria-pressed="false">One at a time</button>
+    <button type="button" class="single-only" id="q-cmp-fit" aria-pressed="true">Fit</button>
+    <button type="button" class="single-only" id="q-cmp-actual" aria-pressed="false">
+      Actual size
+    </button>
+    <button type="button" id="q-cmp-close" autofocus>Close</button>
+  </div>
+  <div id="q-cmp-stage"></div>
+  <p id="q-cmp-hint"></p>
 </dialog>
 
 <script type="application/json" id="q-spec">

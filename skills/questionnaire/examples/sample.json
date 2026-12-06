@@ -1,86 +1,95 @@
 {
-  "title": "Rover art pass decisions",
-  "intro": "Nothing here holds work: a skipped question takes the default on its card. **Style** is the one that is costly to change later. Each card says what happened and what each option costs.",
+  "title": "Website refresh decisions",
+  "intro": "Nothing here holds work: a skipped question takes the default on its card. **Logo** is the one that is costly to change later. Each card says why it is asked, what happened, and what each option costs.",
   "questions": [
     {
-      "id": "style",
-      "title": "Which look should the rover models use?",
-      "tag": "Art direction",
-      "background": "The rover kit has 14 models. They share one material set, so this choice applies to all of them.",
-      "what_happened": "The first render pass mixed two styles:\n- the chassis is low poly with flat shading\n- the wheels use smooth normals and a PBR texture",
-      "images": [
+      "id": "logo",
+      "title": "Which logo variant goes on the new site?",
+      "tag": "Brand",
+      "background": "The site header, the sign-in page and the emails all use one logo, so this choice shows everywhere. The designer drew three variants and each one has to work on light and dark headers.",
+      "what_happened": "All three variants were placed on both header colors at their real size. Variant C loses contrast on the dark header.",
+      "compare": [
         {
-          "path": "render.svg",
-          "caption": "Pass 1 render of the chassis"
+          "subject": "On the light header",
+          "caption": "The default theme, which most visitors see.",
+          "candidates": [
+            { "label": "A", "path": "logo-a.svg", "caption": "Round mark, bold sans" },
+            { "label": "B", "path": "logo-b.svg", "caption": "Outlined square, serif" },
+            { "label": "C", "path": "logo-c.svg", "caption": "Triangle, monospace capitals" }
+          ]
+        },
+        {
+          "subject": "On the dark header",
+          "candidates": [
+            { "label": "A", "path": "logo-a-dark.svg" },
+            { "label": "B", "path": "logo-b-dark.svg" },
+            { "label": "C", "path": "logo-c-dark.svg" }
+          ]
         }
       ],
       "options": [
         {
-          "label": "Low poly, flat shading",
-          "value": "lowpoly",
-          "description": "Fast to make. About 2 days for all 14 models.",
-          "images": [
-            {
-              "path": "lowpoly.svg",
-              "caption": "Low poly test model"
-            },
-            {
-              "path": "render.svg",
-              "caption": "Reference: pass 1 render"
-            }
-          ]
+          "label": "Variant A",
+          "value": "a",
+          "description": "Ready now. The round mark also works as the favicon."
         },
         {
-          "label": "Smooth PBR",
-          "value": "pbr",
-          "description": "Closer to the concept art. About 6 days, and the wheel textures need a rework.",
-          "images": [
-            "pbr.svg",
-            {
-              "path": "render.svg",
-              "caption": "Reference: pass 1 render"
-            }
-          ]
+          "label": "Variant B",
+          "value": "b",
+          "description": "Needs a thicker outline for small sizes, about 1 day."
+        },
+        {
+          "label": "Variant C",
+          "value": "c",
+          "description": "Needs a second color for dark headers, about 2 days."
         }
       ],
-      "idk": "We use low poly for the demo and revisit after it ships.",
-      "no_reply": "We texture low poly, the most reversible choice (2 days); switching to PBR later redoes about 6 days of work."
+      "idk": "We use Variant A, the one that is ready on both headers.",
+      "no_reply": "We ship Variant A; swapping the logo later means re-exporting every size, about half a day."
+    },
+    {
+      "id": "chart",
+      "title": "Which chart style should the weekly report use?",
+      "tag": "Reports",
+      "background": "The weekly report shows sign-ups per day. Readers mostly glance at it in an email, so the chart has to read at a small size.",
+      "options": [
+        {
+          "label": "Bars",
+          "value": "bars",
+          "description": "Each day stands on its own. Easy to read exact days.",
+          "images": [{ "path": "chart-bars.svg", "caption": "Bars, last week's data" }]
+        },
+        {
+          "label": "Line",
+          "value": "line",
+          "description": "Shows the trend at a glance. Single days are harder to read.",
+          "images": [{ "path": "chart-lines.svg", "caption": "Line, last week's data" }]
+        }
+      ],
+      "idk": "We use bars, the style the current report already uses."
     },
     {
       "id": "targets",
-      "title": "Which platforms must the first build run on?",
+      "title": "Which browsers must the first release support?",
       "tag": "Scope",
       "multi": true,
-      "background": "Each platform adds a test pass of about half a day.",
+      "background": "Each browser adds a test pass of about half a day before every release. The analytics show where visitors come from today.",
       "options": [
+        { "label": "Chrome", "value": "chrome" },
+        { "label": "Safari", "value": "safari" },
         {
-          "label": "Windows",
-          "value": "win"
-        },
-        {
-          "label": "macOS",
-          "value": "mac"
-        },
-        {
-          "label": "Web",
-          "value": "web",
-          "description": "Needs the WebGL fallback shaders."
+          "label": "Firefox",
+          "value": "firefox",
+          "description": "About 4% of visitors."
         }
       ],
-      "idk": "We ship Windows only and add the others when asked."
+      "idk": "We test Chrome and Safari and add Firefox when asked."
     },
     {
       "id": "names",
-      "title": "Should the parts keep their placeholder names?",
-      "background": "Parts are named `part_01` to `part_40` in the asset tree. Nothing outside the tree uses the names yet, so renaming later is one find-and-replace.",
-      "options": [
-        {
-          "label": "Rename now"
-        },
-        {
-          "label": "Keep placeholders"
-        }
-      ],
+      "title": "Should the page files keep their placeholder names?",
+      "background": "Pages are named `page_01` to `page_40` in the source tree. Nothing outside the tree uses the names yet, so renaming later is one find-and-replace.",
+      "options": [{ "label": "Rename now" }, { "label": "Keep placeholders" }],
       "idk": "We keep the placeholders; renaming later is one find-and-replace."
     }
   ]

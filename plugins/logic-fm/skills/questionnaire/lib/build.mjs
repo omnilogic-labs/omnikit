@@ -4,7 +4,7 @@
 //
 // Writes <out dir>/index.html and copies each image to <out dir>/images/, then
 // prints JSON to stdout: { page, files } where files maps each published path
-// ("images/01-render.png") to its copy on disk, ready for the Artifact tool's
+// ("images/01-chart.png") to its copy on disk, ready for the Artifact tool's
 // `files` input. With --embed, images go into the page as data: URIs and files
 // is empty. Warnings and errors go to stderr; errors exit 1.
 import {
@@ -83,6 +83,10 @@ export function validate(spec) {
       errs.push(`${at}.no_reply: must be a non-empty string`);
     else if (q.blocking === true && q.no_reply === undefined)
       errs.push(`${at}.no_reply: required when blocking, what waits until the owner answers`);
+    if (!str(q.background))
+      errs.push(
+        `${at}.background: required, 1 to 3 plain sentences: what this is, why it matters, what happened so far`
+      );
     for (const k of ["tag", "background", "what_happened"]) {
       if (q[k] !== undefined && typeof q[k] !== "string") errs.push(`${at}.${k}: must be a string`);
     }
@@ -110,9 +114,39 @@ export function validate(spec) {
       });
     }
     checkImages(q.images, `${at}.images`, errs);
+    checkCompare(q.compare, `${at}.compare`, errs);
   });
   return errs;
 }
+
+// compare is false (no comparison view) or a list of subjects, each
+// { subject, caption?, candidates: [{ label, path, caption?, alt? }, ...] }.
+function checkCompare(list, at, errs) {
+  if (list === undefined || list === false) return;
+  if (!Array.isArray(list) || list.length === 0)
+    return errs.push(`${at}: false, or a list of at least one subject`);
+  list.forEach((s, i) => {
+    const sat = `${at}[${i}]`;
+    if (s === null || typeof s !== "object") return errs.push(`${sat}: must be an object`);
+    if (!str(s.subject)) errs.push(`${sat}.subject: required string, what the candidates show`);
+    if (s.caption !== undefined && typeof s.caption !== "string")
+      errs.push(`${sat}.caption: must be a string`);
+    if (!Array.isArray(s.candidates) || s.candidates.length < 2)
+      return errs.push(`${sat}.candidates: required, at least two`);
+    const labels = new Set();
+    s.candidates.forEach((c, k) => {
+      const cat = `${sat}.candidates[${k}]`;
+      if (c === null || typeof c !== "object" || !str(c.label))
+        return errs.push(`${cat}.label: required string`);
+      if (labels.has(c.label)) errs.push(`${cat}: duplicate label "${c.label}"`);
+      labels.add(c.label);
+    });
+    checkImages(s.candidates, `${sat}.candidates`, errs);
+  });
+}
+
+// Sentences in a background: ends of sentences, ignoring list markers.
+const sentences = (s) => (s.trim().match(/[.!?](?=\s|$)/g) ?? []).length || 1;
 
 // Keep "</script" and "<!--" out of the inline JSON.
 const jsonForScript = (v) => JSON.stringify(v).replace(/</g, "\\u003c");
@@ -163,18 +197,47 @@ export function render(spec, baseDir, { embed = false } = {}) {
     bySrc.set(src, dest);
     return { path: dest, caption, alt };
   };
+  spec.questions.forEach((q, i) => {
+    const n = sentences(q.background);
+    if (n > 3)
+      warnings.push(
+        `questions[${i}].background is ${n} sentences; keep it to 1 to 3 and move the rest to what_happened`
+      );
+  });
+  // The comparison view: the spec's own subjects, or, when two or more
+  // options carry images, one subject that sets each option's first image
+  // side by side. compare: false turns it off.
+  const compareOf = (q) => {
+    if (q.compare === false) return [];
+    if (Array.isArray(q.compare))
+      return q.compare.map((s) => ({
+        subject: s.subject,
+        caption: s.caption ?? "",
+        candidates: s.candidates.map((c) => ({ label: c.label, ...image(c) })),
+      }));
+    const shown = q.options.filter((o) => (o.images ?? []).length > 0);
+    if (shown.length < 2) return [];
+    return [
+      {
+        subject: "The options side by side",
+        caption: "",
+        candidates: shown.map((o) => ({ label: o.label, ...image(o.images[0]) })),
+      },
+    ];
+  };
   const questions = spec.questions.map((q) => ({
     id: q.id,
     title: q.title,
     tag: q.tag ?? "",
     blocking: q.blocking === true,
     multi: q.multi === true,
-    background: q.background ?? "",
+    background: q.background,
     what_happened: q.what_happened ?? "",
     idk: q.idk,
     // What happens if the question is left unanswered: its own text, else the idk default.
     no_reply: q.no_reply ?? q.idk,
     images: (q.images ?? []).map(image),
+    compare: compareOf(q),
     options: q.options.map((o) => ({
       label: o.label,
       value: o.value ?? o.label,

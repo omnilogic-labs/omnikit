@@ -47,3 +47,18 @@ Added by the agents who wrote the rule, not said by the owner, so the owner can 
 3. A step nobody authorized (in the task, the push policy or the config) is skipped and reported, not asked about.
 4. A questionnaire question is `blocking` only in that missing-credential case; an unanswered question takes its
    `no_reply`, else its `idk` default.
+
+## 2026-12-06 questionnaire-context-and-visuals
+
+Said in chat on 2026-12-06, in a session in another repo, after an agent handed the owner a questionnaire, and
+relayed by that session's coordinator. No ledger entry: the request was a toolkit change. The owner asked that
+the toolkit always do this.
+
+> please make sure the questionaire explains things, like, gives context to what question you are asking me, at least 1-3 sentences of background and context for each question, also update omnikit so that it always does this with questionaires, and for visual questionaires, it should have some of the nice formats and stuff you have been using, i like those, let's keep doing more stuff like that when you are asking me, remember that omnikit is repo agnostic
+
+Rules that rest on it:
+
+- The questionnaire skill's required `background` (refused when empty, warned past 3 sentences in
+  `lib/build.mjs`), its "Every question explains itself" line in `SKILL.md`, and `references/spec.md`.
+- The questionnaire page's visual formats: the full-window image viewer with Fit and Actual size, and the
+  `compare` view with its grid, paging, one-at-a-time view, ratings and notes (`lib/app.js`, `lib/page.html`).
