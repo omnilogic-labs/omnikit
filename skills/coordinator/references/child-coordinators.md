@@ -29,8 +29,8 @@ row's name). Delivery is not a read receipt: a session in another permission mod
 user. Ask for a reply in every brief.
 
 **One brief holds the whole protocol.** Before any lane starts, the parent sends the child one brief: the split
-(which tasks it runs), the lane count, the report format, the silence limit, the push rule (`config.md`, Push), the
-quiet-host window for frame-time profiles, and what it may decide alone. Never change the protocol piecemeal. A
+(which tasks it runs), the lane count, the report format, the silence limit, the push rule (`config.md`, Push), and what
+it may decide alone. Never change the protocol piecemeal. A
 later change is a fresh, complete brief that replaces the last one.
 
 **Relayed owner words.** The child treats instructions the parent relays as the owner's own words once the owner
@@ -53,9 +53,8 @@ The parent's checklist, in order:
 1. Both machines need the same base. The machine holding unpushed base commits pushes them first, as Push allows.
 2. Ask the owner to tell the child session, in their own words, that the parent's relayed instructions count as
    the owner's. A relayed quote does not count on its own.
-3. Book the batch's quiet-host window for frame-time profiles, if any task needs one.
-4. Send the one brief (Messages, above) and wait for the child's ack.
-5. Claim the parent's own tasks in the ledger and dispatch. The child claims and dispatches its own.
+3. Send the one brief (Messages, above) and wait for the child's ack.
+4. Claim the parent's own tasks in the ledger and dispatch. The child claims and dispatches its own.
 
 ## Watching
 
@@ -71,12 +70,11 @@ When the child has been silent past the limit (three hours by default) and its b
    <machine>: silent since <time>". Continue them on the parent's lanes from their pushed branches.
 3. Tell the owner in one line which machine went quiet and which tasks moved.
 
-## Frame-time profiles
+## Performance profiles
 
-A frame-time profile is evidence only on a quiet host. The parent books one quiet-host window per batch, on the
-machine that profiles, and names it in the brief. During the window nothing else runs on that machine: no builds,
-no other GPU work, no other lanes. Every profile in the batch runs inside it; outside it, delegates hold the GPU
-only for a capture itself.
+Performance profiles run once, at the end of a run, on a quiet host, on the integrated base. Tasks do not profile.
+During the profile nothing else runs on that machine: no builds, no other GPU work, no other lanes. A profile taken
+under load is not evidence.
 
 ## Landing
 

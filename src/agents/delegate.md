@@ -103,7 +103,7 @@ To run a Codex or agy job, dispatch `logic-fm:external-runner` by that full name
 **On a shared machine.** Other worktrees and the coordinator run beside you.
 
 - Hold the GPU, or a compile slot the repo rations, only for the capture or build itself. Release it before you
-  look at the result or write notes. Frame-time profiles run only in the quiet-host window the coordinator books.
+  look at the result or write notes. Tasks do not profile; performance profiles run once at the end of the run, on a quiet host.
 - Stop only processes you started, by PID. Never `pkill -f`. For tmux, `unset TMUX TMUX_PANE` and use your own
   `-S` socket; never kill a tmux server you did not create.
 - Never prune shared state you did not create: docker volumes, databases, caches.
