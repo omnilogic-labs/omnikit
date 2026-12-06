@@ -1,7 +1,9 @@
 # Dispatching workers on {{host.label}}
 
 Every dispatch prompt names the task reference (`scripts/ledger ref <task>`) and the worktree path, never the plan
-text, and asks for a reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md`. A delegate may
+text, and asks for a reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md`. Paste the
+known issues from the ledger. State the intent and expected outcome. Instruct workers to use hosted CI only
+when an acceptance criterion names it, and to check and report any external wait over 20 minutes. A delegate may
 start fast-tier helpers of its own; you never dispatch them. When the delegates ran on one family, run the
 reviewer on another through an external worker (External workers, below), with "do not edit files" in the task.
 
@@ -119,11 +121,11 @@ Workers always run unsandboxed with no approval prompts, so they can commit in t
 save a report anywhere. There is no sandbox setting. For a review or other read-only work, say "do not edit files"
 in the task text.
 
-Open the runner's subagent row to see its Watch relays, or open `/workers` to find the job. When relays are
-silent, missing or vague, check the latest available relay and open the launch result in the runner's transcript
-for its `Output dir`. Inspect a bounded tail of the job's `stream.jsonl` there and search relevant project or
-worktree logs for the recent task action, command and result. Check those sources before deciding the job's
-status or your next action. Report what the evidence shows, with its age when available.
+Open the runner's transcript for worker progress. When relays are silent, missing or vague, check the latest
+relay and read the launch result for its `Output dir`. Inspect a bounded tail of the job's `stream.jsonl` there
+and search relevant project or worktree logs for the recent task action, command and result. Check those
+sources before deciding the job's status or your next action. Report what the evidence shows, with its age
+when available.
 
 To pass an explicit instruction to the worker through the runner, use `{{tool.message}}` to ask the runner to
 run exactly `omsg send <its Mail name> '<text>'` as its next tool call, substituting the job's `Mail` name from

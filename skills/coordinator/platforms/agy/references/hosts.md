@@ -1,7 +1,9 @@
 # Dispatching workers on Antigravity (agy)
 
 Every dispatch prompt names the task reference (`scripts/ledger ref <task>`) and the worktree path, never the plan
-text, and asks for a reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md`. A delegate may
+text, and asks for a reply of ten lines or fewer, also saved to the worktree's `ledger-reply.md`. Paste the
+known issues from the ledger. State the intent and expected outcome. Instruct workers to use hosted CI only
+when an acceptance criterion names it, and to check and report any external wait over 20 minutes. A delegate may
 start fast-tier helpers of its own; you never dispatch them. When the delegates ran on one family, run the
 reviewer on another through an external worker (External workers, below), with "do not edit files" in the task.
 

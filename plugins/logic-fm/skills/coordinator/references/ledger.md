@@ -56,8 +56,9 @@ pass `--run <n>` on every call, or set `LEDGER_RUN`. Each coordinator touches on
 ## States
 
 `planned`, `building`, `verifying`, `fixing` (with `--round n`), `passed`, `blocked`, `merged`, `dropped`.
-`building`: a delegate has it. `passed`: its delegate's report names a recorded run on the final commit for every
-check; it waits for the wave review. `verifying`: its wave is under review on the integration branch. `fixing`:
+`building`: a delegate has it. `passed`: the delegate reported passing evidence for the final commit and the task
+can enter wave integration. An evidence-only fix may use its parent commit's full check when the repo allows it.
+`verifying`: its wave is under review on the integration branch. `fixing`:
 back with its delegate after a failed review. On
 GitHub they are labels (`state:building`, `round:2`) and `merged`/`dropped` are the issue closed as completed or
 not planned. Other labels: `run`, `task`, `tier:deep`/`tier:fast`/`tier:express`, and `wave:<name>` from the plan.
@@ -73,6 +74,9 @@ The run epic body has four marked sections the helper edits in place: the goal, 
 what comes next; it replaces handoff notes), **Plan** (the plan's text outside its task sections: goal, waves,
 risks), and **Standing owner notes** (one line per standing note, linking its comment; notes about one task or
 the run are not listed, they stay on their ticket).
+
+Start **Now** with a short `Known issues` line for base bugs, flaky tests and environment quirks. Carry it
+forward on each `ledger now` update so `ledger status` shows it on resume.
 
 A goal issue's body is the plan's text under its `## Goal:` heading. A task issue's title is `<name>: <goal>` and its body is the planner's task section, verbatim. Comment headings:
 
