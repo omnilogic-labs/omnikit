@@ -6,19 +6,19 @@
 # Each call returns when the job exits (DONE), goes past its grace period
 # (STALE), or has new messages to report (UPDATE). The first new message
 # starts a WATCH_BATCH window (30 seconds by default). The whole call is
-# capped at 120 seconds. A lower max seconds argument or WATCH_MAX can
-# shorten it. If only commands, edits or silence fill that window, the
+# capped at about 90 seconds, including the scan. A lower max seconds
+# argument or WATCH_MAX can shorten it. Without a new worker message, the
 # status is RUNNING.
 #
 # The report describes new events and the latest known worker activity.
 # watch.seen holds the byte offset of the last complete line reported.
 # The job's exit code is printed on the DONE line.
 set -e
-# Byte offsets: ${#var} counts bytes, not characters.
+# awk measures stream offsets in bytes.
 export LC_ALL=C
 
 dir=$1
-limit=120
+limit=90
 max=${2:-${WATCH_MAX:-$limit}}
 if ! [ "$max" -ge 0 ] 2> /dev/null || ! [ "$max" -le "$limit" ]; then max=$limit; fi
 batch=${WATCH_BATCH:-30}
@@ -59,35 +59,51 @@ seen=$(cat "$dir/watch.seen" 2> /dev/null || echo 0)
 [[ $seen =~ ^[0-9]+$ ]] || seen=0
 [ "$seen" -le "$(size_of)" ] || seen=0
 scanned=$seen
+search=$seen
+if [ -r "$dir/watch.search" ]; then
+  read -r from offset < "$dir/watch.search" || true
+  if [ "$from" = "$seen" ] && [[ $offset =~ ^[0-9]+$ ]] && [ "$offset" -le "$(size_of)" ]; then search=$offset; fi
+fi
+page=65536
+stale_after=$((SECONDS + started + timeout_sec + 120 - $(date +%s)))
+finished() { [ -f "$dir/exit" ] || [ "$SECONDS" -gt "$stale_after" ]; }
+deadline=$((begin + max))
+due=
+fresh=0
 
-# Shared by the reporter and the check that starts the batching window.
+# Count through the last complete line, or the first when a long event
+# started on a previous page. A partial final line stays unread.
+complete_bytes() {
+  lines_between "$1" "$2" | awk -v bytes="$(($2 - $1))" -v first="$3" '
+    { n += length($0) + 1; if (n <= bytes) { last = n; if (first) exit } }
+    END { print last+0 }'
+}
+
+# Read at most one page at a time, including while looking for the newline of
+# a large event. Leave an unfinished line at watch.seen for the next report.
+next_page() {
+  local size=$1 end complete
+  while [ "$search" -lt "$size" ]; do
+    end=$((search + page))
+    [ "$end" -le "$size" ] || end=$size
+    complete=$(complete_bytes "$search" "$end" "$((search - scanned))")
+    if [ "$complete" -gt 0 ]; then
+      scanned=$((search + complete))
+      search=$scanned
+      return 0
+    fi
+    search=$end
+    if finished || [ "$SECONDS" -ge "$deadline" ]; then break; fi
+  done
+  return 1
+}
+
 message_filter='def message($engine):
   if $engine == "codex" then
     select(.type == "item.completed") | .item | objects | select(.type == "agent_message") | .text
   elif $engine == "agy" then
     .step_update | objects | select(.step_type == "agent_response") | .text_delta
   else .text end | strings;'
-
-# Moves scanned past complete lines and succeeds when they contain a message.
-scan() {
-  local size chunk complete
-  size=$(size_of)
-  [ "$size" -gt "$scanned" ] || return 1
-  chunk=$(
-    lines_between "$scanned" "$size"
-    echo x
-  )
-  chunk=${chunk%x}
-  [[ $chunk == *$'\n'* ]] || return 1
-  complete="${chunk%$'\n'*}"$'\n'
-  scanned=$((scanned + ${#complete}))
-  if [ "$has_jq" -eq 1 ]; then
-    printf '%s' "$complete" | jq -Ren --arg engine "$engine" "$message_filter
-      any(inputs | fromjson? | objects | message(\$engine); test(\"\\\\S\"))" > /dev/null 2>&1
-  else
-    printf '%s' "$complete" | raw_messages > /dev/null
-  fi
-}
 
 # With no jq, recognize the event shapes and keep the JSON escaped, as written.
 raw_messages() {
@@ -106,35 +122,63 @@ raw_commands() {
   esac
 }
 
-# The snapshot is bounded, and tagged with the cursor it describes. A watcher
-# upgrading an already watched job reconstructs the snapshot from that prefix
-# once. An interrupted snapshot write cannot leave a half-written snapshot.
-save_progress() {
-  local path=$1
-  printf '%s\n%s\n' "$scanned" "$2" > "$path.$$"
-  mv -f "$path.$$" "$path"
+# Start from the snapshot saved with the cursor. Older jobs only have a
+# cursor; recover recent activity from at most one page before it.
+path="$dir/watch.progress.json"
+[ "$has_jq" -eq 1 ] || path="$dir/watch.progress.raw"
+at=0
+previous=
+if [ -r "$path" ]; then
+  {
+    IFS= read -r at
+    previous=$(cat)
+  } < "$path"
+fi
+state=
+recent=
+summary=
+initial_state() {
+  state='{"recent":{}}'
+  if [ "$has_jq" -eq 1 ] && [ -n "$previous" ]; then state=$(printf '{"recent":%s}' "$previous"); fi
+}
+# macOS does not ship GNU timeout. Stop the parser there as well: a single
+# tool result can be much larger than a page. Cancel the timer on normal exit.
+timed_jq() {
+  local remaining=$1 parser timer rc=0
+  shift
+  if command -v timeout > /dev/null 2>&1; then
+    timeout -k 1 "$remaining" jq "$@"
+    return
+  fi
+  jq "$@" <&0 &
+  parser=$!
+  (
+    sleep "$remaining" &
+    nap=$!
+    trap 'kill "$nap" 2>/dev/null || true' EXIT
+    trap 'exit' TERM
+    wait "$nap" && kill -KILL "$parser"
+  ) < /dev/null > /dev/null 2>&1 &
+  timer=$!
+  wait "$parser" 2> /dev/null || rc=$?
+  kill "$timer" 2> /dev/null || true
+  wait "$timer" 2> /dev/null || true
+  return "$rc"
 }
 
-json_report() {
-  local path="$dir/watch.progress.json" at=0 previous='{}' result
-  if [ -r "$path" ]; then
-    {
-      IFS= read -r at
-      IFS= read -r previous
-    } < "$path"
-  fi
+json_page() {
+  local start=$1 end=$2 result remaining=$((deadline - SECONDS))
+  # Even one very large JSON event must yield before the foreground deadline.
+  # A zero-second Watch takes one bounded snapshot without waiting.
+  [ "$remaining" -gt 0 ] || remaining=1
+  # Check for job exit between pages, even when one tool result parses slowly.
+  [ "$remaining" -le 4 ] || remaining=4
   result=$(
     set -o pipefail
     {
-      if [ "$at" = "$seen" ]; then
-        printf '%s\n' "$previous"
-      else
-        printf '{}\n'
-        lines_between 0 "$seen"
-      fi
-      printf '%s\n' '--watch-report-start--'
-      lines_between "$seen" "$scanned"
-    } | jq -Rnr --arg engine "$engine" --arg terminal "$1" "$message_filter"'
+      printf '%s\n' "$state"
+      lines_between "$start" "$end"
+    } | timed_jq "$remaining" -Rnr --arg engine "$engine" --arg terminal "$terminal" "$message_filter"'
       def trimmed: gsub("^\\s+|\\s+$"; "");
       def cut($max): if length > $max then .[:$max] + " [cut]" else . end;
       def message_list: {messages: [], count: 0};
@@ -189,13 +233,12 @@ json_report() {
         elif $fresh then "last command: \(.text) (exit \(.exit // "?"))"
         else "last observed command: \(.text) (exit \(.exit // "?"))" end;
 
-      (input | fromjson? // {}) as $previous
+      (input | fromjson) as $state
       | reduce inputs as $line (
-          {recent: ($previous + {count: 0} | .messages //= [])} + reset_counts;
-          if $line == "--watch-report-start--" then . + reset_counts
-          else reduce ($line | fromjson? | objects) as $event (.; record($event)) end
+          reset_counts + $state | .recent.messages //= [] | .recent.count //= 0;
+          reduce ($line | fromjson? | objects) as $event (.; record($event))
         )
-      | (.recent | del(.count) | @json),
+      | @json, (.recent | del(.count) | @json), .fresh.count,
         "\($engine): \(.events) new events, \(.fresh.count) new worker messages",
         (if .fresh.count > 0 and $terminal == "" then "worker said:", (.fresh.messages | print_messages)
          elif (.recent.messages | length) > 0 then "latest worker messages:", (.recent.messages | print_messages)
@@ -204,35 +247,48 @@ json_report() {
         "\(.commands) commands, \(.edits) edits since the last report"
     ' | tr -d '\r\000'
   ) || return 1
-  save_progress "$path" "${result%%$'\n'*}"
-  printf '%s\n' "${result#*$'\n'}"
+  state=${result%%$'\n'*}
+  result=${result#*$'\n'}
+  recent=${result%%$'\n'*}
+  result=${result#*$'\n'}
+  fresh=${result%%$'\n'*}
+  summary=${result#*$'\n'}
 }
 
-raw_report() {
-  local path="$dir/watch.progress.raw" at=0 previous="" new messages command
-  if [ -r "$path" ]; then
-    IFS= read -r at < "$path"
-    [ "$at" != "$seen" ] || previous=$(tail -n +2 "$path")
-  fi
-  if [ "$at" != "$seen" ]; then previous=$(lines_between 0 "$seen"); fi
-  new=$(lines_between "$seen" "$scanned")
+raw_events=0
+raw_last=
+raw_page() {
+  local start=$1 end=$2 new messages command count
+  # Raw evidence is a preview. Do not copy a huge tool result into bash.
+  [ "$end" -le "$((start + page))" ] || end=$((start + page))
+  new=$(lines_between "$start" "$end")
+  count=$(printf '%s\n' "$new" | awk 'NF {n++} END {print n+0}')
+  raw_events=$((raw_events + count))
+  if printf '%s\n' "$new" | raw_messages > /dev/null; then fresh=1; fi
   messages=$(printf '%s\n%s\n' "$previous" "$new" | raw_messages | tail -n 3 | cut -b 1-300)
   command=$(printf '%s\n%s\n' "$previous" "$new" | raw_commands | tail -n 1 | cut -b 1-300)
-  save_progress "$path" "$messages"$'\n'"$command"
-  printf '%s: %s new events (raw JSON)\n' "$engine" "$(printf '%s\n' "$new" | awk 'NF {n++} END {print n+0}')"
-  if [ -n "$new" ]; then
-    printf '%s\n' "$new" | tail -n 3 | cut -b 1-300 | sed 's/^/  /'
+  previous="$messages"$'\n'"$command"
+  recent=$previous
+  if [ -n "$new" ]; then raw_last=$(printf '%s\n' "$raw_last" "$new" | awk NF | tail -n 3 | cut -b 1-300); fi
+  summary=$(
+    printf '%s: %s new events (raw JSON)\n' "$engine" "$raw_events"
+    if [ -n "$raw_last" ]; then printf '%s\n' "$raw_last" | sed 's/^/  /'; fi
+    if [ -n "$messages" ]; then printf 'latest worker messages (raw JSON):\n%s\n' "$messages"; else echo 'worker messages: none recorded'; fi
+    if [ -n "$command" ]; then printf 'last observed command (raw JSON):\n%s\n' "$command"; else echo 'last observed command: none recorded'; fi
+  )
+}
+
+read_page() {
+  if [ "$has_jq" -eq 1 ]; then
+    if json_page "$1" "$2"; then return 0; fi
+    # Keep a completed page when the next one ran out of time. If even the
+    # first page timed out, report its raw preview so the cursor can advance.
+    if [ "$SECONDS" -ge "$deadline" ] && [ -n "$summary" ]; then return 1; fi
+    has_jq=0
+    path="$dir/watch.progress.raw"
+    previous=
   fi
-  if [ -n "$messages" ]; then
-    printf 'latest worker messages (raw JSON):\n%s\n' "$messages"
-  else
-    echo 'worker messages: none recorded'
-  fi
-  if [ -n "$command" ]; then
-    printf 'last observed command (raw JSON):\n%s\n' "$command"
-  else
-    echo 'last observed command: none recorded'
-  fi
+  raw_page "$1" "$2"
 }
 
 report() {
@@ -242,18 +298,32 @@ report() {
     age="$(mmss $((now - updated))) ago"
   fi
   printf 'Elapsed: %s | Last stream update: %s\n' "$(mmss $((now - started)))" "$age"
-  if [ "$has_jq" -eq 0 ] || ! json_report "${1:-}"; then raw_report; fi
+  printf '%s\n' "$summary"
+  if [ -n "$summary" ]; then
+    printf '%s\n%s\n' "$scanned" "$recent" > "$path.$$"
+    mv -f "$path.$$" "$path"
+  fi
+  if [ "$search" -gt "$scanned" ]; then
+    printf '%s %s\n' "$scanned" "$search" > "$dir/watch.search.$$"
+    mv -f "$dir/watch.search.$$" "$dir/watch.search"
+  fi
   echo "$scanned" > "$dir/watch.seen.$$"
   mv -f "$dir/watch.seen.$$" "$dir/watch.seen"
 }
 
 timeout_diagnostics() {
-  local head=unavailable paths=unavailable
-  if [ -n "$cwd" ]; then
-    head=$(timeout -k 1 4 git -C "$cwd" rev-parse --verify HEAD 2> /dev/null) || head=unavailable
+  local head=unavailable paths=unavailable remaining
+  remaining=$((deadline - SECONDS))
+  [ "$remaining" -le 4 ] || remaining=4
+  if [ -n "$cwd" ] && [ "$remaining" -gt 0 ]; then
+    head=$(timeout -k 1 "$remaining" git -C "$cwd" rev-parse --verify HEAD 2> /dev/null) || head=unavailable
+  fi
+  remaining=$((deadline - SECONDS))
+  [ "$remaining" -le 4 ] || remaining=4
+  if [ -n "$cwd" ] && [ "$remaining" -gt 0 ]; then
     paths=$(
       set -o pipefail
-      GIT_OPTIONAL_LOCKS=0 timeout -k 1 4 git -C "$cwd" status --porcelain --untracked-files=all 2> /dev/null \
+      GIT_OPTIONAL_LOCKS=0 timeout -k 1 "$remaining" git -C "$cwd" status --porcelain --untracked-files=all 2> /dev/null \
         | awk 'NF {n++} END {print n+0}'
     ) || paths=unavailable
   fi
@@ -265,39 +335,76 @@ timeout_diagnostics() {
   fi
 }
 
-due=
-while true; do
-  if [ -f "$dir/exit" ]; then
-    scan || true
-    code=$(tr -d '[:space:]' < "$dir/exit")
-    if [ "$code" = 124 ]; then
-      report terminal
-      timeout_diagnostics
-    else
-      report
+terminal=
+if [ "$at" != "$seen" ]; then
+  # A legacy cursor may lack its snapshot. Only read the nearby history.
+  previous=
+  initial_state
+  start=$((seen > page ? seen - page : 0))
+  read_page "$start" "$seen"
+  previous=$recent
+  summary=
+  raw_events=0
+  raw_last=
+  fresh=0
+fi
+initial_state
+# A zero-second poll still reads one page of ready events.
+first=1
+while ! finished; do
+  size=$(size_of)
+  while { [ "$first" -eq 1 ] && [ "$max" -eq 0 ]; } || [ "$SECONDS" -lt "$deadline" ]; do
+    first=0
+    start=$scanned
+    if ! next_page "$size"; then break; fi
+    if ! read_page "$start" "$scanned"; then
+      scanned=$start
+      search=$start
+      break
     fi
-    echo "DONE exit $code"
-    echo "--- final message ---"
-    cat "$dir/last.txt" 2> /dev/null || echo "(no last.txt)"
-    exit 0
-  fi
-  if [ $(($(date +%s) - started)) -gt $((timeout_sec + 120)) ]; then
-    scan || true
-    report terminal
-    timeout_diagnostics
-    echo "STALE: no exit file $((timeout_sec + 120))s after the job started"
-    exit 0
-  fi
-  if [ -z "$due" ] && scan; then due=$((SECONDS + batch)); fi
-  if { [ -n "$due" ] && [ "$SECONDS" -ge "$due" ]; } || [ $((SECONDS - begin)) -ge "$max" ]; then
-    if scan && [ -z "$due" ]; then due=$SECONDS; fi
-    report
-    if [ -n "$due" ]; then
-      echo "UPDATE: pass on what the worker said, then run this command again"
-    else
-      echo "RUNNING: the worker said nothing new; run this command again"
-    fi
-    exit 0
-  fi
+    if finished; then break; fi
+    if [ "$fresh" -gt 0 ] && [ -z "$due" ]; then due=$((SECONDS + batch)); fi
+    if [ -n "$due" ] && [ "$SECONDS" -ge "$due" ]; then break; fi
+  done
+  if finished || [ "$SECONDS" -ge "$deadline" ] || { [ -n "$due" ] && [ "$SECONDS" -ge "$due" ]; }; then break; fi
   sleep 1
 done
+
+if finished; then
+  terminal=stale
+  if [ -f "$dir/exit" ]; then
+    code=$(tr -d '[:space:]' < "$dir/exit")
+    terminal=done
+  fi
+  # A completed job need not drain its backlog. Keep the latest complete
+  # events and say when earlier activity fell outside the terminal report.
+  size=$(size_of)
+  start=$scanned
+  if [ "$((size - start))" -gt "$page" ]; then
+    start=$((size - page - 1))
+    skip=$(lines_between "$start" "$size" | head -n 1 | wc -c)
+    start=$((start + skip))
+    echo "Terminal report skips $((start - scanned)) unread bytes before the latest events."
+  fi
+  end=$((start + $(complete_bytes "$start" "$size" 0)))
+  if read_page "$start" "$end" && [ "$end" -gt "$start" ]; then scanned=$end; fi
+elif [ -z "$summary" ]; then
+  read_page "$scanned" "$scanned"
+fi
+report
+if [ "$terminal" = done ]; then
+  if [ "$code" = 124 ]; then timeout_diagnostics; fi
+  echo "DONE exit $code"
+  echo "--- final message ---"
+  cat "$dir/last.txt" 2> /dev/null || echo "(no last.txt)"
+elif [ "$terminal" = stale ]; then
+  timeout_diagnostics
+  echo "STALE: no exit file $((timeout_sec + 120))s after the job started"
+else
+  if [ "$search" -lt "$size" ]; then echo "Scanned through byte $scanned of $size."; fi
+  if [ "$fresh" -gt 0 ]; then
+    echo "UPDATE: run Watch again"
+  else
+    echo "RUNNING: run Watch again"
+  fi
+fi

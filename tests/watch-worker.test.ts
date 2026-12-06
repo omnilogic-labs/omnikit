@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  statSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -95,6 +96,29 @@ test("a silent worker returns only at the cap, without tool chatter as messages"
   expect(secs).toBeLessThan(5);
 });
 
+test("a large unread stream yields at the wall-clock cap and resumes from its cursor", async () => {
+  job("codex", [said("Already reported")]);
+  await watch({ batch: 0, max: 0 });
+  const cursor = () => Number(readFileSync(join(dir, "watch.seen"), "utf8"));
+  let before = cursor();
+  const stream = join(dir, "stream.jsonl");
+  const row = ran("inspect", 0) + "\n";
+  appendFileSync(stream, row.repeat(150_000));
+
+  for (let cycle = 0; cycle < 2; cycle++) {
+    const { out, secs } = await watch({ batch: 30, max: 2 });
+    expect(secs).toBeLessThan(4);
+    expect(status(out)).toBe("RUNNING");
+    const after = cursor();
+    expect(after).toBeGreaterThan(before);
+    expect(after).toBeLessThan(statSync(stream).size);
+    const count = (after - before) / Buffer.byteLength(row);
+    expect(out).toContain(`${count} new events, 0 new worker messages`);
+    expect(out).toContain(`Scanned through byte ${after} of`);
+    before = after;
+  }
+});
+
 test("the call cap still applies when a message starts a longer batch", async () => {
   job("codex", [said("still working")]);
   const { out, secs } = await watch({ batch: 30, max: 1 });
@@ -143,6 +167,31 @@ test("an exit file ends the call at once with the final message", async () => {
   expect(out.endsWith("DONE exit 0\n--- final message ---\nFINAL\n")).toBe(true);
   expect(secs).toBeLessThan(5);
 });
+
+test.each(["already finished", "finishes during the scan"])(
+  "a large backlog yields DONE with recent evidence when the job %s",
+  async (when) => {
+    job("codex", []);
+    const row = ran("inspect", 0) + "\n";
+    appendFileSync(join(dir, "stream.jsonl"), row.repeat(150_000));
+    add(said("Final finding"));
+    const finish = () => {
+      writeFileSync(join(dir, "last.txt"), "FINAL\n");
+      writeFileSync(join(dir, "exit"), "0\n");
+    };
+    if (when === "already finished") finish();
+    const { out, secs } = await watch({ batch: 30, max: 30 }, async () => {
+      if (when === "finishes during the scan") {
+        await Bun.sleep(250);
+        finish();
+      }
+    });
+    expect(secs).toBeLessThan(5);
+    expect(out).toContain("Terminal report skips");
+    expect(out).toContain("Final finding");
+    expect(out.endsWith("DONE exit 0\n--- final message ---\nFINAL\n")).toBe(true);
+  }
+);
 
 test("silent returns carry the previous Codex activity and the real age of the stream", async () => {
   job("codex", [said("Starting checks"), ran("echo 'é'\ngit diff", null, true)]);
@@ -306,35 +355,73 @@ test("bounded reports retain the latest messages", async () => {
   expect(out.length).toBeLessThan(1_500);
 });
 
+function coreTools() {
+  const path = join(dir, "bin");
+  mkdirSync(path);
+  for (const name of [
+    "awk",
+    "cat",
+    "cut",
+    "date",
+    "grep",
+    "head",
+    "mv",
+    "sed",
+    "sleep",
+    "stat",
+    "tail",
+    "tr",
+    "wc",
+  ]) {
+    const executable = Bun.which(name);
+    if (!executable) throw new Error(`Missing ${name}`);
+    symlinkSync(executable, join(path, name));
+  }
+  return path;
+}
+
 test.skipIf(process.platform === "win32")(
   "the raw fallback keeps evidence after the first Watch",
   async () => {
-    const path = join(dir, "bin");
-    mkdirSync(path);
-    for (const name of [
-      "awk",
-      "cat",
-      "cut",
-      "date",
-      "grep",
-      "head",
-      "mv",
-      "sed",
-      "sleep",
-      "stat",
-      "tail",
-      "tr",
-      "wc",
-    ]) {
-      const executable = Bun.which(name);
-      if (!executable) throw new Error(`Missing ${name}`);
-      symlinkSync(executable, join(path, name));
-    }
+    const path = coreTools();
     job("codex", [said("observed message"), ran("git diff", 0)]);
     expect(status((await watch({ batch: 0, max: 0, path })).out)).toBe("UPDATE");
     const { out } = await watch({ batch: 0, max: 0, path });
     expect(out).toContain("0 new events (raw JSON)");
     expect(out).toContain("observed message");
     expect(out).toContain("git diff");
+  }
+);
+
+test.skipIf(process.platform === "win32")(
+  "a zero-second raw Watch continues a long event without swallowing the following message",
+  async () => {
+    const path = coreTools();
+    const long = json({ type: "tool_output", output: "x".repeat(80_000) });
+    job("codex", [long, said("Next event")]);
+    const poll = () => watch({ batch: 0, max: 0, path });
+    expect(status((await poll()).out)).toBe("RUNNING");
+    expect(readFileSync(join(dir, "watch.seen"), "utf8").trim()).toBe("0");
+    expect((await poll()).out).toContain("1 new events (raw JSON)");
+    expect((await poll()).out).toContain("Next event");
+  }
+);
+
+test.skipIf(process.platform === "win32")(
+  "a slow parser yields at the cap without GNU timeout",
+  async () => {
+    const path = coreTools();
+    writeFileSync(join(path, "jq"), "#!/bin/bash\nexec sleep 20\n", { mode: 0o755 });
+    job("codex", [said("Start " + "x".repeat(100_000))]);
+    const { out, secs } = await watch({ batch: 30, max: 1, path });
+    expect(secs).toBeLessThan(3);
+    expect(out).toContain("Start ");
+    expect(status(out)).toBe("UPDATE");
+    rmSync(join(path, "jq"));
+    symlinkSync(Bun.which("jq")!, join(path, "jq"));
+    add(said("Parser recovered"));
+    const next = await watch({ batch: 0, max: 5, path });
+    expect(next.out).toContain("1 new events, 1 new worker messages");
+    expect(next.out).toContain("worker said:\n  Parser recovered");
   }
 );
