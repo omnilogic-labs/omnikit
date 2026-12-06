@@ -14,9 +14,6 @@ export type WorkerJob = {
   // live feed; null when no agent did.
   agentId: string | null;
   timeoutSec: number;
-  // stream.jsonl's size at the last poll, in bytes.
-  bytes: number;
-  lastLine: string;
   status: WorkerStatus;
   exitCode: number | null;
   error: string | null;

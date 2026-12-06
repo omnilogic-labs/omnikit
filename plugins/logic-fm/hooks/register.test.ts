@@ -1,5 +1,5 @@
 import { expect, mock, test } from "claude-code/testing";
-import type { On, RenderElement } from "claude-code";
+import type { On } from "claude-code";
 import type { Engine } from "claude-code/testing";
 
 import type { WorkerJob } from "../types";
@@ -185,8 +185,6 @@ test("a fake job moves from running to done when exit appears", async ($, on) =>
   await clock.advance(1_000);
   const [mid] = w.state.jobs;
   expect(mid?.status).toBe("running");
-  expect(mid?.bytes).toBe(16);
-  expect(mid?.lastLine).toBe('{"n":2}');
 
   w.files.set(`${job?.dir}/last.txt`, "fake worker finished: SENTINEL-42\n");
   w.files.set(`${job?.dir}/exit`, "0\n");
@@ -241,62 +239,27 @@ test("a denied Bash call marks the job failed", async ($, on) => {
 
 const PROPS = { hasSurvey: false, isWorking: false, maxRows: 10, columns: 100 } as never;
 
-test("the band shows one line per running job and falls through at zero", async ($, on) => {
+test("running workers leave the main prompt free", async ($, on) => {
   const clock = mock.clock(on, { now: 1_000 });
-  world(on);
-  const SENTINEL = "NEXT-FALLTHROUGH";
+  const w = world(on);
+  const nextText = "NEXT-FALLTHROUGH";
   on(
     "ui.render",
     { component: "AbovePrompt" },
-    async () => ({ type: "Text", props: {}, children: [SENTINEL] }) as never
+    async () => ({ type: "Text", props: {}, children: [nextText] }) as never
   );
-
-  const idle = await $.ui.mount({
-    plugin: "logic-fm",
-    surface: "terminal",
-    component: "AbovePrompt",
-    props: PROPS,
-  });
-  expect(JSON.stringify(await idle.drawn())).toContain(SENTINEL);
-  await idle.unmount();
-
   await $.tool.call({ tool: TOOL, task: "one", engine: "fake", ...RUNNER });
   await $.tool.call({ tool: TOOL, task: "two", engine: "codex", ...RUNNER });
-  await clock.advance(65_000);
-  const ui = await $.ui.mount({
-    plugin: "logic-fm",
-    surface: "terminal",
-    component: "AbovePrompt",
-    props: PROPS,
-  });
-  const drawn: RenderElement = await ui.drawn();
-  const lines = await ui.findAll({ type: "Text" });
-  expect(lines).toHaveLength(2);
-  const text = JSON.stringify(drawn);
-  expect(text).toContain("fake");
-  expect(text).toContain("codex");
-  expect(text).toContain("01:05");
-  expect(text).not.toContain(SENTINEL);
-  await ui.unmount();
-});
-
-test("the band summarizes codex item.completed lines", async ($, on) => {
-  const clock = mock.clock(on, { now: 1_000 });
-  const w = world(on);
-  await $.tool.call({ tool: TOOL, task: "x", engine: "codex", ...RUNNER });
-  const [job] = w.state.jobs;
-  w.files.set(
-    `${job?.dir}/stream.jsonl`,
-    '{"type":"item.completed","item":{"type":"agent_message","text":"  hello   world "}}\n'
-  );
+  const stream = `${w.state.jobs[1]?.dir}/stream.jsonl`;
+  w.files.set(stream, CODEX_LINES.join("\n") + "\n");
   await clock.advance(1_000);
-  const ui = await $.ui.mount({
-    plugin: "logic-fm",
-    surface: "terminal",
-    component: "AbovePrompt",
-    props: PROPS,
-  });
-  expect(JSON.stringify(await ui.drawn())).toContain("item.completed:agent_message hello world");
+  expect(w.state.jobs.filter((j) => j.status === "running")).toHaveLength(2);
+
+  const ui = await band($, {});
+  const text = JSON.stringify(await ui.drawn());
+  expect(text).toContain(nextText);
+  for (const job of w.state.jobs) expect(text).not.toContain(job.id);
+  expect(text).not.toContain("Tests pass.");
   await ui.unmount();
 });
 
@@ -350,7 +313,7 @@ test("a running job's stream is parsed only while someone looks at it", async ($
   const main = await band($, {});
   await clock.advance(3_000);
   await clock.settle();
-  expect(w.reads.filter((r) => r.as === "bytes")).toHaveLength(0);
+  expect(w.reads.filter((r) => r.path === key(stream))).toHaveLength(0);
   expect(session.appended().filter((r) => r.agentId !== undefined)).toHaveLength(0);
   await main.unmount();
 

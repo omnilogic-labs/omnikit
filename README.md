@@ -73,7 +73,7 @@ Checked on Windows 11 with Claude Code 2.1.294, Codex CLI 0.161.0, and agy 1.3.1
 
 ### Starting Codex and agy
 
-Agents start Codex and agy only through `logic-codex` and `logic-agy` (in `plugins/logic-fm/bin`, linked into `~/.local/bin` by the install, with `.cmd` shims on Windows). They take the engine's own arguments, and the `external_worker` tool uses them too. Your own terminal is untouched: `codex` and `agy` are not shadowed.
+Agents start Codex and agy only through `logic-codex` and `logic-agy` (in `plugins/logic-fm/bin`, linked into `~/.local/bin` by the install, with `.cmd` shims on Windows). They take the engine's own arguments, and the `external_worker` tool uses them too. Your own terminal is untouched: `codex` and `agy` are not shadowed. In Claude Code, open the external-runner's transcript to follow a worker's progress.
 
 - Workers always run unsandboxed with no approval prompts. `logic-codex` adds `--dangerously-bypass-approvals-and-sandbox` and `--dangerously-bypass-hook-trust`; `logic-agy` adds `--dangerously-skip-permissions`, `--mode accept-edits` and `--settings '{"enableTerminalSandbox":false}'`. Any argument that would bring a sandbox, read-only mode or approval prompt back (`-s`, `--sandbox`, `--full-auto`, `-a`, `-c sandbox_mode=...`, `-c approval_policy=...`, agy `--sandbox`, `--mode plan|auto|default`, `--settings` naming the sandbox, mode or permissions) is refused with exit 2. Put limits such as "do not edit files" in the prompt instead.
 - Info calls (`--help`, `--version`, `codex login status`, `agy models`) and commands that start no agent pass through unchanged.

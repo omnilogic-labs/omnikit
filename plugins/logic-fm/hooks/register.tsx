@@ -66,8 +66,6 @@ const jobs = atom({ plugin: "logic-fm", key: "jobs" } as const, []);
 const feeds = atom({ plugin: "logic-fm", key: "feeds" } as const, {} as Record<string, WorkerFeed>);
 // Feeds kept, newest jobs first.
 const FEEDS_KEPT = 10;
-// How much of the stream's end the poll reads for the band's last line.
-const TAIL_BYTES = 4096;
 
 type WorkerInput = {
   task?: unknown;
@@ -172,31 +170,6 @@ function mmss(ms: number): string {
   return `${m}:${s}`;
 }
 
-// One short phrase for the last stream line. codex prints item.completed:<type>
-// plus the item's text; agy prints {"event":...} objects; anything else is cut raw.
-function summarize(line: string): string {
-  const cut = (t: string) => t.replace(/\s+/g, " ").trim().slice(0, 60);
-  if (line === "") return "starting";
-  try {
-    const ev = JSON.parse(line) as Record<string, unknown>;
-    const type = typeof ev.type === "string" ? ev.type : "";
-    if (type.startsWith("item.completed")) {
-      const item = (ev.item ?? {}) as Record<string, unknown>;
-      const text = typeof item.text === "string" ? item.text : "";
-      return cut(`${type}:${String(item.type ?? "")} ${text}`);
-    }
-    if (typeof ev.event === "string") {
-      const step = (ev.step_update ?? {}) as Record<string, unknown>;
-      const text = typeof step.text_delta === "string" ? step.text_delta : "";
-      return cut(`${ev.event} ${text}`);
-    }
-    if (type !== "") return cut(`${type} ${typeof ev.text === "string" ? ev.text : ""}`);
-  } catch {
-    // not JSON: fall through to the raw line
-  }
-  return cut(line);
-}
-
 // The one Bash command the external-runner agent runs to follow a job; the
 // tool.check hook allows exactly these strings for known jobs.
 const watchCommand = (root: string, dir: string) =>
@@ -252,14 +225,6 @@ async function streamSize($: EngineInterface, path: string): Promise<number | nu
   } catch {
     return null;
   }
-}
-
-// The last complete line of the stream's last TAIL_BYTES: the band's summary.
-async function tailLine($: EngineInterface, path: string, size: number): Promise<string> {
-  const offset = Math.max(0, size - TAIL_BYTES);
-  const text = await $.fs.read(path, { offset, length: size - offset }).catch(() => "");
-  const lines = text.split("\n").filter((l) => l.trim() !== "");
-  return (lines.at(-1) ?? "").slice(0, 200);
 }
 
 // Whether someone looks at the job now: its runner's transcript is on screen,
@@ -344,11 +309,6 @@ function poll($: EngineInterface, id: string): void {
         timers.delete(id);
         return;
       }
-      // A stat each tick; the stream's end is read only when it grew.
-      const path = `${job.dir}/stream.jsonl`;
-      const size = (await streamSize($, path)) ?? 0;
-      const grown =
-        size === job.bytes ? {} : { bytes: size, lastLine: await tailLine($, path, size) };
       const exitText = await readText($, `${job.dir}/exit`);
       const now = await $.clock.now();
       const exitCode = exitText === null ? null : Number(exitText.trim());
@@ -360,22 +320,18 @@ function poll($: EngineInterface, id: string): void {
         const staleAfterMs = (job.timeoutSec + 60) * 1000;
         if (now - job.startedAt > staleAfterMs) {
           await patchJob($, id, {
-            ...grown,
             status: "failed",
             error: "stale: no exit file past the timeout",
             endedAt: now,
           });
           timer.cancel();
           timers.delete(id);
-          return;
         }
-        if (size !== job.bytes) await patchJob($, id, grown);
         return;
       }
 
       const failed = !Number.isFinite(exitCode) || exitCode !== 0;
       await patchJob($, id, {
-        ...grown,
         exitCode: Number.isFinite(exitCode) ? exitCode : null,
         status: failed ? "failed" : "done",
         error: failed ? `exit ${exitText?.trim() ?? "?"}` : null,
@@ -779,21 +735,10 @@ export const register: Register = (on) => {
 
   on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
     await watching($, e.props.view?.agentId).catch(() => undefined);
-    const running = (await read($, jobs)).filter((j) => j.status === "running");
     const mail = await mailLine($);
-    if (e.props.hasSurvey || (running.length === 0 && mail === null)) return next(e);
-    const now = await $.clock.now();
-    const { Box, Text } = $.ui.resolve(e);
-    return (
-      <Box flexDirection="column">
-        {mail !== null && <Text dimColor>{mail}</Text>}
-        {running.map((j) => (
-          <Text key={j.id} dimColor>
-            {j.engine} {j.id} {mmss(now - j.startedAt)} {summarize(j.lastLine)}
-          </Text>
-        ))}
-      </Box>
-    );
+    if (e.props.hasSurvey || mail === null) return next(e);
+    const { Text } = $.ui.resolve(e);
+    return <Text dimColor>{mail}</Text>;
   });
 
   on("ui.render", { component: "Pane", requestId: "workers" }, async ($, e) => {
@@ -988,8 +933,6 @@ export const register: Register = (on) => {
       taskId: null,
       agentId: e.agentId ?? null,
       timeoutSec,
-      bytes: 0,
-      lastLine: "",
       status: "running",
       exitCode: null,
       error: null,
