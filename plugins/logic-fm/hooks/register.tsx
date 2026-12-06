@@ -882,7 +882,6 @@ export const register: Register = (on) => {
         return { decision: "allow", reason: "external_worker Mail command" };
       }
       if (
-        own.length > 0 ||
         (await $.agent.list().catch(() => [])).some((a) => a.id === e.agentId && a.type === RUNNER)
       ) {
         return {

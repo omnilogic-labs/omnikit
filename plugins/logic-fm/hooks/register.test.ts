@@ -403,6 +403,10 @@ test("launch results describe Watch recovery and authorize only each runner's ow
     return { decision: command.includes("/hooks/run-worker.sh") ? "allow" : "ask" };
   });
   const other = { agentId: "agent-runner-2" };
+  agents(
+    on,
+    [RUNNER, other].map(({ agentId }) => held(agentId, "logic-fm:external-runner"))
+  );
   const start = (agent: { agentId: string }) =>
     $.tool.call({ tool: TOOL, task: "x", engine: "codex", ...agent });
   const started = String((await start(RUNNER)).result);
@@ -431,6 +435,26 @@ test("launch results describe Watch recovery and authorize only each runner's ow
   expect((await check(watch)).decision).toBe("ask");
 });
 
+test("a delegate keeps its Bash permissions after launching an external worker", async ($, on) => {
+  mock.clock(on, { now: 1_000 });
+  const w = world(on);
+  const agentId = "agent-delegate";
+  agents(on, [
+    held(agentId, "logic-fm:delegate"),
+    held(RUNNER.agentId, "logic-fm:external-runner"),
+  ]);
+  on("tool.check", { tool: "Bash" }, async () => ({ decision: "allow" as const }));
+
+  await $.tool.call({ tool: TOOL, task: "x", engine: "fake", agentId });
+  expect(w.state.jobs[0]?.agentId).toBe(agentId);
+  const result = await $.tool.check({
+    tool: "Bash",
+    input: { command: "git status" },
+    agentId,
+  } as never);
+  expect(result.decision).toBe("allow");
+});
+
 test("a runner may send one literal message to its own Mail name", async ($, on) => {
   mock.clock(on, { now: 1_000 });
   const w = world(on);
@@ -440,7 +464,10 @@ test("a runner may send one literal message to its own Mail name", async ($, on)
   });
   const other = { agentId: "agent-runner-2" };
   const idle = { agentId: "agent-runner-3" };
-  agents(on, [held(idle.agentId, "logic-fm:external-runner")]);
+  agents(
+    on,
+    [RUNNER, other, idle].map(({ agentId }) => held(agentId, "logic-fm:external-runner"))
+  );
   const started = await $.tool.call({ tool: TOOL, task: "x", engine: "codex", ...RUNNER });
   const otherStarted = await $.tool.call({ tool: TOOL, task: "x", engine: "agy", ...other });
   expect(started.deny).toBeUndefined();
