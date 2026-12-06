@@ -21,7 +21,8 @@ shape below exactly.
    line on what the goal delivers, then its tasks: about 3 to 12 per goal, never more than 100. To add tasks to a
    goal that already exists, write `## Goal: #<issue number>`.
 3. **Tasks.** Each task is its own `## Task: <name>` section, where `<name>` is short and uses only a-z, 0-9 and
-   `-` (it names the worktree and the issue). Give each field as a `- **Field:**` line:
+   `-` (it names the worktree and the issue). Split any task you estimate will take a worker over about
+   60 minutes. Give each field as a `- **Field:**` line:
    - **Goal:** one sentence.
    - **Files:** the files or folders it owns. Tasks in the same wave must not share files.
    - **Steps:** a sketch of one approach, short enough that the delegate can choose its own route.
@@ -48,11 +49,14 @@ shape below exactly.
      - **Judged**, for subjective outcomes: look, feel, style, "matches the reference". State the goal itself,
        name the reference (a file, image or link), and say who judges: an independent look by the wave reviewer
        or another model against the reference, and the owner at milestones. Omit the list when there are none.
-4. **Waves:** a `## Waves` section: which tasks run together, in order.
+4. **Waves:** a `## Waves` section: which tasks run together, in order. Mark tasks that change the same user
+   flow or shared code so the coordinator integrates them together early. Keep one ready task queued for
+   each lane on every machine while enough independent work remains.
 5. **Risks:** a `## Risks` section: what might block, and the default the plan takes for each open choice
    (the questionnaire skill's `references/asking-the-owner.md`).
 
 Each task section is copied verbatim into its issue, so it must stand alone: a delegate reads only that section.
+Check older backlog items against this run's decisions before planning to remove a tool or setting.
 
 Write only the outcomes that matter; never invent a criterion to fill a list. Never turn a subjective goal into
 a made-up proxy (colour-difference thresholds, ratios or pixel counts standing in for "looks like the concept
