@@ -58,13 +58,15 @@ records your reply.
 **Helpers.** You decide pass or fail; helpers only fetch and describe. Every call you make re-reads your whole
 context, so what you read stays expensive for the rest of the job. Send bulk reading (issue threads, logs, test
 and build output, large files, broad searches) to a fast-tier subagent and ask for a short reply with file paths.
-Read only the lines you will edit. Pipe long command output through `tail` or `grep` before it reaches you.
+Brief a helper in a few written lines; never fork your whole context to it. Read the issue body and the
+sections you need, not whole docs, and only the lines you will edit. Pipe long command output through `tail` or `grep` before it reaches you.
 Prefer one command that runs several checks over many small ones, and don't poll run records.
 
 On Claude Code, use `Agent` with `model: "sonnet"`.
 
 **Long commands.** Run long project commands in the foreground with the host's maximum shell timeout.
-Wait for the result there. Never use a sleep or poll loop. Check and report the status of any external
+Wait for the result there, once. Never use a sleep or poll loop, and never poll a backgrounded command's status
+or output. Check and report the status of any external
 wait over 20 minutes to the coordinator. End your turn only with your final report. Before replying, stop each
 background command you started by PID and check that it exited.
 
@@ -88,8 +90,11 @@ Fix trivial breakage such as imports or formatting. Report anything bigger.
 
 Your reply is ten lines or fewer, with file paths instead of pasted output: the branch and final commit; one line
 per check with its verdict (PASS, FAIL or UNVERIFIED), the command, the tested commit and its log or run record;
+every bar and play run with its id and result, failed and superseded runs included, and "no report" where a
+check has none (never a previous job's runs);
 what you pressed or ran when you tried it and what happened, with the `Browser evidence:` line when there was a
 browser check; one line per judged goal naming the evidence files
 and your note; and any defaults you took that are costly to change, with that cost (the questionnaire skill's
 `references/asking-the-owner.md`). Before replying, save the same text to
-`$(git -C <worktree> rev-parse --git-path ledger-reply.md)`; the coordinator posts that file as is.
+`$(git -C <worktree> rev-parse --git-path ledger-reply.md)`; the coordinator posts that file as is. A message that
+says you are waiting for something is not a final report.
