@@ -14,6 +14,8 @@
 # watch.seen holds the byte offset of the last complete line reported.
 # The job's exit code is printed on the DONE line.
 set -e
+self=$(realpath "$0")
+source "${self%/*}/worker-job.sh"
 # awk measures stream offsets in bytes.
 export LC_ALL=C
 
@@ -66,7 +68,13 @@ if [ -r "$dir/watch.search" ]; then
 fi
 page=65536
 stale_after=$((SECONDS + started + timeout_sec + 120 - $(date +%s)))
-finished() { [ -f "$dir/exit" ] || [ "$SECONDS" -gt "$stale_after" ]; }
+# A missing record is normal before startup and for older jobs. Check again
+# while watching so a runner killed during the scan ends this call too.
+runner_gone() {
+  local pid start
+  [ -s "$dir/runner.pid" ] && read -r pid start < "$dir/runner.pid" && ! same_process "$pid" "$start"
+}
+finished() { [ -f "$dir/exit" ] || [ "$SECONDS" -gt "$stale_after" ] || runner_gone; }
 deadline=$((begin + max))
 due=
 fresh=0
@@ -141,30 +149,6 @@ initial_state() {
   state='{"recent":{}}'
   if [ "$has_jq" -eq 1 ] && [ -n "$previous" ]; then state=$(printf '{"recent":%s}' "$previous"); fi
 }
-# macOS does not ship GNU timeout. Stop the parser there as well: a single
-# tool result can be much larger than a page. Cancel the timer on normal exit.
-timed_jq() {
-  local remaining=$1 parser timer rc=0
-  shift
-  if command -v timeout > /dev/null 2>&1; then
-    timeout -k 1 "$remaining" jq "$@"
-    return
-  fi
-  jq "$@" <&0 &
-  parser=$!
-  (
-    sleep "$remaining" &
-    nap=$!
-    trap 'kill "$nap" 2>/dev/null || true' EXIT
-    trap 'exit' TERM
-    wait "$nap" && kill -KILL "$parser"
-  ) < /dev/null > /dev/null 2>&1 &
-  timer=$!
-  wait "$parser" 2> /dev/null || rc=$?
-  kill "$timer" 2> /dev/null || true
-  wait "$timer" 2> /dev/null || true
-  return "$rc"
-}
 
 json_page() {
   local start=$1 end=$2 result remaining=$((deadline - SECONDS))
@@ -178,7 +162,7 @@ json_page() {
     {
       printf '%s\n' "$state"
       lines_between "$start" "$end"
-    } | timed_jq "$remaining" -Rnr --arg engine "$engine" --arg terminal "$terminal" "$message_filter"'
+    } | run_limited "$remaining" jq -Rnr --arg engine "$engine" --arg terminal "$terminal" "$message_filter"'
       def trimmed: gsub("^\\s+|\\s+$"; "");
       def cut($max): if length > $max then .[:$max] + " [cut]" else . end;
       def message_list: {messages: [], count: 0};
@@ -311,23 +295,8 @@ report() {
   mv -f "$dir/watch.seen.$$" "$dir/watch.seen"
 }
 
-timeout_diagnostics() {
-  local head=unavailable paths=unavailable remaining
-  remaining=$((deadline - SECONDS))
-  [ "$remaining" -le 4 ] || remaining=4
-  if [ -n "$cwd" ] && [ "$remaining" -gt 0 ]; then
-    head=$(timeout -k 1 "$remaining" git -C "$cwd" rev-parse --verify HEAD 2> /dev/null) || head=unavailable
-  fi
-  remaining=$((deadline - SECONDS))
-  [ "$remaining" -le 4 ] || remaining=4
-  if [ -n "$cwd" ] && [ "$remaining" -gt 0 ]; then
-    paths=$(
-      set -o pipefail
-      GIT_OPTIONAL_LOCKS=0 timeout -k 1 "$remaining" git -C "$cwd" status --porcelain --untracked-files=all 2> /dev/null \
-        | awk 'NF {n++} END {print n+0}'
-    ) || paths=unavailable
-  fi
-  printf 'HEAD: %s\nChanged paths: %s\n' "$head" "$paths"
+terminal_diagnostics() {
+  checkout_state "$cwd" "$deadline"
   if [ -s "$dir/stderr.log" ]; then
     printf 'stderr tail:\n'
     tail -c 4000 "$dir/stderr.log" | tail -n 20
@@ -393,13 +362,17 @@ elif [ -z "$summary" ]; then
 fi
 report
 if [ "$terminal" = done ]; then
-  if [ "$code" = 124 ]; then timeout_diagnostics; fi
+  case "$code" in 124 | 129 | 130 | 137 | 143) terminal_diagnostics ;; esac
   echo "DONE exit $code"
   echo "--- final message ---"
   cat "$dir/last.txt" 2> /dev/null || echo "(no last.txt)"
 elif [ "$terminal" = stale ]; then
-  timeout_diagnostics
-  echo "STALE: no exit file $((timeout_sec + 120))s after the job started"
+  terminal_diagnostics
+  if runner_gone; then
+    echo "STALE: runner is gone without an exit file"
+  else
+    echo "STALE: no exit file $((timeout_sec + 120))s after the job started"
+  fi
 else
   if [ "$search" -lt "$size" ]; then echo "Scanned through byte $scanned of $size."; fi
   if [ "$fresh" -gt 0 ]; then

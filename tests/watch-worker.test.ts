@@ -16,6 +16,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+const BASH =
+  process.platform === "win32"
+    ? join(process.env.ProgramFiles ?? "C:/Program Files", "Git/bin/bash.exe")
+    : (Bun.which("bash") ?? "bash");
 const SCRIPT = join(import.meta.dir, "../plugins/logic-fm/hooks/watch-worker.sh");
 const json = (v: unknown) => JSON.stringify(v);
 const step = (s: Record<string, unknown>) => json({ event: "step_update", step_update: s });
@@ -50,7 +54,7 @@ async function watch(
 ) {
   const began = Date.now();
   const args = env.skipMaxArg ? [] : [String(env.max)];
-  const p = Bun.spawn([Bun.which("bash") ?? "bash", SCRIPT, dir, ...args], {
+  const p = Bun.spawn([BASH, SCRIPT, dir, ...args], {
     env: {
       ...process.env,
       PATH: env.path ?? process.env.PATH,
@@ -307,6 +311,7 @@ test.each([
   "DONE 124 after Watch",
   "DONE 124 on first Watch",
   "STALE after legacy Watch",
+  "STALE dead runner on first Watch",
 ])("%s includes terminal diagnostics before the status", async (scenario) => {
   const { cwd, head } = dirtyWorktree();
   const lines = [said("Preserve this context"), ran("git diff", null, true)];
@@ -319,8 +324,11 @@ test.each([
     const bytes = Buffer.byteLength(lines.join("\n") + "\n");
     writeFileSync(join(dir, "watch.seen"), `${bytes}\n`);
   }
-  const marker = stale ? "STALE: no exit file" : "DONE exit 124";
-  if (stale) {
+  const dead = scenario === "STALE dead runner on first Watch";
+  const marker = dead ? "STALE: runner is gone" : stale ? "STALE: no exit file" : "DONE exit 124";
+  if (dead) {
+    writeFileSync(join(dir, "runner.pid"), "2147483647 old-start\n");
+  } else if (stale) {
     const start = new Date(Date.now() - 1_930_000);
     utimesSync(join(dir, "params"), start, start);
   } else {
@@ -366,6 +374,7 @@ function coreTools() {
     "grep",
     "head",
     "mv",
+    "realpath",
     "sed",
     "sleep",
     "stat",

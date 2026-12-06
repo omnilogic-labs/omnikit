@@ -67,3 +67,48 @@ write_exit() {
   rm -f -- "$dir/exit.$$"
 }
 
+# macOS does not ship GNU timeout. Bound git and the Watch parser there as well.
+run_limited() {
+  local remaining=$1 parser timer rc=0
+  shift
+  if command -v timeout > /dev/null 2>&1; then
+    timeout -k 1 "$remaining" "$@"
+    return
+  fi
+  "$@" <&0 &
+  parser=$!
+  (
+    sleep "$remaining" &
+    nap=$!
+    trap 'kill "$nap" 2>/dev/null || true' EXIT
+    trap 'exit' TERM
+    wait "$nap" && kill -KILL "$parser"
+  ) < /dev/null > /dev/null 2>&1 &
+  timer=$!
+  wait "$parser" 2> /dev/null || rc=$?
+  kill "$timer" 2> /dev/null || true
+  wait "$timer" 2> /dev/null || true
+  return "$rc"
+}
+
+checkout_state() {
+  local cwd=$1 deadline=$2 head paths remaining
+  if [ -z "$cwd" ]; then
+    printf 'HEAD: unavailable\nChanged paths: unavailable\n'
+    return
+  fi
+  remaining=$((deadline - SECONDS))
+  ((remaining > 0)) || remaining=1
+  ((remaining <= 4)) || remaining=4
+  head=$(cd -- "$cwd" 2> /dev/null && run_limited "$remaining" git rev-parse --verify HEAD 2> /dev/null) || head=unavailable
+  remaining=$((deadline - SECONDS))
+  ((remaining > 0)) || remaining=1
+  ((remaining <= 4)) || remaining=4
+  paths=$(
+    set -o pipefail
+    cd -- "$cwd" 2> /dev/null || exit 1
+    GIT_OPTIONAL_LOCKS=0 run_limited "$remaining" git status --porcelain --untracked-files=all 2> /dev/null \
+      | awk 'NF {n++} END {print n+0}'
+  ) || paths=unavailable
+  printf 'HEAD: %s\nChanged paths: %s\n' "$head" "$paths"
+}
