@@ -14,7 +14,7 @@
 #                 not read ~/.agents/skills.
 #
 # Each install links its plugin's commands from bin/ into ~/.local/bin (the full
-# kit: omsg, logic-wt, logic-browser, logic-codex and logic-agy; a kit: those it
+# kit: omsg, logic-wt, logic-browser, logic-codex, logic-agy and logic-fm-stop; a kit: those it
 # carries). logic-codex and logic-agy are the only way agents start Codex and agy
 # (always unsandboxed, with no approval prompts; see bin/logic-launch). logic-browser
 # wraps upstream's agent-browser under its own name, so it never clashes with
@@ -52,7 +52,7 @@ AGY_HOOKS="$HOME/.gemini/config/hooks.json"
 BIN_DIR="$HOME/.local/bin"
 # The commands linked into BIN_DIR from the chosen plugin's bin/, when it has
 # them, as <link name>:<file in bin/>.
-PATH_BIN="omsg:omsg logic-wt:logic-wt logic-browser:logic-browser logic-codex:logic-codex logic-agy:logic-agy"
+PATH_BIN="omsg:omsg logic-wt:logic-wt logic-browser:logic-browser logic-codex:logic-codex logic-agy:logic-agy logic-fm-stop:logic-fm-stop"
 # The command the Codex and agy hooks run. Set after OS detection: on Windows
 # those hosts run hooks through cmd.exe or PowerShell, which cannot run the
 # bash script, so the hooks call the omsg.cmd wrapper next to it (also linked

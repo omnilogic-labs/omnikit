@@ -170,8 +170,9 @@ function mmss(ms: number): string {
   return `${m}:${s}`;
 }
 
-// The one Bash command the external-runner agent runs to follow a job; the
-// tool.check hook allows exactly these strings for known jobs.
+// The launch receipt and permission check use the same quoted commands.
+const stopCommand = (root: string, dir: string) =>
+  `bash ${q(`${root}/bin/logic-fm-stop`)} ${q(dir)}`;
 const watchCommand = (root: string, dir: string) =>
   `bash ${q(`${root}/hooks/watch-worker.sh`)} ${q(dir)}`;
 
@@ -826,11 +827,23 @@ export const register: Register = (on) => {
     if (stall !== null) return { decision: "deny", reason: removalDenial(stall) };
     const open = looksUnclosed(command) ? await leftOpen($, command) : null;
     if (open !== null) return { decision: "deny", reason: unclosedDenial(open) };
-    const known =
-      e.agentId !== undefined &&
-      (await read($, jobs)).some((j) => watchCommand($.plugin.root, j.dir) === command);
-    if (known) return { decision: "allow", reason: "external_worker Watch command" };
+    const knownJobs = e.agentId === undefined ? [] : await read($, jobs);
+    if (knownJobs.some((j) => watchCommand($.plugin.root, j.dir) === command)) {
+      return { decision: "allow", reason: "external_worker Watch command" };
+    }
     const decided = await next(e);
+    if (
+      decided.decision === "ask" &&
+      knownJobs.some(
+        (j) => j.agentId === e.agentId && stopCommand($.plugin.root, j.dir) === command
+      )
+    ) {
+      return {
+        ...decided,
+        decision: "allow",
+        reason: "external_worker Stop command for its runner",
+      };
+    }
     return decided.decision === "ask" && isSingleOmsg(command)
       ? { ...decided, decision: "allow", reason: "a single omsg call" }
       : decided;
@@ -995,6 +1008,7 @@ export const register: Register = (on) => {
         "If the task ends without a readable report, rerun Watch. End your turn only on DONE, STALE, or a user stop. " +
         `Relay diagnostics before the final-message marker on DONE or STALE.${await staleWarning($)}\n` +
         `Output dir: ${dir}\n` +
+        `Stop: ${stopCommand($.plugin.root, dir)}\n` +
         `Watch: ${watchCommand($.plugin.root, dir)}${mailLine}`,
     };
   }).catch(() => ({

@@ -1,0 +1,63 @@
+#!/bin/bash
+# Stop one external_worker job by output directory or eight-character job id.
+set -e
+
+die() {
+  echo "logic-fm-stop: $*" >&2
+  exit 2
+}
+[ "$#" = 1 ] || die 'usage: logic-fm-stop <job dir or id>'
+self=$(realpath "$0")
+source "${self%/*}/../hooks/worker-job.sh"
+dir=$1
+if [[ $dir =~ ^[0-9a-f]{8}$ ]]; then
+  shopt -s nullglob
+  matches=(/tmp/logic-fm/workers/*/"$dir"/params)
+  case ${#matches[@]} in
+    0) die "no job with id $dir" ;;
+    1) dir=${matches[0]%/params} ;;
+    *) die "multiple jobs with id $dir; pass the output directory" ;;
+  esac
+fi
+[ -f "$dir/params" ] || die "missing job params in $dir"
+{ IFS= read -r engine && IFS= read -r cwd; } < "$dir/params" || die "missing cwd in $dir/params"
+
+# A coordinator can receive the launch receipt just before the runner starts.
+for ((i = 0; i < 20; i++)); do
+  [[ -f $dir/exit || -s $dir/runner.pid ]] && break
+  sleep 0.1
+done
+if [ ! -f "$dir/exit" ]; then
+  [ -s "$dir/runner.pid" ] || die "runner identity unavailable in $dir"
+  read -r runner started < "$dir/runner.pid"
+  [[ $runner =~ ^[1-9][0-9]*$ && $runner != 1 && -n $started ]] || die "invalid runner identity"
+  code=143
+  if same_process "$runner" "$started"; then
+    kill -TERM "$runner" 2> /dev/null || true
+    for ((i = 0; i < 30; i++)); do
+      if [[ -f $dir/exit ]] || ! same_process "$runner" "$started"; then break; fi
+      sleep 0.1
+    done
+  fi
+  if [ ! -f "$dir/exit" ]; then
+    # A dead or unresponsive runner cannot finish its own cleanup. The group
+    # can still contain children after its leader dies. A new leader with this
+    # PID has a different start time and belongs to another job.
+    if [ -s "$dir/worker.pgid" ]; then
+      read -r group group_started < "$dir/worker.pgid"
+      [[ $group =~ ^[1-9][0-9]*$ && $group != 1 && -n $group_started ]] || die "invalid worker group"
+      if ! current=$(process_start "$group") || [ "$current" = "$group_started" ]; then
+        stop_group "$group"
+      fi
+    fi
+    if same_process "$runner" "$started"; then
+      kill -KILL "$runner" || die "could not stop runner $runner"
+      code=137
+    fi
+    write_exit "$dir" "$code"
+  fi
+fi
+
+printf 'Job dir: %s\nWorktree: %s\n' "$dir" "$cwd"
+checkout_state "$cwd" "$((SECONDS + 4))"
+printf 'DONE exit %s\n' "$(< "$dir/exit")"

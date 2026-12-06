@@ -13,7 +13,8 @@ const RUNNER: { agentId: string } = { agentId: "agent-runner-1" };
 // On Windows the engine resolves $.fs paths against the current drive before
 // the hooks below see them (/repo arrives as D:\repo), so the in-memory
 // filesystem keys on the path with the drive and backslashes taken out.
-const key = (path: string) => path.replace(/^[A-Za-z]:/, "").replaceAll("\\", "/");
+// A POSIX host running the Windows fixture prefixes C:/... with its plugin root.
+const key = (path: string) => path.replaceAll("\\", "/").replace(/^(?:.*\/)?[A-Za-z]:(?=\/)/, "");
 
 // The world beneath the plugin: an in-memory filesystem with one real
 // directory, a session id, and a Bash tool that records the call.
@@ -213,6 +214,7 @@ test("on Windows with WSL the job dir is made by Git Bash, under %TEMP%", async 
   expect(w.files.get(key(`${job?.dir}/task.txt`))).toBe("x");
   expect(w.bash[0]).toContain(`'${job?.dir}'`);
   expect(String(started.result)).toContain(`/hooks/watch-worker.sh' '${job?.dir}'`);
+  expect(String(started.result)).toContain(`/bin/logic-fm-stop' '${job?.dir}'`);
 });
 
 test("a missing cwd fails the job with a non-zero exit and no Bash call", async ($, on) => {
@@ -372,6 +374,7 @@ test("the launch result describes Watch recovery and names the allowed Watch com
   const [job] = w.state.jobs;
   const result = String(started.result);
   const watch = /^Watch: (.+)$/m.exec(result)?.[1] ?? "";
+  const stop = /^Stop: (.+)$/m.exec(result)?.[1] ?? "";
   expect(result).toContain(`\nOutput dir: ${job?.dir}\n`);
   expect(result).toContain(`\nMail: codex-${job?.id}`);
   expect(result).toContain("timeout: 150000");
@@ -387,6 +390,10 @@ test("the launch result describes Watch recovery and names the allowed Watch com
   expect((await check(watch, RUNNER.agentId)).decision).toBe("allow");
   expect((await check(`${watch}; printf done`, RUNNER.agentId)).decision).toBe("ask");
   expect((await check(watch)).decision).toBe("ask");
+  expect((await check(stop, RUNNER.agentId)).decision).toBe("allow");
+  expect((await check(`${stop}; printf done`, RUNNER.agentId)).decision).toBe("ask");
+  expect((await check(stop, "another-runner")).decision).toBe("ask");
+  expect((await check(stop)).decision).toBe("ask");
 });
 
 test("a delegate keeps its Bash permissions after launching an external worker", async ($, on) => {
