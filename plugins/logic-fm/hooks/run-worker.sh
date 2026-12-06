@@ -9,6 +9,8 @@
 #              a codex thread id to resume (empty for a new session), and the
 #              job's omsg name, exported as OMSG_NAME (empty for none)
 # and what this script writes:
+#   runner.pid    PID and start time of this Bash process
+#   worker.pgid   private worker process group and its leader's start time
 #   stream.jsonl  the engine's JSONL events (stdout only)
 #   stderr.log    the engine's stderr, kept apart so stream.jsonl stays valid
 #   last.txt      the final answer
@@ -42,13 +44,63 @@ if [ "$1" = "--fake" ]; then
 fi
 
 dir=$1
-# Resolved before the cd below, so a relative path to this script still works.
-self=$(realpath "$0" 2> /dev/null || echo "$0")
-if [ -z "$dir" ] || [ ! -f "$dir/task.txt" ] || [ ! -f "$dir/params" ]; then
+if [ -z "$dir" ] || [ ! -d "$dir" ]; then
   echo "run-worker: usage: run-worker.sh <job dir with task.txt and params>" >&2
   exit 2
 fi
+if [[ $(trap -p HUP INT TERM) == *"trap -- ''"* ]]; then
+  # Bash cannot trap signals inherited as ignored, e.g. INT on a shell
+  # background launch. Reset the dispositions before entering Bash again.
+  defaults=(--default-signal=HUP --default-signal=INT --default-signal=TERM)
+  if env "${defaults[@]}" true 2> /dev/null; then
+    exec env "${defaults[@]}" bash "$0" "$@"
+  fi
+  exec perl -e '$SIG{$_} = "DEFAULT" for qw(HUP INT TERM); exec @ARGV' bash "$0" "$@"
+fi
+self=$(realpath "$0")
+source "${self%/*}/worker-job.sh"
 
+# Keep the job directory usable after cd, including when the hook supplied a
+# native Git Bash path. A native CLI must receive a Windows path there too.
+native_path() { (cd -- "$1" && { pwd -W 2> /dev/null || pwd; }); }
+dir=$(native_path "$dir")
+
+finish() {
+  local rc=$1
+  trap - EXIT
+  trap '' TERM INT HUP
+  set +e
+  # $! also covers a signal between launching the only background command
+  # and assigning worker. A failed launch can exit before it was recorded.
+  local group=${worker-$!}
+  if [ -n "$group" ]; then
+    stop_group "$group"
+    wait "$group" 2> /dev/null
+  fi
+  if [ ! -s "$dir/last.txt" ]; then
+    {
+      echo "(no final message; exit $rc)"
+      if [ -s "$dir/stderr.log" ]; then
+        echo "stderr tail:"
+        tail -n 20 "$dir/stderr.log"
+      fi
+    } > "$dir/last.txt"
+  fi
+  write_exit "$dir" "$rc"
+  echo "[run-worker] ${engine:-external} job in $dir exited $rc" >&2
+  cat "$dir/last.txt"
+  exit "$rc"
+}
+
+trap 'finish $?' EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+trap 'exit 129' HUP
+record_process "$dir/runner.pid" "$$"
+if [ ! -f "$dir/task.txt" ] || [ ! -f "$dir/params" ]; then
+  echo "run-worker: job needs task.txt and params" >&2
+  exit 2
+fi
 {
   IFS= read -r engine || true
   IFS= read -r cwd || true
@@ -60,39 +112,19 @@ fi
 } < "$dir/params"
 timeout_sec=${timeout_sec:-1800}
 
-finish() {
-  local rc=$1
-  if [ ! -s "$dir/last.txt" ]; then
-    {
-      echo "(no final message; exit $rc)"
-      if [ -s "$dir/stderr.log" ]; then
-        echo "stderr tail:"
-        tail -n 20 "$dir/stderr.log"
-      fi
-    } > "$dir/last.txt"
-  fi
-  echo "$rc" > "$dir/exit.tmp"
-  mv "$dir/exit.tmp" "$dir/exit"
-  echo "[run-worker] $engine job in $dir exited $rc" >&2
-  cat "$dir/last.txt"
-  exit "$rc"
-}
-
 : > "$dir/stream.jsonl"
 : > "$dir/stderr.log"
 
 if ! cd "$cwd" 2> /dev/null; then
   echo "run-worker: cwd does not exist or is not a directory: $cwd" >> "$dir/stderr.log"
-  finish 2
+  exit 2
 fi
 
 # Git Bash rewrites any argument that looks like a POSIX path before a native
 # program such as codex.exe or agy.exe sees it, so a task that starts with "/"
 # would arrive as C:/Program Files/Git/... Turn that off for the engines, and
 # hand them paths already in the form Windows reads (pwd -W; plain pwd elsewhere).
-native_path() { (cd "$1" && { pwd -W 2> /dev/null || pwd; }); }
-cwd=$(native_path "$cwd")
-dir=$(native_path "$dir")
+cwd=$(native_path .)
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 
 task=$(cat "$dir/task.txt")
@@ -114,38 +146,53 @@ case "$engine" in
     [ -n "$model" ] && args+=(-m "$model")
     [ -n "$effort" ] && args+=(-c "model_reasoning_effort=\"$effort\"")
     [ -n "$resume" ] && args+=("$resume")
-    timeout "$timeout_sec" bash "$bin/logic-codex" "${args[@]}" "$task" \
-      < /dev/null > "$dir/stream.jsonl" 2> "$dir/stderr.log" || rc=$?
+    command=(bash "$bin/logic-codex" "${args[@]}" "$task")
     ;;
   agy)
     args=(-p "$task" --output-format stream-json)
     [ -n "$model" ] && args+=(--model "$model")
     [ -n "$effort" ] && args+=(--effort "$effort")
-    timeout "$timeout_sec" bash "$bin/logic-agy" "${args[@]}" \
-      < /dev/null > "$dir/stream.jsonl" 2> "$dir/stderr.log" || rc=$?
-    if command -v jq > /dev/null 2>&1; then
-      # jq.exe on Windows ends its lines with CRLF.
-      jq -rs '[.[] | select(.event == "result")] | last | .result.response // empty' \
-        "$dir/stream.jsonl" 2>> "$dir/stderr.log" | tr -d '\r' > "$dir/last.txt" || true
-      status=$(jq -rs '[.[] | select(.event == "result")] | last | .result.status // empty' \
-        "$dir/stream.jsonl" 2> /dev/null | tr -d '\r' || true)
-      if [ "$rc" -eq 0 ] && [ -n "$status" ] && [ "$status" != "SUCCESS" ]; then
-        echo "run-worker: agy result status $status" >> "$dir/stderr.log"
-        rc=1
-      fi
-    else
-      # No jq: keep the raw last result line rather than guess at its escaping.
-      grep '"event":"result"' "$dir/stream.jsonl" | tail -n 1 > "$dir/last.txt" || true
-    fi
+    command=(bash "$bin/logic-agy" "${args[@]}")
     ;;
   fake)
-    timeout "$timeout_sec" bash "$self" --fake "$dir" \
-      < /dev/null > "$dir/stream.jsonl" 2> "$dir/stderr.log" || rc=$?
+    command=(bash "$self" --fake "$dir")
     ;;
   *)
     echo "run-worker: unknown engine: $engine" >> "$dir/stderr.log"
-    rc=2
+    exit 2
     ;;
 esac
 
-finish "$rc"
+# Bash creates a separate group before exec. Waiting on a background child
+# lets a trapped signal interrupt wait immediately, even for a silent engine.
+set -m
+timeout -k 2 "$timeout_sec" "${command[@]}" < /dev/null > "$dir/stream.jsonl" 2> "$dir/stderr.log" &
+worker=$!
+set +m
+# A short-lived command can finish before we sample it. wait still has its rc.
+if ! record_process "$dir/worker.pgid" "$worker" && kill -0 "$worker" 2> /dev/null; then
+  exit 1
+fi
+wait "$worker" || rc=$?
+# Reap any descendants left after the CLI exits before parsing a long stream.
+stop_group "$worker"
+worker=
+
+if [ "$engine" = agy ]; then
+  if command -v jq > /dev/null 2>&1; then
+    # jq.exe on Windows ends its lines with CRLF.
+    jq -rs '[.[] | select(.event == "result")] | last | .result.response // empty' \
+      "$dir/stream.jsonl" 2>> "$dir/stderr.log" | tr -d '\r' > "$dir/last.txt" || true
+    status=$(jq -rs '[.[] | select(.event == "result")] | last | .result.status // empty' \
+      "$dir/stream.jsonl" 2> /dev/null | tr -d '\r' || true)
+    if [ "$rc" -eq 0 ] && [ -n "$status" ] && [ "$status" != "SUCCESS" ]; then
+      echo "run-worker: agy result status $status" >> "$dir/stderr.log"
+      rc=1
+    fi
+  else
+    # No jq: keep the raw last result line rather than guess at its escaping.
+    grep '"event":"result"' "$dir/stream.jsonl" | tail -n 1 > "$dir/last.txt" || true
+  fi
+fi
+
+exit "$rc"
