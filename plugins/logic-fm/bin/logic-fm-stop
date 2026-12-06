@@ -40,6 +40,20 @@ if [ ! -f "$dir/exit" ]; then
     done
   fi
   if [ ! -f "$dir/exit" ]; then
+    # Fence an unresponsive runner before reading worker.pgid: it could be
+    # paused between fork and publishing the group that releases the engine.
+    if same_process "$runner" "$started"; then
+      if kill -KILL "$runner" 2> /dev/null; then
+        code=137
+        for ((i = 0; i < 10; i++)); do
+          same_process "$runner" "$started" || break
+          sleep 0.1
+        done
+        if same_process "$runner" "$started"; then die "runner $runner has not exited"; fi
+      elif same_process "$runner" "$started"; then
+        die "could not stop runner $runner"
+      fi
+    fi
     # A dead or unresponsive runner cannot finish its own cleanup. The group
     # can still contain children after its leader dies. A new leader with this
     # PID has a different start time and belongs to another job.
@@ -49,10 +63,6 @@ if [ ! -f "$dir/exit" ]; then
       if ! current=$(process_start "$group") || [ "$current" = "$group_started" ]; then
         stop_group "$group"
       fi
-    fi
-    if same_process "$runner" "$started"; then
-      kill -KILL "$runner" || die "could not stop runner $runner"
-      code=137
     fi
     write_exit "$dir" "$code"
   fi

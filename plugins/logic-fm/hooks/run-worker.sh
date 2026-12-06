@@ -92,6 +92,8 @@ finish() {
   exit "$rc"
 }
 
+# An inherited variable must never identify a group for cleanup before launch.
+unset worker
 trap 'finish $?' EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
@@ -166,13 +168,21 @@ esac
 # Bash creates a separate group before exec. Waiting on a background child
 # lets a trapped signal interrupt wait immediately, even for a silent engine.
 set -m
-timeout -k 2 "$timeout_sec" "${command[@]}" < /dev/null > "$dir/stream.jsonl" 2> "$dir/stderr.log" &
+(
+  # Publish the group before the engine can modify its checkout. If the runner
+  # is killed between fork and publication, this child exits without launching.
+  set +m
+  read -r runner started < "$dir/runner.pid"
+  while [ ! -e "$dir/worker.pgid" ]; do
+    same_process "$runner" "$started" || exit 143
+    sleep 0.05
+  done
+  same_process "$runner" "$started" && [ ! -f "$dir/exit" ] || exit 143
+  exec timeout -k 2 "$timeout_sec" "${command[@]}"
+) < /dev/null > "$dir/stream.jsonl" 2> "$dir/stderr.log" &
 worker=$!
 set +m
-# A short-lived command can finish before we sample it. wait still has its rc.
-if ! record_process "$dir/worker.pgid" "$worker" && kill -0 "$worker" 2> /dev/null; then
-  exit 1
-fi
+record_process "$dir/worker.pgid" "$worker"
 wait "$worker" || rc=$?
 # Reap any descendants left after the CLI exits before parsing a long stream.
 stop_group "$worker"

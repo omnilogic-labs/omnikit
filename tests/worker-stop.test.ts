@@ -46,10 +46,11 @@ let cwd: string;
 let session: string | undefined;
 let runner: ReturnType<typeof launch> | undefined;
 
-function launch(path = native(job)) {
+function launch(path = native(job), env: Record<string, string> = {}) {
   return Bun.spawn([BASH, RUN, path], {
     env: {
       ...process.env,
+      ...env,
       LOGIC_AGY_BIN: native(join(root, "test-engine")),
       LOGIC_LAUNCH_LOG: native(join(root, "launches")),
       TEST_ENGINE: native(join(root, "engine.ts")),
@@ -245,4 +246,39 @@ test("concurrent stop calls agree on the terminal status", async () => {
   }
   await p.exited;
   await stopped();
+});
+
+test("stopping during group publication cannot leave an unrecorded worker running", async () => {
+  const gate = join(root, "gate");
+  mkdirSync(gate);
+  // Pause the actual atomic rename. An already forked mv can finish even
+  // after its launching shell receives SIGKILL.
+  writeFileSync(
+    join(gate, "mv"),
+    `#!/bin/bash
+if [[ \${!#} == */worker.pgid ]]; then
+  touch "$TEST_GATE/paused"
+  while [ ! -f "$TEST_GATE/release" ]; do sleep 0.05; done
+fi
+exec /usr/bin/mv "$@"
+`,
+    { mode: 0o755 }
+  );
+  const init = join(root, "bash-env");
+  writeFileSync(init, 'export PATH="$(cd -- "$TEST_GATE" && pwd):$PATH"\n');
+  runner = launch(native(job), {
+    BASH_ENV: native(init),
+    TEST_GATE: native(gate),
+  });
+  try {
+    await until(() => existsSync(join(gate, "paused")));
+    signal("KILL");
+    expect(command(BASH, STOP, native(job))).toContain("DONE exit");
+  } finally {
+    writeFileSync(join(gate, "release"), "");
+  }
+  await runner.exited;
+  await until(() => existsSync(join(job, "worker.pgid")));
+  await Bun.sleep(300);
+  expect(existsSync(join(root, "heartbeat"))).toBe(false);
 });
