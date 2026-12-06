@@ -119,11 +119,18 @@ Workers always run unsandboxed with no approval prompts, so they can commit in t
 save a report anywhere. There is no sandbox setting. For a review or other read-only work, say "do not edit files"
 in the task text.
 
-Open the runner's subagent row to see its Watch relays, or open `/workers` to find the job. If progress is vague,
-check the latest relay, then inspect the job's `stream.jsonl` in its `Output dir` and relevant logs in the worker's
-project or worktree. Use a bounded tail or targeted search for the recent task action, command and result. Report
-what that evidence shows, with its age if available. The runner replies with the worker's exit code, job dir,
-terminal diagnostics and final message. The worker's own background task notice is separate from the runner's
-Watch task notices. Call `{{tool.external}}` through the runner agent.
+Open the runner's subagent row to see its Watch relays, or open `/workers` to find the job. When relays are
+silent, missing or vague, check the latest available relay and open the launch result in the runner's transcript
+for its `Output dir`. Inspect a bounded tail of the job's `stream.jsonl` there and search relevant project or
+worktree logs for the recent task action, command and result. Check those sources before deciding the job's
+status or your next action. Report what the evidence shows, with its age when available.
+
+To pass an explicit instruction to the worker through the runner, use `{{tool.message}}` to ask the runner to
+run exactly `omsg send <its Mail name> '<text>'` as its next tool call, substituting the job's `Mail` name from
+the launch result and your literal message. The runner continues to watch the same job afterward.
+
+The runner replies with the worker's exit code, job dir, terminal diagnostics and final message. The worker's
+own background task notice is separate from the runner's Watch task notices. Call `{{tool.external}}` through
+the runner agent.
 
 <!-- @endif -->

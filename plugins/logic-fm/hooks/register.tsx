@@ -1062,12 +1062,14 @@ export const register: Register = (on) => {
     return {
       result:
         `Started ${engine} job ${id} as background task ${taskId ?? "(none)"} in ${cwd}. ` +
-        `Use Bash in the foreground with timeout: ${WATCH_TIMEOUT_MS} and run_in_background: false. ` +
+        "Relay the job id, Output dir and Mail name if present. Then use Bash in the foreground " +
+        `with timeout: ${WATCH_TIMEOUT_MS} and run_in_background: false. ` +
         "Each Watch returns on job exit, " +
         "after a batch of worker messages or after up to 120 seconds of silence. Relay the latest messages, " +
         "command, elapsed time and stream age from each report before starting the next Watch. " +
         "If Bash backgrounds Watch, Read that Watch task's output file, including when its completion notice arrives. " +
-        "Recover its report before starting another Watch. If the task ends without a readable report, rerun Watch. " +
+        "Keep the turn open during recovery and recover its report before starting another Watch. " +
+        "If the task ends without a readable report, rerun Watch. " +
         `Relay diagnostics before the final-message marker on DONE or STALE.${await staleWarning($)}\n` +
         `Output dir: ${dir}\n` +
         `Watch: ${watchCommand($.plugin.root, dir)}${mailLine}`,
