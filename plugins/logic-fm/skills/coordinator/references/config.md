@@ -30,7 +30,7 @@ else in the file (headings, notes) is ignored by `logic-wt` but still read by th
 | Max lanes     | How many builders and verifiers run at once, counted together.                                                                                                | 4                                                                        |
 | Task check    | The fast check a builder and a verifier each run on one task: lint, types and tests for what changed.                                                         | none; they run the task's checks and the tests the change affects        |
 | Wave check    | The command that must pass on the integrated wave before the base branch moves: the full check and the full e2e suite. It runs once per wave, never per task. | `Check command`; with neither, ask the owner at setup                    |
-| Check command | The older name of `Wave check`, read when that is missing.                                                                                                    | none                                                                     |
+| Check command | The older name of `Wave check`, read and passed on in its place when that is missing.                                                                         | none                                                                     |
 | App up        | Starts the worktree's app for trying a change or a browser check, waits until it answers, and prints its URL and any login.                                   | none; the worker starts the app itself                                   |
 | App down      | Stops what `App up` started. A worker runs it before its final reply.                                                                                         | none; the worker stops what it started, by PID                           |
 | Push policy   | When to push the base branch: `never`, `after each wave`, or `after each milestone`.                                                                          | never                                                                    |
@@ -49,7 +49,8 @@ Notes:
   `logic-wt remove` refuses it.
 - The coordinator reads max lanes, the wave check and push policy. Builders, verifiers and planners read the task
   check and the app commands from the copy in their worktree, and the builder that integrates a wave reads the
-  wave check there; when the file is not committed, the coordinator puts those lines in each dispatch.
+  wave check there; when the file is not committed, the coordinator puts those lines in each dispatch, the wave
+  check under whichever key the file has (`Wave check`, else `Check command`).
   `logic-wt` reads the worktree settings, and `scripts/ledger` reads the last four.
 - A task's own checks stay narrow: the test files and specs it names. The whole test suite, the whole e2e suite
   and the production build belong to the wave check.

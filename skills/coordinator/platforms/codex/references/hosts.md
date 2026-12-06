@@ -40,8 +40,9 @@ browser or dispatch browser-buddy for a worker.
 
 A worker that needs the app running starts it, and stops it before it replies: with the repo's `App up` and
 `App down` commands when `.agents/coordinator.md` names them. Workers read that file in their own worktree, so
-when it is not committed, put its `Task check`, `App up` and `App down` lines in each dispatch, and its
-`Wave check` line in the dispatch of the builder that integrates a wave.
+when it is not committed, put its `Task check`, `App up` and `App down` lines in each dispatch, and its wave
+check line in the dispatch of the builder that integrates a wave: the `Wave check` line, or the `Check command`
+line when the file has only that older key.
 
 - Codex: a worker running as a subagent usually cannot start another, so it drives the logic-browser CLI
   itself. Where a worker can dispatch the `browser-buddy` agent, it hands it a written brief instead.
