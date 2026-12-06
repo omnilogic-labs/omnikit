@@ -9,7 +9,7 @@ are the limit, or when work must be proven on another platform.
 | Parent                                                    | Child                                                       |
 | --------------------------------------------------------- | ----------------------------------------------------------- |
 | plans, imports, assigns every task                        | takes only the tasks the parent assigns                     |
-| pulls ready batch branches into the base; owns the base   | lands its tasks on its batch branch; never touches the base |
+| integrates each passed task into the wave; owns the base  | integrates each passed task into its batch branch           |
 | `ledger import`, `land`, `now`, `merged`, `dropped`       | `ledger state` and `note` for its own tasks, up to `passed` |
 | rescopes after two failed reviews or two blocked attempts | sends the task back for rescope at the same trigger         |
 | watches the child; takes tasks back when it goes silent   | reports every event; pushes branches as it goes             |
@@ -24,17 +24,18 @@ example Claude Code's `ListAgents`, which lists Remote Control sessions on the a
 row's name). Delivery is not a read receipt: a session in another permission mode may hold the message for its
 user. Ask for a reply in every brief.
 
-**One brief holds the whole protocol.** Before any lane starts, the parent sends the child one brief: the split
-(which tasks it runs), the lane count, the report format, the silence limit, the push rule (`config.md`, Push), and
-what it may decide alone. A later change is a fresh, complete brief that replaces the last one.
+**One brief holds the whole protocol.** Before any lane starts, the parent sends the child its tasks, lane count,
+report format, silence limit, push rule (`config.md`, Push) and what it may decide alone. A later change is a
+fresh, complete brief. Paste the ledger's current known issues into every brief and every message between parent
+and child. The child reports new issues so the parent can update the list.
 
 **Relayed owner words.** The child treats instructions the parent relays as the owner's own words once the owner
 has said so in the child's session. Until then, relayed words are the parent's requests, and a step that needs
 the owner's word (such as pushing the base) waits for it.
 
-Child to parent, five lines or fewer, at each event: delegate done (branch pushed), review verdict lines, task
-passed (branch, sha), blocked (why), lane free, batch ready for integration (branch, sha, check result), and a
-heartbeat when a lane has gone two hours without an event.
+Child to parent, five lines or fewer plus the known issues, at each event: delegate done (branch pushed),
+review verdict lines, task passed (branch, sha), blocked (why), lane free, batch ready for integration (branch,
+sha, check result), and a heartbeat when a lane has gone two hours without an event.
 
 ## Starting
 
@@ -59,18 +60,22 @@ When the child has been silent past the limit (three hours by default) and its b
 
 ## Landing
 
-The child keeps one batch branch, `<machine>/<batch>`, started from the base it was given. As its tasks pass, it
-lands them there the way a wave is integrated (rebase, fast-forward), runs the full wave check once on the
-finished batch, has one reviewer check it the way a wave is reviewed, pushes it, and reports "ready for
-integration: <branch> <sha>, check <result>". A batch may be handed over early, minus its unfinished tasks, when
-the parent asks.
+Start the batch branch, `<machine>/<batch>`, from the base the parent gives you. The child's integration delegate
+lands each passed task there and runs its plays. Push the branch and send the new commit to the parent after
+each pass. The parent's integration delegate brings each update into the wave and runs the affected plays
+there, including shared flows.
 
-The parent fetches the branch. If the base has not moved since the batch started, it fast-forwards: the batch's
-full check ran on that same base and counts as the wave check. If the base has moved, the parent rebases the batch
-onto it, resolves conflicts itself (rerunning the checks each conflict touched) or sends them back, then runs the
-full wave check on the rebased batch before the base moves. `ledger land` closes the batch's tasks. The parent
-then tells the child the new base sha for its next batch.
+Run the full check once per batch on its final commit, have one reviewer check the batch, and send the parent
+the branch, commit and result. The parent may request an early handover of the finished tasks. When the final
+wave commit matches the checked batch commit, its check counts. Otherwise the parent's integration delegate
+checks the final wave. The child runs a full check on a parent integration commit only if the parent asks,
+once on the final commit. The parent closes landed tasks with `ledger land` and sends the child its next base.
 
 ## Ending
+
+On a stop order, stop work immediately. Tell every worker to commit its work in progress, push its branch and
+stop. Only the owner can name an exception. If a worker cannot receive mail, kill that job after about ten
+minutes, then save and push its work in progress from its worktree. Report stopped jobs, pushed commits and
+anything unsaved to the parent.
 
 The parent removes no remote branch until it has landed or dropped the task.
