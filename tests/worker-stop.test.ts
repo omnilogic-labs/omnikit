@@ -282,3 +282,28 @@ exec /usr/bin/mv "$@"
   await Bun.sleep(300);
   expect(existsSync(join(root, "heartbeat"))).toBe(false);
 });
+
+test.skipIf(!WINDOWS)("the Git Bash group identity survives exec into timeout", () => {
+  const probe = join(root, "identity.sh");
+  writeFileSync(
+    probe,
+    `#!/bin/bash
+set -e
+source "$1"
+if [ "$3" = launch ]; then
+  record_process "$2" "$$"
+  sleep 1.1
+  exec timeout 5 bash "$0" "$1" "$2" check
+fi
+read -r leader started < "$2"
+same_process "$leader" "$started"
+`
+  );
+  command(
+    BASH,
+    native(probe),
+    native(join(PLUGIN, "hooks/worker-job.sh")),
+    native(join(root, "identity")),
+    "launch"
+  );
+});

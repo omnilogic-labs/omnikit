@@ -10,7 +10,14 @@ process_start() {
     IFS= read -r stat 2> /dev/null < "/proc/$pid/stat" || [ -n "$stat" ] || return 1
     read -ra fields <<< "${stat##*) }"
     [[ ${fields[0]} != Z && ${fields[0]} != X && -n ${fields[19]} ]] || return 1
-    echo "${fields[19]}"
+    if [[ -r /proc/$pid/winpid ]]; then
+      # MSYS exec preserves the POSIX PID but replaces the Windows process.
+      # Field 22 follows the Windows creation time; the process directory's
+      # mtime is the MSYS process start and survives exec.
+      stat -c %Y "/proc/$pid"
+    else
+      echo "${fields[19]}"
+    fi
   else
     # macOS has no /proc. lstart stays the same across exec.
     LC_ALL=C ps -p "$pid" -o stat= -o lstart= 2> /dev/null | awk '
