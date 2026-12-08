@@ -46,15 +46,20 @@ describe("vars", () => {
   test("tier, effort, tool, host and agents.dir resolve per host", () => {
     expect(ok("{{tier.deep}} {{tier.fast}}", "claude")).toBe("opus sonnet");
     expect(ok("{{tier.deep}} {{effort.deep}} {{effort.fast}}", "codex")).toBe(
-      "gpt-6.2-sol high medium"
+      "gpt-6.2-astra high medium"
     );
-    expect(ok("{{tier.deep}} {{cli.fast}}", "agy")).toBe("inherit gemini-4-neon-xhigh");
+    expect(ok("{{tier.deep}} {{effort.deep}} {{effort.fast}}", "claude")).toBe(
+      "opus medium medium"
+    );
+    expect(ok("{{tier.deep}} {{cli.deep}} {{cli.fast}}", "agy")).toBe(
+      "inherit gemini-4-neon-xhigh gemini-4-neon-medium"
+    );
     expect(ok("{{tool.agent}} {{tool.agentType}}", "claude")).toBe("Agent subagent_type");
     expect(ok("{{tool.agent}}", "codex")).toBe("spawn_agent");
     expect(ok("{{tool.agent}} {{tool.message}} {{tool.selfType}} {{runner.model}}", "agy")).toBe(
       "invoke_subagent send_message self flash_lite"
     );
-    expect(ok("{{review.model}} {{review.effort}}", "codex")).toBe("gpt-6.2-sol xhigh");
+    expect(ok("{{review.model}} {{review.effort}}", "codex")).toBe("gpt-6.2-astra xhigh");
     expect(ok("{{review.model}}", "agy")).toBe("gemini-4-neon-xhigh");
     expect(ok("{{host.name}} {{agents.dir}}", "agy")).toBe("agy ../../agents");
     expect(ok("{{ tier.deep }}", "claude")).toBe("opus");
@@ -64,7 +69,7 @@ describe("vars", () => {
     for (const h of HOST_NAMES) {
       expect(
         ok("{{claude.tier.deep}}|{{codex.tier.fast}}|{{codex.effort.deep}}|{{agy.cli.deep}}", h)
-      ).toBe("opus|gpt-6-luna|high|gemini-4-neon-xhigh");
+      ).toBe("opus|gpt-6.2-sol|high|gemini-4-neon-xhigh");
     }
   });
 });
@@ -116,7 +121,7 @@ describe("errors name file and line", () => {
   });
 
   test("unknown var only defined for another host", () => {
-    expect(one(errs("{{effort.deep}}", "claude")).message).toContain("unknown var");
+    expect(one(errs("{{review.effort}}", "claude")).message).toContain("unknown var");
   });
 
   test("unknown host in @if", () => {
@@ -491,7 +496,7 @@ describe("TOML", () => {
     expect(toml).toEqual({
       name: "q",
       description: 'Says "hi" \\ there',
-      model: "gpt-6.2-sol",
+      model: "gpt-6.2-astra",
       model_reasoning_effort: "high",
       developer_instructions: 'Body "x" \\ y\n',
     });
@@ -531,7 +536,44 @@ describe("agents", () => {
     expect(agyPlanner).toContain("  - write_to_file\n");
     expect(agyPlanner).toContain("  - search_web\n");
     expect(agyPlanner).not.toContain("`Agent`");
-    expect(get("dist/codex/agents/builder.toml")).toContain('model = "gpt-6-luna"');
+    expect(get("dist/codex/agents/builder.toml")).toContain('model = "gpt-6.2-sol"');
+  });
+
+  test("Claude agent files carry the tier effort after model:", async () => {
+    const { out, errors } = await compile(join(FIX, "src"));
+    expect(errors).toEqual([]);
+    const get = (p: string) => out.get(p)!.data as string;
+    expect(get("plugins/logic-fm/agents/planner.md")).toContain("model: opus\neffort: medium\n");
+    const builder = get("plugins/logic-fm/agents/builder.md");
+    expect(builder).toContain("model: sonnet\n");
+    expect(builder.match(/^effort: /gm)).toHaveLength(1);
+    expect(builder).toContain("effort: medium\n");
+  });
+
+  test("a source effort: overrides the Claude tier effort", () => {
+    const errors: RenderError[] = [];
+    const src = "---\nname: x\ndescription: d\ntier: deep\neffort: high\n---\n\nb\n";
+    const md = emitAgent("x", src, "x.md", HOSTS.claude, errors).get(
+      "plugins/logic-fm/agents/x.md"
+    )!.data as string;
+    expect(errors).toEqual([]);
+    expect(md.match(/^effort: .*$/gm)).toEqual(["effort: high"]);
+  });
+
+  test("Codex agent files carry the reasoning effort per tier", () => {
+    for (const [tier, model, effort] of [
+      ["deep", HOSTS.codex.tier.deep, HOSTS.codex.effort!.deep],
+      ["fast", HOSTS.codex.tier.fast, HOSTS.codex.effort!.fast],
+    ]) {
+      const errors: RenderError[] = [];
+      const src = `---\nname: x\ndescription: d\ntier: ${tier}\n---\n\nb\n`;
+      const toml = Bun.TOML.parse(
+        emitAgent("x", src, "x.md", HOSTS.codex, errors).get("dist/codex/agents/x.toml")!
+          .data as string
+      ) as { model: string; model_reasoning_effort: string };
+      expect(errors).toEqual([]);
+      expect(toml).toMatchObject({ model, model_reasoning_effort: effort });
+    }
   });
 
   test("bad capabilities: in a source is rejected", () => {

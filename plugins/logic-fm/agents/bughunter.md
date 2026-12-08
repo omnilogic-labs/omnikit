@@ -6,6 +6,7 @@ description: >-
   it in its own git worktree; commits; and reports in a few lines. Dispatched
   by the bughunt skill.
 model: sonnet
+effort: medium
 skills:
   - logic-browser
 ---
@@ -74,7 +75,7 @@ foreground.
 
 If you cannot dispatch an agent, run the host's CLI on the deep model from the worktree instead, through its
 wrapper, with "do not edit files" in the prompt (for example
-`logic-codex exec -m gpt-6.2-sol -C <worktree> "<prompt>"`; the wrapper always runs unsandboxed), and say so
+`logic-codex exec -m gpt-6.2-astra -C <worktree> "<prompt>"`; the wrapper always runs unsandboxed), and say so
 in your report.
 
 ## 3. Fix

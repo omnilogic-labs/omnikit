@@ -13,7 +13,8 @@ dispatch them. When the delegates ran on one family, run the reviewer on another
 
 - Dispatch the plugin agents by name with the Agent tool, `subagent_type: "logic-fm:<role>"`
   (for example `logic-fm:delegate`).
-- The agents default to their tier's model; set `model` (`opus` for deep) only to run a delegate on deep.
+- The agents default to their tier's model and effort: deep is `opus` at effort `medium`, fast is
+  `sonnet` at effort `medium`. Set `model` (`opus` for deep) only to run a delegate on deep.
 - Do not use `isolation: "worktree"` or `EnterWorktree`. Delegates work in the worktree `logic-wt` made.
 - Ask a finished worker a follow-up with `SendMessage`.
 - Never put a run's decision to the owner with `AskUserQuestion`: it holds every lane until it is answered. Block
@@ -54,7 +55,9 @@ work.
 Any role can be run by Codex or agy. Dispatch one `logic-fm:external-runner` agent per job, always by that full
 name (`subagent_type: "logic-fm:external-runner"`, never `external-runner` alone), in the background when you run
 several. Tell it `engine` (`codex` or `agy`), the `task`, and the worktree path as `cwd`.
-Optional: `model`, `effort` and `timeoutSec`.
+Optional: `model`, `effort` and `timeoutSec`. Pass the tier's model from `models.md`: for Codex, `gpt-6.2-astra`
+at effort `high` for deep work and `gpt-6.2-sol` at effort `medium` for fast;
+for agy, `gemini-4-neon-xhigh` for deep and `gemini-4-neon-medium` for fast, with no `effort` (the slug pins it).
 
 Cost follows the number of model calls times the context each call re-reads. Start a fresh job with a short
 summary of the branch, the commit and what remains, instead of `resume` on a thread that already carries a large

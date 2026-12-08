@@ -62,3 +62,16 @@ Rules that rest on it:
   `lib/build.mjs`), its "Every question explains itself" line in `SKILL.md`, and `references/spec.md`.
 - The questionnaire page's visual formats: the full-window image viewer with Fit and Actual size, and the
   `compare` view with its grid, paging, one-at-a-time view, ratings and notes (`lib/app.js`, `lib/page.html`).
+
+## 2026-12-08 model-lineup
+
+Said in chat on 2026-12-08.
+
+> can you look up in omnikit, or really anywhere, that it might be encouraging builders to use fable? really that should be project per project, not in the kit, by default we should be using neon on medium for light work and neon on xhigh for heavy work (fast vs deep) and gpt 6.2 sol for fast, 6.2 astra for heavy, opus 5.5 medium for heavy work, sonnet 5.5 medium for light work, and fable should actually not be in the lineup unless mentioned in the repo docs specific to their coordinator implementation
+
+Rules that rest on it:
+
+- The kit-defaults rule in `src/skills/coordinator/references/models.md`: a repo names other models in its own
+  `.agents/coordinator.md`, and the coordinator follows that file over the table.
+- The `Models` setting in `src/skills/coordinator/references/config.md`.
+- The tier, effort and CLI table in `scripts/build/hosts.ts`.

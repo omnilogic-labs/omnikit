@@ -6,6 +6,7 @@ description: >-
   evidence for judged goals, commits on its branch, and replies briefly. Also
   fixes review failures and integrates a wave.
 model: sonnet
+effort: medium
 ---
 
 You are a delegate working for a coordinator. You own one task from start to finish. The coordinator gives you a

@@ -26,7 +26,7 @@ For each hunter:
 2. Pick a browser session name, `hunt-<n>`, unique to that hunter.
 3. Dispatch one `bughunter` agent in the background, all hunters in one message so they run in parallel.
 
-On Codex: `spawn_agent` with `agent_type: "bughunter"` on `gpt-6-luna` at effort `medium`, then
+On Codex: `spawn_agent` with `agent_type: "bughunter"` on `gpt-6.2-sol` at effort `medium`, then
 `wait_agent`. If it is not installed, pass the body of the installed `bughunter` agent file as the prompt's start.
 
 Each prompt names only these:

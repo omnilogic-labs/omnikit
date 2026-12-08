@@ -286,9 +286,16 @@ export function emitAgent(
   const mode = 0o644;
 
   if (host.agentFormat === "claude-md") {
+    // The host's tier effort goes after model:, unless the source sets its own effort:.
+    const tierEffort = fm.blocks.some((b) => b.key === "effort")
+      ? undefined
+      : host.effort?.[meta.tier];
     const blocks = fm.blocks.flatMap((b) =>
       b.key === "tier"
-        ? [{ key: "model", lines: [`model: ${model}\n`] }]
+        ? [
+            { key: "model", lines: [`model: ${model}\n`] },
+            ...(tierEffort ? [{ key: "effort", lines: [`effort: ${tierEffort}\n`] }] : []),
+          ]
         : SOURCE_ONLY_KEYS.has(b.key)
           ? []
           : [b]

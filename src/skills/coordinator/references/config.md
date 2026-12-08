@@ -9,11 +9,13 @@ else in the file (headings, notes) is ignored by `logic-wt` but still read by th
 - Task check: `bun run check:changed`
 - Wave check: `bun run check && bun run test:e2e`
 - Push: task and batch branches always; base when the owner says
+- Models: Codex deep `<model>` at effort `<effort>`; Claude Code fast `<model>`
 ```
 
 | Setting       | Meaning                                                                                                                                                             | Default                                                                                                                            |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | Base branch   | The branch each wave starts from and is fast-forwarded into.                                                                                                        | the branch checked out in the main checkout                                                                                        |
+| Models        | The repo's own tier-to-model choices per host (model, and effort where the host has one), overriding `references/models.md` (owner note: docs/owner-notes.md#2026-12-08-model-lineup). | the kit's table in `references/models.md` |
 | Max lanes     | How many delegates and reviewers run at once, counted together.                                                                                                     | 4                                                                                                                                  |
 | Task check    | The fast check a delegate (and a reviewer, for a check it reruns) runs on one task: lint, types and tests for what changed.                                         | none; they run the task's checks and the tests the change affects                                                                  |
 | Wave check    | The command that must pass on the integrated wave before the base branch moves: the full check and the full e2e suite. It runs once per wave, never per task.       | none; the coordinator uses the repo's full test and e2e commands as a reversible default (SKILL.md rule 7) and notes it on the run |
@@ -35,7 +37,7 @@ Notes:
 
 - Provision output must be ignored by git (for example `node_modules/`), or the new worktree counts as dirty and
   `logic-wt remove` refuses it.
-- The coordinator reads max lanes, the wave check and Push; workers read the rest from their worktree's copy
+- The coordinator reads max lanes, Models, the wave check and Push; workers read the rest from their worktree's copy
   (`hosts.md`, Browser checks, for an uncommitted file). `logic-wt` reads the worktree settings, and
   `scripts/ledger` reads the last six and the worktree settings.
 - Work that changes two repos is a run in the repo where most of it lands; a task for the other repo can be filed

@@ -1,5 +1,7 @@
 // The one table of per-host facts: model names, efforts, tool names, output locations.
 // Templates read these through {{...}} vars; nothing else in the repo should name a model.
+// The tiers and efforts are the kit's defaults; a repo names other models in its own
+// .agents/coordinator.md (owner note: docs/owner-notes.md#2026-12-08-model-lineup).
 
 export type HostName = "claude" | "codex" | "agy";
 export type Tier = "deep" | "fast";
@@ -52,8 +54,9 @@ export const HOSTS: Record<HostName, Host> = {
     name: "claude",
     label: "Claude Code",
     tier: { deep: "opus", fast: "sonnet" },
+    effort: { deep: "medium", fast: "medium" },
     cli: { deep: "opus", fast: "sonnet" },
-    alt: { stronger: "fable", lighter: "haiku" },
+    alt: { lighter: "haiku" },
     tool: {
       agent: "Agent",
       agentType: "subagent_type",
@@ -67,11 +70,10 @@ export const HOSTS: Record<HostName, Host> = {
   codex: {
     name: "codex",
     label: "Codex",
-    tier: { deep: "gpt-6.2-sol", fast: "gpt-6-luna" },
+    tier: { deep: "gpt-6.2-astra", fast: "gpt-6.2-sol" },
     effort: { deep: "high", fast: "medium" },
-    cli: { deep: "gpt-6.2-sol", fast: "gpt-6-luna" },
-    review: { model: "gpt-6.2-sol", effort: "xhigh" },
-    alt: { frontier: "gpt-6-astra" },
+    cli: { deep: "gpt-6.2-astra", fast: "gpt-6.2-sol" },
+    review: { model: "gpt-6.2-astra", effort: "xhigh" },
     tool: { agent: "spawn_agent" },
     root: "dist/codex",
     agentFormat: "codex-toml",
@@ -85,7 +87,7 @@ export const HOSTS: Record<HostName, Host> = {
     tier: { deep: "inherit", fast: "inherit" },
     allowedModels: ["pro", "flash", "inherit"],
     // CLI slugs pin the effort level, so never pass --effort with them.
-    cli: { deep: "gemini-4-neon-xhigh", fast: "gemini-4-neon-xhigh" },
+    cli: { deep: "gemini-4-neon-xhigh", fast: "gemini-4-neon-medium" },
     review: { model: "gemini-4-neon-xhigh" },
     tool: { agent: "invoke_subagent", message: "send_message", selfType: "self" },
     runner: "flash_lite",

@@ -35,7 +35,7 @@ integrates a wave.
 The reader that keeps `ledger index` current (`ledger.md`, Reading cheaply) needs no judgement, so it runs on the
 host's lightest model:
 
-- Codex: a default agent on `gpt-6-luna` at effort `medium`.
+- Codex: a default agent on `gpt-6.2-sol` at effort `medium`.
 
 ## No subagents
 
