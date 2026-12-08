@@ -55,8 +55,8 @@ export function registerExtract(program: Command): void {
         const ai = getGoogleAI();
         const { base64, mimeType } = loadImageAsBase64(input);
 
-        // The model cannot emit real alpha (asking for transparency yields a
-        // painted checkerboard), so render onto a solid key color and key it
+        // This command does not request model-side alpha (a prompt asking for
+        // transparency can yield a painted checkerboard), so render onto a solid key color and key it
         // out locally afterwards.
         const parts: Part[] = [
           { inlineData: { data: base64, mimeType } },

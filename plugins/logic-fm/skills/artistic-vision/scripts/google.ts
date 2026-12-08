@@ -21,10 +21,10 @@ export function getGoogleAI(): GoogleGenAI {
 }
 
 /**
- * Nano Banana 2.1: the only image model. generate, edit and extract always use
+ * Nano Banana 3: the only image model. generate, edit and extract always use
  * it; there is no Flash/Pro choice.
  */
-export const IMAGEN_MODEL = "gemini-nano-banana-2.1";
+export const IMAGEN_MODEL = "gemini-nano-banana-3";
 
 /**
  * Gemini 3.8 Flash, the text model behind anything that has to answer in words
@@ -38,7 +38,7 @@ export const VISION_MODEL = "gemini-3.8-flash";
 
 /**
  * Image-only models, which answer with a picture whatever the config asks for.
- * Nano Banana 2.1's id has no "-image" in it, so match it by name too.
+ * Nano Banana 3's id has no "-image" in it, so match it by name too.
  */
 function isImageOnlyModel(model: string): boolean {
   return model.includes("-image") || model.includes("nano-banana");
@@ -47,7 +47,7 @@ function isImageOnlyModel(model: string): boolean {
 /**
  * Aspect ratios accepted by ImageConfig.aspectRatio.
  *
- * Taken from the API's own rejection message for Nano Banana 2.1, not the
+ * Taken from the API's own rejection message for Nano Banana 3, not the
  * SDK's ImageConfig typedoc, which omits several of them.
  */
 export const ASPECT_RATIOS = [
@@ -68,10 +68,11 @@ export const ASPECT_RATIOS = [
 ] as const;
 
 /**
- * Sizes Nano Banana 2.1 accepts for ImageConfig.imageSize. Uppercase K is
- * required; default 1K. The API also lists 512, but this model rejects it.
+ * Sizes Nano Banana 3 accepts for ImageConfig.imageSize. Uppercase K is
+ * required; default 1K. The API also lists 512, but this model rejects it. 8K
+ * was confirmed with a live call.
  */
-export const IMAGE_SIZES = ["1K", "2K", "4K"] as const;
+export const IMAGE_SIZES = ["1K", "2K", "4K", "8K"] as const;
 
 export interface ImageShapeOpts {
   aspect?: string;

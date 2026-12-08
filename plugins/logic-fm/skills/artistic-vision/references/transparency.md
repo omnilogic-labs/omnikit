@@ -1,6 +1,6 @@
 # Transparent backgrounds
 
-`generate` and `edit` cannot produce a true alpha channel. Asked for transparency, the model bakes a fake checkerboard into opaque pixels.
+`generate` and `edit` do not ask the model for a transparent background, so they return opaque pixels. If you describe transparency in the prompt, the model may paint a fake checkerboard instead.
 
 Two commands produce real alpha:
 

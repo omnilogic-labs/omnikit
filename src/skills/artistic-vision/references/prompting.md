@@ -57,7 +57,7 @@ bin/art edit light/flow.png dark/flow.png \
 
 Pass prior images as `--ref` and let the pixels carry the likeness. Do not also describe the subject in prose: words compete with the references and pull toward the generic. Say instead: "It must be the exact same dog: take his likeness directly from the attached images, not from any description. Only his accessories and setting change."
 
-Google has not published reference limits for Nano Banana 2.1. Its predecessors took 4 or 5 character references and up to 10 object references, so stay within that.
+Google has not published reference limits for Nano Banana 3. Its predecessors took 4 or 5 character references and up to 10 object references, so stay within that.
 
 ## Framing and composition
 
