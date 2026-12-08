@@ -20,7 +20,10 @@ export interface ImageModel {
   aspectRatios: readonly string[];
   /** Accepts an input image, so `edit` and `extract` work. */
   edit: boolean;
-  /** Can render a real alpha channel directly. Not used by any command yet. */
+  /**
+   * Can render a real alpha channel itself (imageConfig.background), so
+   * `--transparent` on generate and edit, and extract's native route, work.
+   */
   transparentBackground: boolean;
   /** Where the capabilities above came from. */
   sources: readonly string[];
@@ -53,7 +56,9 @@ export const IMAGE_MODELS: readonly ImageModel[] = [
     sizes: ["1K", "2K", "4K", "8K"],
     aspectRatios: ASPECTS_14,
     edit: true,
-    transparentBackground: false,
+    // Confirmed live 2026-12-08: imageConfig.background TRANSPARENT on v1beta
+    // returned RGBA PNGs with alpha 0 to 255, for both generate and edit.
+    transparentBackground: true,
     sources: [
       "https://aistudio.google.com/docs/models/gemini-nano-banana-3",
       "https://aistudio.google.com/docs/image-generation",
@@ -102,6 +107,17 @@ export function resolveImageModel(input?: string): ImageModel {
 export function requireEditModel(model: ImageModel, command: string): void {
   if (!model.edit) {
     console.error(`Model ${model.id} does not accept an input image, so it cannot run ${command}.`);
+    process.exit(1);
+  }
+}
+
+/** Exits 1 when the model cannot render a transparent background itself. */
+export function requireTransparentModel(model: ImageModel, command: string): void {
+  if (!model.transparentBackground) {
+    console.error(
+      `Model ${model.id} cannot render a transparent background, so ${command} --transparent is not available with it. ` +
+        "Use `art extract` on its output, or prompt onto solid green and run `art key`."
+    );
     process.exit(1);
   }
 }

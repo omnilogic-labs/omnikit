@@ -209,3 +209,54 @@ export function parseRegion(input: string): {
   }
   return { left, top, width, height };
 }
+
+/**
+ * Exits 1 unless the output path ends in .png. With --transparent the file
+ * must keep its alpha, and writeGeneratedImage re-encodes by extension, so a
+ * .jpg name would silently flatten it.
+ */
+export function requirePngOutput(output: string, command: string): void {
+  if (extname(output).toLowerCase() !== ".png") {
+    console.error(
+      `${command} --transparent writes PNG with alpha; give an output path ending in .png (got ${output}).`
+    );
+    process.exit(1);
+  }
+}
+
+/** Alpha below this counts as empty, as the image-generation docs advise. */
+export const EMPTY_ALPHA = 16;
+
+/**
+ * Min and max alpha of an image, and the share of pixels below EMPTY_ALPHA.
+ * An image without an alpha channel reads as fully opaque. Checking the
+ * values matters because an opaque picture can still be saved as RGBA.
+ */
+export async function alphaStats(
+  input: string | Buffer
+): Promise<{ min: number; max: number; emptyFraction: number }> {
+  const img = sharp(input);
+  if (!(await img.metadata()).hasAlpha) return { min: 255, max: 255, emptyFraction: 0 };
+  const alpha = await img.extractChannel(3).raw().toBuffer();
+  let min = 255;
+  let max = 0;
+  let empty = 0;
+  for (const a of alpha) {
+    if (a < min) min = a;
+    if (a > max) max = a;
+    if (a < EMPTY_ALPHA) empty++;
+  }
+  return { min, max, emptyFraction: alpha.length ? empty / alpha.length : 0 };
+}
+
+/** Warn when an image asked to be transparent came back with no empty pixels. */
+export async function warnIfOpaque(path: string): Promise<void> {
+  const { min, emptyFraction } = await alphaStats(path);
+  if (min >= EMPTY_ALPHA) {
+    log.warn(
+      `No transparent pixels in ${path} (min alpha ${min}). The model returned an opaque image; re-run, or use \`art extract\` on it, or prompt onto solid green and run \`art key\`.`
+    );
+  } else {
+    log.dim(`Alpha: ${(emptyFraction * 100).toFixed(1)}% of pixels transparent`);
+  }
+}

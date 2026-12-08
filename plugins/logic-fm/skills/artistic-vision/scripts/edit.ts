@@ -8,16 +8,17 @@
 import { existsSync, readFileSync, unlinkSync } from "fs";
 import { Command } from "commander";
 import {
-  getGoogleAI,
+  getImageAI,
   extractImageFromResponse,
   judgeImage,
   buildImageConfig,
+  type ImageConfig,
   type Part,
 } from "./google";
 import { log } from "./log";
-import { loadImageAsBase64, writeGeneratedImage } from "./util";
+import { loadImageAsBase64, requirePngOutput, warnIfOpaque, writeGeneratedImage } from "./util";
 import { describeImage } from "./describe";
-import { resolveImageModel, requireEditModel } from "./models";
+import { resolveImageModel, requireEditModel, requireTransparentModel } from "./models";
 
 interface EditOpts {
   inspect?: string | true;
@@ -27,6 +28,7 @@ interface EditOpts {
   aspect?: string;
   size?: string;
   model?: string;
+  transparent?: boolean;
 }
 
 async function editOnce(
@@ -35,9 +37,9 @@ async function editOnce(
   instruction: string,
   model: string,
   refs: string[] = [],
-  imageConfig?: { aspectRatio?: string; imageSize?: string }
+  imageConfig?: ImageConfig
 ): Promise<boolean> {
-  const ai = getGoogleAI();
+  const ai = getImageAI(imageConfig);
 
   // Primary image first, then any reference images, then the instruction. With
   // multiple images the instruction should say what each is for (e.g. "recreate
@@ -91,12 +93,20 @@ export function registerEdit(program: Command): void {
     .option("--aspect <ratio>", "Aspect ratio, per model (e.g. 1:1, 16:9); see `art models`")
     .option("--size <size>", "Image size, per model (default 1K); see `art models`")
     .option("--model <model>", "Image model id or nickname (see `art models`)")
+    .option(
+      "--transparent",
+      "Ask the model for a transparent background (PNG output only; see `art models`)"
+    )
     .option("--inspect [question]", "Auto-describe the result after editing")
     .option("--attempts <n>", "Edit N times and keep the best")
     .option("--judge <criteria>", "AI judging criteria (requires --attempts)")
     .action(async (input: string, output: string, instructionParts: string[], opts: EditOpts) => {
       const imageModel = resolveImageModel(opts.model);
       requireEditModel(imageModel, "edit");
+      if (opts.transparent) {
+        requireTransparentModel(imageModel, "edit");
+        requirePngOutput(output, "edit");
+      }
       const model = imageModel.id;
       const instruction = instructionParts.join(" ");
       const attempts = opts.attempts ? parseInt(opts.attempts, 10) : 1;
@@ -105,10 +115,11 @@ export function registerEdit(program: Command): void {
 
       log.dim(`Using ${model}`);
       if (refs.length) log.dim(`+${refs.length} reference image(s)`);
-      if (imageConfig)
+      if (imageConfig?.aspectRatio || imageConfig?.imageSize)
         log.dim(
           `Shape: ${[imageConfig.aspectRatio, imageConfig.imageSize].filter(Boolean).join(" ")}`
         );
+      if (opts.transparent) log.dim("Background: transparent");
       log.info(`Editing: "${instruction}"`);
 
       if (attempts > 1 && opts.judge) {
@@ -168,6 +179,8 @@ export function registerEdit(program: Command): void {
           process.exit(1);
         }
       }
+
+      if (opts.transparent) await warnIfOpaque(output);
 
       // Auto-inspect if requested
       if (opts.inspect !== undefined) {

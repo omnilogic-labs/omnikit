@@ -7,6 +7,7 @@
 - Reference images
 - Subject consistency
 - Framing and composition
+- Transparent backgrounds
 - Judging
 
 ## Scene descriptions and templates
@@ -62,6 +63,10 @@ Google has not published reference limits for Nano Banana 3. Its predecessors to
 ## Framing and composition
 
 State where the subject sits relative to the frame, or you get the default. "Filling the frame" yields a subject tangent to all four edges (a circle becomes a disc touching each edge midpoint). To get clearance, ask for it and verify by measuring pixels.
+
+## Transparent backgrounds
+
+With `--transparent`, describe the subject alone and let the flag handle the background. Never mention a checkerboard: the model can paint one. Avoid "white background", "black background" or "solid background", which leave fringes or a filled backdrop. For glass, smoke, steam or soft shadows, say they are partly transparent. More in [transparency.md](transparency.md).
 
 ## Judging
 

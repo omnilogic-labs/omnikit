@@ -29,7 +29,7 @@ Gemini-powered (API calls):
 | `analyze <image>`                        | Local metadata plus AI analysis as JSON          |
 | `ocr <image>`                            | Extract text from screenshots, docs, handwriting |
 | `detect <image>`                         | Object detection with bounding boxes             |
-| `extract <input> <output>`               | Remove background to true alpha                  |
+| `extract <input> <output>`               | Cut a subject out of an image to true alpha      |
 | `diff <img1> <img2>`                     | Semantic diff with categorized changes           |
 | `batch <subcommand> <glob>`              | Run `describe`, `palette` or `info` over files   |
 
@@ -63,7 +63,8 @@ Every option, flag and example is in [references/commands.md](references/command
 - Add `--inspect` to `generate`, `edit` or `extract` to verify the result.
 - `--attempts <n> --judge <criteria>` renders n candidates and keeps the best by the text model's score. Treat the score as a hint. If judging fails, the best attempt is still written and a warning is printed.
 - Text inside images is the most common failure. Use `--size 2K` or `4K`, quote the exact string, and always verify with `bin/art ocr <out> --plain`.
-- `generate` and `edit` do not ask the model for a transparent background, so their output is opaque. Use `extract`, or prompt onto solid green and run `key`.
+- For logos, icons, stickers, sprites and cutouts, add `--transparent` to `generate` or `edit`: the model renders a real alpha channel into a PNG (the output must end in `.png`). `art models` shows which models support it; Nano Banana 3 does. `edit` keeps the alpha of a transparent input. Do not mention a checkerboard or a solid, white or black background in the prompt.
+- Fall back to `extract` (which also uses native transparency when the model has it) or to a solid green render plus `key` when the model lacks `--transparent` or the command warns that the result came back opaque.
 
 Details: [references/prompting.md](references/prompting.md) for prompts, text, consistency, framing, references and `--judge`; [references/transparency.md](references/transparency.md) for alpha.
 

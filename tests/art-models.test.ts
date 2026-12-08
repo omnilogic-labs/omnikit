@@ -44,7 +44,15 @@ describe("art CLI", () => {
   });
 
   test("unsupported size exits non-zero before any API call", () => {
-    const r = art("generate", "/tmp/art-models-x.png", "test", "--model", "gemini-nano-banana-2.1", "--size", "8K");
+    const r = art(
+      "generate",
+      "/tmp/art-models-x.png",
+      "test",
+      "--model",
+      "gemini-nano-banana-2.1",
+      "--size",
+      "8K"
+    );
     expect(r.code).not.toBe(0);
     expect(r.err).toContain("gemini-nano-banana-2.1");
     expect(r.err).toContain("1K, 2K, 4K");
@@ -55,5 +63,39 @@ describe("art CLI", () => {
     expect(r.code).toBe(0);
     const rows = JSON.parse(r.out);
     expect(rows.find((m: { default: boolean }) => m.default).id).toBe(DEFAULT_IMAGE_MODEL);
+  });
+
+  test("--transparent with a model that lacks it exits non-zero before any API call", () => {
+    const r = art(
+      "generate",
+      "/tmp/art-models-x.png",
+      "test",
+      "--transparent",
+      "--model",
+      "gemini-nano-banana-2.1"
+    );
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain("gemini-nano-banana-2.1");
+    // GEMINI_API_KEY is blanked, so reaching the API would fail on the key instead.
+    expect(r.err).not.toContain("GEMINI_API_KEY");
+  });
+
+  test("--transparent with a non-PNG output exits non-zero before any API call", () => {
+    const r = art(
+      "edit",
+      "/tmp/art-models-in.png",
+      "/tmp/art-models-x.jpg",
+      "test",
+      "--transparent"
+    );
+    expect(r.code).not.toBe(0);
+    expect(r.err).toContain("/tmp/art-models-x.jpg");
+    expect(r.err).not.toContain("GEMINI_API_KEY");
+  });
+
+  test("models --json marks Nano Banana 3 as able to render transparency", () => {
+    const rows = JSON.parse(art("models", "--json").out);
+    const nb3 = rows.find((m: { id: string }) => m.id === "gemini-nano-banana-3");
+    expect(nb3.transparentBackground).toBe(true);
   });
 });

@@ -5,20 +5,43 @@
  * shared model constants, and structured output helpers.
  */
 
-import { GoogleGenAI, type Part } from "@google/genai";
+import { Background, GoogleGenAI, type ImageConfig, type Part } from "@google/genai";
 import { log } from "./log";
 import { IMAGE_MODELS, imageShapeError, type ImageModel } from "./models";
 
-export { type Part };
+export { Background, type ImageConfig, type Part };
 
-export function getGoogleAI(): GoogleGenAI {
+export function getGoogleAI(apiVersion?: string): GoogleGenAI {
   // GEMINI_API_KEY is the current name; GOOGLE_API_KEY kept as a fallback.
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
   if (!apiKey) {
     console.error("Missing required environment variable: GEMINI_API_KEY");
     process.exit(1);
   }
-  return new GoogleGenAI({ apiKey });
+  return new GoogleGenAI(apiVersion ? { apiKey, httpOptions: { apiVersion } } : { apiKey });
+}
+
+/**
+ * Native transparent backgrounds.
+ *
+ * Route that works (probed live 2026-12-08 on @google/genai 3.8.0, which types
+ * the field): generateContent with config.imageConfig.background =
+ * Background.TRANSPARENT, sent to the v1beta API. The SDK's default API
+ * version rejects the field ("Unknown name \"background\" at
+ * 'generation_config.image_config'"); v1beta returns an RGBA PNG with alpha 0
+ * at the corners and 255 on the subject, for text-only prompts and for edits
+ * of an input image. The Interactions API (response_format.background) was not
+ * needed.
+ *
+ * Sources:
+ * https://aistudio.google.com/docs/models/gemini-nano-banana-3
+ * https://aistudio.google.com/docs/image-generation
+ */
+export const TRANSPARENT_API_VERSION = "v1beta";
+
+/** Client for an image call: v1beta when the config asks for a background. */
+export function getImageAI(imageConfig?: ImageConfig): GoogleGenAI {
+  return getGoogleAI(imageConfig?.background ? TRANSPARENT_API_VERSION : undefined);
 }
 
 /**
@@ -46,28 +69,28 @@ export function isImageOnlyModel(model: string): boolean {
 export interface ImageShapeOpts {
   aspect?: string;
   size?: string;
+  /** Ask for a transparent background; callers gate it on the model first. */
+  transparent?: boolean;
 }
 
 /**
  * Build the `imageConfig` block for a generateContent image call.
  *
- * Returns undefined when neither flag is set, so the model's own defaults are
- * left alone. Values the chosen model does not support exit rather than fall
- * through: a typo'd aspect ratio would otherwise be silently ignored and hand
- * back a 1K square.
+ * Returns undefined when no flag is set, so the model's own defaults are left
+ * alone (background "auto" included). Values the chosen model does not support
+ * exit rather than fall through: a typo'd aspect ratio would otherwise be
+ * silently ignored and hand back a 1K square.
  */
-export function buildImageConfig(
-  opts: ImageShapeOpts,
-  model: ImageModel
-): { aspectRatio?: string; imageSize?: string } | undefined {
+export function buildImageConfig(opts: ImageShapeOpts, model: ImageModel): ImageConfig | undefined {
   const error = imageShapeError(model, opts);
   if (error) {
     console.error(error);
     process.exit(1);
   }
-  const config: { aspectRatio?: string; imageSize?: string } = {};
+  const config: ImageConfig = {};
   if (opts.aspect !== undefined) config.aspectRatio = opts.aspect;
   if (opts.size !== undefined) config.imageSize = opts.size;
+  if (opts.transparent) config.background = Background.TRANSPARENT;
   return Object.keys(config).length ? config : undefined;
 }
 

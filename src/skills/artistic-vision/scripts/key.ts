@@ -1,9 +1,10 @@
 /**
  * Imagen key subcommand: chroma-key a solid backdrop to true alpha, locally.
  *
- * The generative models cannot emit an alpha channel; the reliable pattern is
- * to render the subject on a saturated solid color and key that color out.
- * This does the keying (soft matte + despill) with sharp, no API call.
+ * Models with native transparency (see `art models`) can render alpha
+ * themselves with `--transparent`. For the others, or when that comes back
+ * opaque, render the subject on a saturated solid color and key that color
+ * out. This does the keying (soft matte + despill) with sharp, no API call.
  */
 
 import { Command } from "commander";

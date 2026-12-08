@@ -8,16 +8,17 @@
 import { existsSync, unlinkSync } from "fs";
 import { Command } from "commander";
 import {
-  getGoogleAI,
+  getImageAI,
   extractImageFromResponse,
   judgeImage,
   buildImageConfig,
+  type ImageConfig,
   type Part,
 } from "./google";
 import { log } from "./log";
-import { loadImageAsBase64, writeGeneratedImage } from "./util";
+import { loadImageAsBase64, requirePngOutput, warnIfOpaque, writeGeneratedImage } from "./util";
 import { describeImage } from "./describe";
-import { resolveImageModel } from "./models";
+import { requireTransparentModel, resolveImageModel } from "./models";
 
 interface GenerateOpts {
   inspect?: string | true;
@@ -27,6 +28,7 @@ interface GenerateOpts {
   aspect?: string;
   size?: string;
   model?: string;
+  transparent?: boolean;
 }
 
 async function generateOnce(
@@ -34,9 +36,9 @@ async function generateOnce(
   output: string,
   model: string,
   refs: string[] = [],
-  imageConfig?: { aspectRatio?: string; imageSize?: string }
+  imageConfig?: ImageConfig
 ): Promise<boolean> {
-  const ai = getGoogleAI();
+  const ai = getImageAI(imageConfig);
 
   // Reference images first, then the prompt. Unlike `edit` there is no primary
   // input, so the model has nothing to anchor its composition on, so say in the
@@ -89,11 +91,19 @@ export function registerGenerate(program: Command): void {
     .option("--aspect <ratio>", "Aspect ratio, per model (e.g. 1:1, 16:9); see `art models`")
     .option("--size <size>", "Image size, per model (default 1K); see `art models`")
     .option("--model <model>", "Image model id or nickname (see `art models`)")
+    .option(
+      "--transparent",
+      "Ask the model for a transparent background (PNG output only; see `art models`)"
+    )
     .option("--inspect [question]", "Auto-describe the result after generation")
     .option("--attempts <n>", "Generate N times and keep the best")
     .option("--judge <criteria>", "AI judging criteria (requires --attempts)")
     .action(async (output: string, promptParts: string[], opts: GenerateOpts) => {
       const imageModel = resolveImageModel(opts.model);
+      if (opts.transparent) {
+        requireTransparentModel(imageModel, "generate");
+        requirePngOutput(output, "generate");
+      }
       const model = imageModel.id;
       const prompt = promptParts.join(" ");
       const attempts = opts.attempts ? parseInt(opts.attempts, 10) : 1;
@@ -102,10 +112,11 @@ export function registerGenerate(program: Command): void {
 
       log.dim(`Using ${model}`);
       if (refs.length) log.dim(`+${refs.length} reference image(s)`);
-      if (imageConfig)
+      if (imageConfig?.aspectRatio || imageConfig?.imageSize)
         log.dim(
           `Shape: ${[imageConfig.aspectRatio, imageConfig.imageSize].filter(Boolean).join(" ")}`
         );
+      if (opts.transparent) log.dim("Background: transparent");
       log.info(`Generating: "${prompt}"`);
 
       if (attempts > 1 && opts.judge) {
@@ -169,6 +180,8 @@ export function registerGenerate(program: Command): void {
           process.exit(1);
         }
       }
+
+      if (opts.transparent) await warnIfOpaque(output);
 
       // Auto-inspect if requested
       if (opts.inspect !== undefined) {
