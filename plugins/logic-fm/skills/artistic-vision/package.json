@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@google/genai": "^1.44.0",
-    "commander": "^14.0.3",
-    "sharp": "^0.34.5"
+    "@google/genai": "^3.8.0",
+    "commander": "^15.1.0",
+    "sharp": "^0.35.6"
   }
 }

@@ -33,7 +33,6 @@ async function open(html: string, opts: { clipboard?: "ok" | "refuse" } = {}): P
     settings: {
       enableJavaScriptEvaluation: true,
       suppressInsecureJavaScriptEnvironmentWarning: true,
-      disableCSSFileLoading: true,
     },
   });
   windows.push(win);
@@ -376,7 +375,6 @@ test("ratings and notes are restored from storage", async () => {
     settings: {
       enableJavaScriptEvaluation: true,
       suppressInsecureJavaScriptEnvironmentWarning: true,
-      disableCSSFileLoading: true,
     },
   });
   windows.push(win);
