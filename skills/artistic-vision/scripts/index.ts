@@ -21,6 +21,7 @@ import { registerExtract } from "./extract";
 import { registerKey } from "./key";
 import { registerDiff } from "./diff";
 import { registerBatch } from "./batch";
+import { registerModels } from "./models";
 
 // Sharp-powered (local, no API)
 import { registerInfo } from "./info";
@@ -49,6 +50,7 @@ registerExtract(program);
 registerKey(program);
 registerDiff(program);
 registerBatch(program);
+registerModels(program);
 
 // Sharp-powered (local, no API)
 registerInfo(program);

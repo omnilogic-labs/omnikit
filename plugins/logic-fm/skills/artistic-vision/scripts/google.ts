@@ -7,6 +7,7 @@
 
 import { GoogleGenAI, type Part } from "@google/genai";
 import { log } from "./log";
+import { IMAGE_MODELS, imageShapeError, type ImageModel } from "./models";
 
 export { type Part };
 
@@ -21,12 +22,6 @@ export function getGoogleAI(): GoogleGenAI {
 }
 
 /**
- * Nano Banana 3: the only image model. generate, edit and extract always use
- * it; there is no Flash/Pro choice.
- */
-export const IMAGEN_MODEL = "gemini-nano-banana-3";
-
-/**
  * Gemini 3.8 Flash, the text model behind anything that has to answer in words
  * or JSON.
  *
@@ -37,42 +32,16 @@ export const IMAGEN_MODEL = "gemini-nano-banana-3";
 export const VISION_MODEL = "gemini-3.8-flash";
 
 /**
- * Image-only models, which answer with a picture whatever the config asks for.
- * Nano Banana 3's id has no "-image" in it, so match it by name too.
+ * Image-only models, which answer with a picture whatever the config asks for:
+ * every entry in the image model table, plus any "-image" or "nano-banana" id.
  */
-function isImageOnlyModel(model: string): boolean {
-  return model.includes("-image") || model.includes("nano-banana");
+export function isImageOnlyModel(model: string): boolean {
+  return (
+    IMAGE_MODELS.some((m) => m.id === model) ||
+    model.includes("-image") ||
+    model.includes("nano-banana")
+  );
 }
-
-/**
- * Aspect ratios accepted by ImageConfig.aspectRatio.
- *
- * Taken from the API's own rejection message for Nano Banana 3, not the
- * SDK's ImageConfig typedoc, which omits several of them.
- */
-export const ASPECT_RATIOS = [
-  "1:1",
-  "1:4",
-  "1:8",
-  "4:1",
-  "8:1",
-  "2:3",
-  "3:2",
-  "3:4",
-  "4:3",
-  "4:5",
-  "5:4",
-  "9:16",
-  "16:9",
-  "21:9",
-] as const;
-
-/**
- * Sizes Nano Banana 3 accepts for ImageConfig.imageSize. Uppercase K is
- * required; default 1K. The API also lists 512, but this model rejects it. 8K
- * was confirmed with a live call.
- */
-export const IMAGE_SIZES = ["1K", "2K", "4K", "8K"] as const;
 
 export interface ImageShapeOpts {
   aspect?: string;
@@ -83,30 +52,22 @@ export interface ImageShapeOpts {
  * Build the `imageConfig` block for a generateContent image call.
  *
  * Returns undefined when neither flag is set, so the model's own defaults are
- * left alone. Invalid values exit rather than fall through: a typo'd aspect
- * ratio would otherwise be silently ignored and hand back a 1K square.
+ * left alone. Values the chosen model does not support exit rather than fall
+ * through: a typo'd aspect ratio would otherwise be silently ignored and hand
+ * back a 1K square.
  */
 export function buildImageConfig(
-  opts: ImageShapeOpts
+  opts: ImageShapeOpts,
+  model: ImageModel
 ): { aspectRatio?: string; imageSize?: string } | undefined {
+  const error = imageShapeError(model, opts);
+  if (error) {
+    console.error(error);
+    process.exit(1);
+  }
   const config: { aspectRatio?: string; imageSize?: string } = {};
-
-  if (opts.aspect !== undefined) {
-    if (!(ASPECT_RATIOS as readonly string[]).includes(opts.aspect)) {
-      console.error(`Invalid --aspect "${opts.aspect}". Supported: ${ASPECT_RATIOS.join(", ")}`);
-      process.exit(1);
-    }
-    config.aspectRatio = opts.aspect;
-  }
-
-  if (opts.size !== undefined) {
-    if (!(IMAGE_SIZES as readonly string[]).includes(opts.size)) {
-      console.error(`Invalid --size "${opts.size}". Supported: ${IMAGE_SIZES.join(", ")}`);
-      process.exit(1);
-    }
-    config.imageSize = opts.size;
-  }
-
+  if (opts.aspect !== undefined) config.aspectRatio = opts.aspect;
+  if (opts.size !== undefined) config.imageSize = opts.size;
   return Object.keys(config).length ? config : undefined;
 }
 

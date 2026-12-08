@@ -7,11 +7,12 @@
 
 import { extname } from "path";
 import { Command } from "commander";
-import { getGoogleAI, IMAGEN_MODEL, extractImageFromResponse, type Part } from "./google";
+import { getGoogleAI, extractImageFromResponse, type Part } from "./google";
 import { keyToAlpha, type KeyColor } from "./key";
 import { log } from "./log";
 import { loadImageAsBase64, writeImageBuffer } from "./util";
 import { describeImage } from "./describe";
+import { resolveImageModel, requireEditModel } from "./models";
 
 const KEY_HEX: Record<KeyColor, string> = {
   green: "#00FF00",
@@ -26,6 +27,7 @@ export function registerExtract(program: Command): void {
     .argument("<output>", "Output file path (should be .png for transparency)")
     .option("--subject <description>", "What to keep (default: the main subject)")
     .option("--key <color>", "Chroma key color: green or magenta", "green")
+    .option("--model <model>", "Image model id or nickname (see `art models`)")
     .option("--inspect [question]", "Auto-describe the result")
     .action(
       async (
@@ -35,9 +37,12 @@ export function registerExtract(program: Command): void {
           subject?: string;
           key: string;
           inspect?: string | true;
+          model?: string;
         }
       ) => {
-        const model = IMAGEN_MODEL;
+        const imageModel = resolveImageModel(opts.model);
+        requireEditModel(imageModel, "extract");
+        const model = imageModel.id;
         const subject = opts.subject ?? "the main subject";
         const keyColor = opts.key as KeyColor;
         if (keyColor !== "green" && keyColor !== "magenta") {

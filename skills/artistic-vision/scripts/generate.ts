@@ -9,7 +9,6 @@ import { existsSync, unlinkSync } from "fs";
 import { Command } from "commander";
 import {
   getGoogleAI,
-  IMAGEN_MODEL,
   extractImageFromResponse,
   judgeImage,
   buildImageConfig,
@@ -18,6 +17,7 @@ import {
 import { log } from "./log";
 import { loadImageAsBase64, writeGeneratedImage } from "./util";
 import { describeImage } from "./describe";
+import { resolveImageModel } from "./models";
 
 interface GenerateOpts {
   inspect?: string | true;
@@ -26,6 +26,7 @@ interface GenerateOpts {
   ref?: string[];
   aspect?: string;
   size?: string;
+  model?: string;
 }
 
 async function generateOnce(
@@ -85,17 +86,19 @@ export function registerGenerate(program: Command): void {
       (value: string, previous: string[]) => previous.concat(value),
       [] as string[]
     )
-    .option("--aspect <ratio>", "Aspect ratio (e.g. 1:1, 16:9, 4:1, 1:8)")
-    .option("--size <size>", "Image size: 1K, 2K, 4K (default 1K)")
+    .option("--aspect <ratio>", "Aspect ratio, per model (e.g. 1:1, 16:9); see `art models`")
+    .option("--size <size>", "Image size, per model (default 1K); see `art models`")
+    .option("--model <model>", "Image model id or nickname (see `art models`)")
     .option("--inspect [question]", "Auto-describe the result after generation")
     .option("--attempts <n>", "Generate N times and keep the best")
     .option("--judge <criteria>", "AI judging criteria (requires --attempts)")
     .action(async (output: string, promptParts: string[], opts: GenerateOpts) => {
-      const model = IMAGEN_MODEL;
+      const imageModel = resolveImageModel(opts.model);
+      const model = imageModel.id;
       const prompt = promptParts.join(" ");
       const attempts = opts.attempts ? parseInt(opts.attempts, 10) : 1;
       const refs = opts.ref ?? [];
-      const imageConfig = buildImageConfig(opts);
+      const imageConfig = buildImageConfig(opts, imageModel);
 
       log.dim(`Using ${model}`);
       if (refs.length) log.dim(`+${refs.length} reference image(s)`);

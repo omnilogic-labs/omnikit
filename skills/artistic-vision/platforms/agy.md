@@ -52,7 +52,7 @@ Every option, flag and example is in [references/commands.md](references/command
 
 ## Choosing a model
 
-- `generate`, `edit` and `extract` always use Nano Banana 3 (`gemini-nano-banana-3`). There is no other image model and no `--model` flag on them.
+- The image models live in one table, `scripts/models.ts`, with their sizes, aspect ratios and capabilities. `art models` lists them (`--json` for scripts). `generate`, `edit` and `extract` use the default, Nano Banana 3 (`gemini-nano-banana-3`); `--model <id or nickname>` picks another. `--aspect` and `--size` are checked against the chosen model. Changing the default is the one constant `DEFAULT_IMAGE_MODEL` in `models.ts`.
 - Commands that read images and answer in words or JSON (`describe`, `compare`, `--inspect`, `--judge`, `ocr`, `detect`, `analyze`, `diff`, `sheet`) run on the text model `gemini-3.8-flash`. Nano Banana 3 often answers a question with a picture, so it is not used for them.
 
 ## Generating and editing
