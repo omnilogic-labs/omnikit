@@ -11,15 +11,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
+import { BASH } from "./bash";
 
 // Each ledger call starts a dozen processes, which is slow on Windows.
 setDefaultTimeout(120_000);
 
 const LEDGER = join(import.meta.dir, "../src/skills/coordinator/scripts/ledger");
 const WINDOWS = process.platform === "win32";
-const BASH = WINDOWS
-  ? join(process.env.ProgramFiles ?? "C:/Program Files", "Git/bin/bash.exe")
-  : "bash";
 
 // The stub keeps its state in $STUB: issues.json (open issues), status.json (graphql
 // status data), calls.log (one line per gh call), body.md (every issue's body, when
@@ -838,7 +836,7 @@ test("a file ledger groups tasks under goal headings, counts them, and regroups 
 
 test("building warns of files shared with a task in building, naming that task", () => {
   writeFileSync(join(root, "repo/.agents/coordinator.md"), "- Ledger: file\n");
-  const plan = join(root, "plan.md");
+  const plan = join(root, "shared files.md");
   writeFileSync(
     plan,
     PLAN("- **Goal:** Do alpha\n- **Files:** `src/a/{x,y}.rs`, `docs/`") +

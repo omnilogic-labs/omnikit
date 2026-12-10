@@ -82,6 +82,8 @@ QUEUE="$MAIN/.agents/ledger-queue.jsonl"
 # behind a new issue, so a run opened a moment ago is read from here, not searched.
 RUNFILE="$MAIN/.agents/ledger-run"
 TMP="$(mktemp -d)"
+# jq and gh can be native Windows binaries, even when Git Bash created /tmp.
+TMP="$(cd "$TMP" && { pwd -W 2> /dev/null || pwd; })"
 trap 'rm -rf "$TMP"' EXIT
 ZW="$(printf '\342\200\213')"
 
@@ -1198,14 +1200,20 @@ file_status() {
 }
 
 # file mode reads: the task's row, its plan section, and its log entries.
-plan_files() { section_get plan < "$FILE" | sed -n 's/^Plan file: //p' | sed "s#^\([^/]\)#$MAIN/\1#"; }
+plan_files() {
+  local p
+  section_get plan < "$FILE" | sed -n 's/^Plan file: //p' | while IFS= read -r p; do
+    case "$p" in /* | [A-Za-z]:/* | [A-Za-z]:\\*) ;; *) p="$MAIN/$p" ;; esac
+    printf '%s\n' "$p"
+  done
+}
 
 # plan_section <task>: the task's section from the imported plan files.
 plan_section() {
   local p
-  for p in $(plan_files); do
+  while IFS= read -r p; do
     [ -f "$p" ] && awk -v t="$1" '/^## Task:/ { on = ($0 ~ ("^## Task:[[:space:]]*`?" t "`?[[:space:]]*$")); next } /^##? / { on = 0 } on' "$p"
-  done
+  done < <(plan_files)
   return 0
 }
 
@@ -1227,7 +1235,9 @@ file_comments() {
 
 file_grep() {
   need_file
-  grep -in -e "${1:?grep needs a pattern}" "$FILE" $(plan_files) 2> /dev/null | cut -c1-200 | head -n 60 || true
+  local paths=("$FILE") p
+  while IFS= read -r p; do paths+=("$p"); done < <(plan_files)
+  grep -in -e "${1:?grep needs a pattern}" "${paths[@]}" 2> /dev/null | cut -c1-200 | head -n 60 || true
 }
 
 # ------------------------------------------------- dispatch, stop and close
