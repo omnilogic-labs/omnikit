@@ -9,6 +9,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   statSync,
   rmSync,
   symlinkSync,
@@ -395,58 +396,75 @@ function coreTools() {
     "tr",
     "wc",
   ]) {
-    const executable = Bun.which(name);
-    if (!executable) throw new Error(`Missing ${name}`);
-    symlinkSync(executable, join(path, name));
+    if (process.platform === "win32") {
+      // Launch Git's utilities in place so Windows can load their adjacent DLLs.
+      writeFileSync(join(path, name), `#!/bin/bash\nexec /usr/bin/${name} "$@"\n`, { mode: 0o755 });
+    } else {
+      const executable = Bun.which(name);
+      if (!executable) throw new Error(`Missing ${name}`);
+      symlinkSync(executable, join(path, name));
+    }
   }
   return path;
 }
 
-test.skipIf(process.platform === "win32")(
-  "the raw fallback keeps evidence after the first Watch",
-  async () => {
-    const path = coreTools();
-    job("codex", [said("observed message"), ran("git diff", 0)]);
-    expect(status((await watch({ batch: 0, max: 0, path })).out)).toBe("UPDATE");
-    const { out } = await watch({ batch: 0, max: 0, path });
-    expect(out).toContain("0 new events (raw JSON)");
-    expect(out).toContain("observed message");
-    expect(out).toContain("git diff");
-  }
-);
+test("the raw fallback keeps evidence after the first Watch", async () => {
+  const path = coreTools();
+  job("codex", [said("observed message"), ran("git diff", 0)]);
+  expect(status((await watch({ batch: 0, max: 0, path })).out)).toBe("UPDATE");
+  const { out } = await watch({ batch: 0, max: 0, path });
+  expect(out).toContain("0 new events (raw JSON)");
+  expect(out).toContain("observed message");
+  expect(out).toContain("git diff");
+});
 
-test.skipIf(process.platform === "win32")(
-  "a zero-second raw Watch continues a long event without swallowing the following message",
-  async () => {
-    const path = coreTools();
-    const long = json({ type: "tool_output", output: "x".repeat(80_000) });
-    job("codex", [long, said("Next event")]);
-    const poll = () => watch({ batch: 0, max: 0, path });
-    expect(status((await poll()).out)).toBe("RUNNING");
-    expect(readFileSync(join(dir, "watch.seen"), "utf8").trim()).toBe("0");
-    expect((await poll()).out).toContain("1 new events (raw JSON)");
-    expect((await poll()).out).toContain("Next event");
-  }
-);
+test("a zero-second raw Watch continues a long event without swallowing the following message", async () => {
+  const path = coreTools();
+  const long = json({ type: "tool_output", output: "x".repeat(80_000) });
+  job("codex", [long, said("Next event")]);
+  const poll = () => watch({ batch: 0, max: 0, path });
+  expect(status((await poll()).out)).toBe("RUNNING");
+  expect(readFileSync(join(dir, "watch.seen"), "utf8").trim()).toBe("0");
+  expect((await poll()).out).toContain("1 new events (raw JSON)");
+  expect((await poll()).out).toContain("Next event");
+});
 
-test.skipIf(process.platform === "win32")(
-  "a slow parser yields at the cap without GNU timeout",
-  async () => {
-    const path = coreTools();
-    writeFileSync(join(path, "jq"), "#!/bin/bash\nexec sleep 20\n", { mode: 0o755 });
-    job("codex", [said("Start " + "x".repeat(100_000))]);
-    const { out, secs } = await watch({ batch: 30, max: 1, path });
-    expect(secs).toBeLessThan(3);
-    expect(out).toContain("Start ");
-    expect(status(out)).toBe("UPDATE");
-    rmSync(join(path, "jq"));
-    symlinkSync(Bun.which("jq")!, join(path, "jq"));
-    add(said("Parser recovered"));
-    const next = await watch({ batch: 0, max: 5, path });
-    expect(next.out).toContain("1 new events, 1 new worker messages");
-    expect(next.out).toContain("worker said:\n  Parser recovered");
-  }
-);
+test("a slow parser yields at the cap without GNU timeout", async () => {
+  const path = coreTools();
+  const makeGates = Bun.spawnSync([BASH, "-c", 'mkfifo "$1/ready" "$1/block"', "gates", path]);
+  expect(makeGates.exitCode).toBe(0);
+  // The parser announces its PID, then blocks waiting for input. Replace
+  // the fallback timer's sleep with one that fires when the parser is ready.
+  const timer = join(path, "sleep");
+  const sleepTool = join(path, "original-sleep");
+  renameSync(timer, sleepTool);
+  writeFileSync(
+    timer,
+    '#!/bin/bash\ncd "${0%/*}"\nIFS= read -r pid < ready && printf "%s\\n" "$pid" > expired\n',
+    { mode: 0o755 }
+  );
+  writeFileSync(
+    join(path, "jq"),
+    '#!/bin/bash\ncd "${0%/*}"\nprintf "%s\\n" "$$" > ready\nIFS= read -r _ < block\n',
+    { mode: 0o755 }
+  );
+  job("codex", [said("Start " + "x".repeat(100_000))]);
+  const { out } = await watch({ batch: 0, max: 30, path });
+  const parser = readFileSync(join(path, "expired"), "utf8").trim();
+  expect(parser).toMatch(/^[1-9]\d*$/);
+  const stopped = Bun.spawnSync([BASH, "-c", '! kill -0 "$1" 2>/dev/null', "probe", parser]);
+  expect(stopped.exitCode).toBe(0);
+  rmSync(timer);
+  renameSync(sleepTool, timer);
+  expect(out).toContain("Start ");
+  expect(status(out)).toBe("UPDATE");
+  rmSync(join(path, "jq"));
+  symlinkSync(Bun.which("jq")!, join(path, "jq"));
+  add(said("Parser recovered"));
+  const next = await watch({ batch: 0, max: 5, path });
+  expect(next.out).toContain("1 new events, 1 new worker messages");
+  expect(next.out).toContain("worker said:\n  Parser recovered");
+});
 
 test("Watch says once whether the job's mail name is registered", () => {
   const omsg = join(import.meta.dir, "../plugins/logic-fm/bin/omsg");
@@ -537,10 +555,12 @@ test.each([
   expect(out).toContain(`${expected.join("\n")}\nDONE exit 0\n`);
 });
 
-test.skipIf(process.platform === "win32")("usage needs no jq", async () => {
+test("usage needs no jq", async () => {
   const path = coreTools();
   finished("codex", "codex.jsonl");
-  expect(usage((await watch({ batch: 30, max: 60, path })).out)).toEqual(CODEX_USAGE);
+  const { out } = await watch({ batch: 30, max: 60, path });
+  expect(out).toContain("new events (raw JSON)");
+  expect(usage(out)).toEqual(CODEX_USAGE);
 });
 
 test("usage counts codex token_count calls and unwraps double-quoted shells", () => {
