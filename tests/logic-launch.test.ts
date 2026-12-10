@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BASH, shellCommand } from "./bash";
 
 const BIN = join(import.meta.dir, "../plugins/logic-fm/bin");
 const CODEX_BYPASS = [
@@ -35,7 +36,7 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 function run(name: "logic-codex" | "logic-agy", ...args: string[]) {
-  const r = Bun.spawnSync([join(root, name), ...args], {
+  const r = Bun.spawnSync(shellCommand(join(root, name), ...args), {
     cwd: root,
     env: {
       ...process.env,
@@ -88,29 +89,31 @@ test("a bypass flag the caller already gave is not repeated", () => {
   ]);
 });
 
-test("codex refuses every way of asking for a sandbox or approvals", () => {
-  const forms = [
-    ["-s", "read-only"],
-    ["-s", "workspace-write"],
-    ["--sandbox", "danger-full-access"],
-    ["--sandbox=read-only"],
-    ["-sread-only"],
-    ["--full-auto"],
-    ["--approve-for-me"],
-    ["-a", "never"],
-    ["--ask-for-approval", "on-request"],
-    ["-c", 'sandbox_mode="read-only"'],
-    ["-c", "sandbox_mode=workspace-write"],
-    ["--config", "'sandbox_mode=\"read-only\"'"],
-    ["-c", 'sandbox_workspace_write.writable_roots=["/tmp"]'],
-    ["-c", 'approval_policy="on-request"'],
-    ["--config=approval_policy=never"],
-  ];
-  for (const form of forms) {
+for (const form of [
+  ["-s", "read-only"],
+  ["-s", "workspace-write"],
+  ["--sandbox", "danger-full-access"],
+  ["--sandbox=read-only"],
+  ["-sread-only"],
+  ["--full-auto"],
+  ["--approve-for-me"],
+  ["-a", "never"],
+  ["--ask-for-approval", "on-request"],
+  ["-c", 'sandbox_mode="read-only"'],
+  ["-c", "sandbox_mode=workspace-write"],
+  ["--config", "'sandbox_mode=\"read-only\"'"],
+  ["-c", 'sandbox_workspace_write.writable_roots=["/tmp"]'],
+  ["-c", 'approval_policy="on-request"'],
+  ["--config=approval_policy=never"],
+]) {
+  test("codex refuses exec " + form.join(" "), () => {
     const r = codex("exec", ...form, "x");
     expect({ form, code: r.code, ran: r.argv.length }).toEqual({ form, code: 2, ran: 0 });
     expect(r.err).toContain("unsandboxed");
-  }
+  });
+}
+
+test("codex refuses sandboxed subcommands", () => {
   expect(codex("exec", "resume", "-c", 'sandbox_mode="read-only"', "id", "x").code).toBe(2);
   expect(codex("review").code).toBe(2);
   expect(codex("sandbox", "linux", "ls").code).toBe(2);
@@ -186,8 +189,12 @@ test("each launch appends one log line: time, engine, model, effort, sandbox, cw
     .trim()
     .split("\n")
     .map((l) => l.split("\t"));
+  // The log records the shell's working directory, which Git Bash can spell /tmp/...
+  const pwd = Bun.spawnSync([BASH, "-c", "pwd"], { cwd: root });
+  expect(pwd.exitCode).toBe(0);
+  const cwd = pwd.stdout.toString().trim();
   expect(lines).toHaveLength(2);
-  expect(lines[0]?.slice(1)).toEqual(["codex", "gpt-x", "low", "none", root, "test"]);
-  expect(lines[1]?.slice(1)).toEqual(["agy", "gem", "high", "none", root, "test"]);
+  expect(lines[0]?.slice(1)).toEqual(["codex", "gpt-x", "low", "none", cwd, "test"]);
+  expect(lines[1]?.slice(1)).toEqual(["agy", "gem", "high", "none", cwd, "test"]);
   expect(lines[0]?.[0]).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
 });
