@@ -24,7 +24,7 @@
 # Exits 0 only when no check fails.
 set -e
 
-REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+REPO_ROOT="$(cd "$(dirname "$(realpath "$0")")/.." && pwd -P)"
 PLUGIN_DIR="$REPO_ROOT/plugins/logic-fm"
 NS="logic-fm"
 PLUGIN_ID="$NS@omnikit"
@@ -92,6 +92,11 @@ if ! has jq; then
   exit 1
 fi
 
+# Native jq defaults to CRLF, leaving a stray CR in command substitutions.
+if has cygpath; then
+  jq() { command jq --binary "$@"; }
+fi
+
 # result <pass|fail|skip> <check> <detail>
 result() {
   printf '%s\t%s\t%s\n' "$1" "$2" "$3"
@@ -107,32 +112,41 @@ result() {
 # The main checkout, even when this runs from a git worktree. The installed
 # marketplace should point here.
 MAIN_ROOT="$REPO_ROOT"
-common="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2> /dev/null || true)"
+common="$(cd "$REPO_ROOT" && git rev-parse --path-format=absolute --git-common-dir 2> /dev/null || true)"
 if [ -n "$common" ]; then
   MAIN_ROOT="$(cd "$common/.." && pwd -P)"
 fi
 
-# A kit's plugin tree holds exactly its skills and agents; the whole plugin
-# carries every source skill and agent.
-if [ -n "$KIT" ]; then
-  mapfile -t SKILLS < <(find "$PLUGIN_DIR/skills" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
-  mapfile -t AGENTS < <(find "$PLUGIN_DIR/agents" -mindepth 1 -maxdepth 1 -name '*.md' -printf '%f\n' | sed 's/\.md$//' | sort)
-else
-  mapfile -t SKILLS < <(find "$SRC/skills" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort)
-  mapfile -t AGENTS < <(find "$SRC/agents" -mindepth 1 -maxdepth 1 -name '*.md' -printf '%f\n' | sed 's/\.md$//' | sort)
+# Profiles are shared across checkouts. Exercise this worktree's installer and
+# host registrations in a fresh profile. --ask uses the signed-in live profile.
+if [ "$MAIN_ROOT" != "$REPO_ROOT" ] && ! $ASK; then
+  bash_exe="$BASH"
+  if has cygpath; then bash_exe="$(cygpath -w "$bash_exe")"; fi
+  cd "$REPO_ROOT"
+  exec bun scripts/verify-worktree.ts "$bash_exe" "${INSTALL_ARGS[@]}"
 fi
 
-# agents_for <host>: the source agents built for <host>. A `hosts:` list in an
-# agent's frontmatter limits it to those hosts; no list means every host.
-agents_for() {
-  local name hosts
-  for name in "${AGENTS[@]}"; do
-    hosts="$(awk '/^---$/{f++; next} f==1 && /^hosts:/' "$SRC/agents/$name.md")"
-    if [ -z "$hosts" ] || grep -qw -- "$1" <<< "$hosts"; then echo "$name"; fi
-  done
-}
-mapfile -t CODEX_AGENTS < <(agents_for codex)
-mapfile -t AGY_AGENTS < <(agents_for agy)
+# A kit's plugin tree holds exactly its skills and agents; the whole plugin
+# carries every source skill and agent.
+catalog="$SRC"
+[ -z "$KIT" ] || catalog="$PLUGIN_DIR"
+SKILLS=()
+AGENTS=()
+CODEX_AGENTS=()
+AGY_AGENTS=()
+for dir in "$catalog/skills"/*; do
+  [ -d "$dir" ] && SKILLS+=("${dir##*/}")
+done
+for file in "$catalog/agents"/*.md; do
+  [ -f "$file" ] || continue
+  name="${file##*/}"
+  name="${name%.md}"
+  AGENTS+=("$name")
+  # Only agents whose hosts: list includes this host are linked there.
+  hosts="$(awk '/^---$/{f++; next} f==1 && /^hosts:/' "$SRC/agents/$name.md")"
+  if [ -z "$hosts" ] || grep -qw codex <<< "$hosts"; then CODEX_AGENTS+=("$name"); fi
+  if [ -z "$hosts" ] || grep -qw agy <<< "$hosts"; then AGY_AGENTS+=("$name"); fi
+done
 
 SCRATCH="$(mktemp -d)"
 trap 'rm -rf "$SCRATCH"' EXIT
@@ -199,12 +213,12 @@ check_claude() {
   fi
 
   claude plugin list --json 2> /dev/null > "$SCRATCH/plugins.json" || echo '[]' > "$SCRATCH/plugins.json"
-  if jq -e --arg id "$PLUGIN_ID" 'any(.[]; .id == $id and .enabled == true)' "$SCRATCH/plugins.json" > /dev/null; then
+  if jq -e --arg id "$PLUGIN_ID" 'any(.[]; .id == $id and .enabled == true)' < "$SCRATCH/plugins.json" > /dev/null; then
     result pass claude-plugin "$PLUGIN_ID enabled"
   else
     result fail claude-plugin "$PLUGIN_ID not installed or not enabled"
   fi
-  stale="$(jq -r --arg id "$PLUGIN_ID" '[.[] | select((.id | endswith("@omnikit")) and .id != $id) | .id] | join(",")' "$SCRATCH/plugins.json")"
+  stale="$(jq -r --arg id "$PLUGIN_ID" '[.[] | select((.id | endswith("@omnikit")) and .id != $id) | .id] | join(",")' < "$SCRATCH/plugins.json")"
   if [ -z "$stale" ]; then
     result pass claude-stale-plugins "none"
   else
@@ -217,7 +231,7 @@ check_claude() {
     --output-format stream-json --verbose --no-session-persistence < /dev/null 2> /dev/null) \
     > "$SCRATCH/claude.jsonl" || true
   init="$SCRATCH/init.json"
-  jq -c 'select(.type == "system" and .subtype == "init")' "$SCRATCH/claude.jsonl" 2> /dev/null | head -1 > "$init" || true
+  jq -c 'select(.type == "system" and .subtype == "init")' < "$SCRATCH/claude.jsonl" 2> /dev/null | head -1 > "$init" || true
   if [ ! -s "$init" ]; then
     result fail claude-init "no system/init event from claude -p"
     return 0
@@ -228,16 +242,16 @@ check_claude() {
   want_agents="$(json_list "$NS:" "${AGENTS[@]}")"
 
   local missing dups extra
-  missing="$(jq -r --argjson w "$want_skills" '$w - .skills | join(",")' "$init")"
-  extra="$(jq -r --arg ns "$NS:" '[.skills[] | select(startswith($ns))] | length' "$init")"
+  missing="$(jq -r --argjson w "$want_skills" '$w - .skills | join(",")' < "$init")"
+  extra="$(jq -r --arg ns "$NS:" '[.skills[] | select(startswith($ns))] | length' < "$init")"
   if [ -z "$missing" ]; then
     result pass claude-skills "$extra $NS: skills"
   else
     result fail claude-skills "missing $missing"
   fi
 
-  missing="$(jq -r --argjson w "$want_agents" '$w - .agents | join(",")' "$init")"
-  extra="$(jq -r --arg ns "$NS:" '[.agents[] | select(startswith($ns))] | length' "$init")"
+  missing="$(jq -r --argjson w "$want_agents" '$w - .agents | join(",")' < "$init")"
+  extra="$(jq -r --arg ns "$NS:" '[.agents[] | select(startswith($ns))] | length' < "$init")"
   if [ -z "$missing" ]; then
     result pass claude-agents "$extra $NS: agents"
   else
@@ -246,7 +260,7 @@ check_claude() {
 
   # An unprefixed copy means a legacy link in ~/.claude is still loading.
   dups="$(jq -r --argjson s "$(json_list "" "${SKILLS[@]}" "${AGENTS[@]}")" \
-    '[(.skills + .agents)[] | select(. as $n | any($s[]; . == $n))] | unique | join(",")' "$init")"
+    '[(.skills + .agents)[] | select(. as $n | any($s[]; . == $n))] | unique | join(",")' < "$init")"
   if [ -z "$dups" ]; then
     result pass claude-duplicates "no unprefixed copies"
   else
@@ -254,8 +268,8 @@ check_claude() {
   fi
 
   local loaded=""
-  if jq -e --arg id "$PLUGIN_ID" 'any(.plugins[]; .source == $id)' "$init" > /dev/null; then
-    loaded="$(jq -r --arg id "$PLUGIN_ID" 'first(.plugins[] | select(.source == $id) | .path)' "$init")"
+  if jq -e --arg id "$PLUGIN_ID" 'any(.plugins[]; .source == $id)' < "$init" > /dev/null; then
+    loaded="$(jq -r --arg id "$PLUGIN_ID" 'first(.plugins[] | select(.source == $id) | .path)' < "$init")"
     if [ -n "$loaded" ] && has cygpath; then loaded="$(cygpath -u "$loaded")"; fi
     result pass claude-init-plugin "loaded from $loaded"
   else
@@ -266,7 +280,7 @@ check_claude() {
   # Kits carry no hooks, so only the whole plugin registers the worker tool.
   if [ -n "$KIT" ]; then
     result skip claude-worker-tool "kits register no tools"
-  elif jq -e --arg t "$WORKER_TOOL" 'any(.tools[]; . == $t)' "$init" > /dev/null; then
+  elif jq -e --arg t "$WORKER_TOOL" 'any(.tools[]; . == $t)' < "$init" > /dev/null; then
     result pass claude-worker-tool "$WORKER_TOOL"
   else
     result fail claude-worker-tool "$WORKER_TOOL missing"
@@ -281,7 +295,7 @@ check_claude() {
 check_claude_cache() {
   local loaded="$1" file="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
   local cache diff=() f here
-  cache="$(jq -r --arg id "$PLUGIN_ID" '(.plugins[$id] // []) | map(select(.scope == "user")) | first | .installPath // empty' "$file" 2> /dev/null || true)"
+  cache="$(jq -r --arg id "$PLUGIN_ID" '(.plugins[$id] // []) | map(select(.scope == "user")) | first | .installPath // empty' < "$file" 2> /dev/null || true)"
   if [ -n "$cache" ] && has cygpath; then cache="$(cygpath -u "$cache")"; fi
   if [ -z "$cache" ]; then
     result fail claude-plugin-cache "$PLUGIN_ID has no installPath in $file (run: bash install.sh)"
@@ -378,8 +392,7 @@ check_hook_file() {
     result fail "$check" "$file missing (run: bash install.sh)"
     return 0
   fi
-  # jq.exe on Windows ends lines with CRLF.
-  got="$(jq -r "$filter" "$file" 2> /dev/null | tr -d '\r' | sort | tr '\n' ' ')"
+  got="$(jq -r "$filter" < "$file" 2> /dev/null | tr -d '\r' | sort | tr '\n' ' ')"
   want="$(printf '%s\n' "${@:4}" | sort | tr '\n' ' ')"
   if [ "$got" = "$want" ]; then
     result pass "$check" "$n omsg entries in $file"
@@ -473,7 +486,7 @@ ask() {
   fi
   # claude --output-format json wraps the answer; show the text itself.
   if [ "$bin" = claude ]; then
-    jq -r '.result // empty' "$out" > "$out.text" 2> /dev/null || cp "$out" "$out.text"
+    jq -r '.result // empty' < "$out" > "$out.text" 2> /dev/null || cp "$out" "$out.text"
     mv "$out.text" "$out"
   fi
   sed 's/^/    | /' "$out" >&2
