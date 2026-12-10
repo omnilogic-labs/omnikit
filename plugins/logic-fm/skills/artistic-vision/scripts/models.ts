@@ -9,6 +9,9 @@
 
 import { Command } from "commander";
 
+export const EDIT_THINKING_LEVELS = ["minimal", "medium", "high"] as const;
+export type EditThinkingLevel = (typeof EDIT_THINKING_LEVELS)[number];
+
 export interface ImageModel {
   /** API model id, sent as `model`. */
   id: string;
@@ -25,6 +28,10 @@ export interface ImageModel {
    * `--transparent` on generate and edit, and extract's native route, work.
    */
   transparentBackground: boolean;
+  /** Accepts native base image and binary mask annotations. */
+  hardMask: boolean;
+  /** Thinking levels exposed by `art edit`. */
+  editThinkingLevels: readonly EditThinkingLevel[];
   /** Where the capabilities above came from. */
   sources: readonly string[];
 }
@@ -59,6 +66,8 @@ export const IMAGE_MODELS: readonly ImageModel[] = [
     // Confirmed live 2026-12-08: imageConfig.background TRANSPARENT on v1beta
     // returned RGBA PNGs with alpha 0 to 255, for both generate and edit.
     transparentBackground: true,
+    hardMask: true,
+    editThinkingLevels: EDIT_THINKING_LEVELS,
     sources: [
       "https://aistudio.google.com/docs/models/gemini-nano-banana-3",
       "https://aistudio.google.com/docs/image-generation",
@@ -72,6 +81,8 @@ export const IMAGE_MODELS: readonly ImageModel[] = [
     aspectRatios: ASPECTS_14,
     edit: true,
     transparentBackground: false,
+    hardMask: false,
+    editThinkingLevels: [],
     sources: [
       "https://aistudio.google.com/docs/models",
       "https://aistudio.google.com/docs/image-generation",
@@ -155,6 +166,8 @@ export function registerModels(program: Command): void {
         console.log(`  aspects:     ${m.aspectRatios.join(" ")}`);
         console.log(`  edit:        ${m.edit ? "yes" : "no"}`);
         console.log(`  transparent: ${m.transparentBackground ? "yes" : "no"}`);
+        console.log(`  hard mask:   ${m.hardMask ? "yes" : "no"}`);
+        console.log(`  edit thinking: ${m.editThinkingLevels.join(", ") || "model default"}`);
       }
     });
 }

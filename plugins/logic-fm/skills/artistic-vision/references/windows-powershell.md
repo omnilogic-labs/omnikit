@@ -1,5 +1,8 @@
 # Windows PowerShell
 
+When running `bin/art` with Git Bash, pass image and output paths relative to
+the working directory or use Windows drive-letter paths such as `C:/art/photo.png`.
+
 If the Bash launcher cannot find Bun on Windows, invoke the TypeScript entrypoint
 with Bun's Windows executable. Set `$skillDir` to this skill's directory in the
 source checkout or installed plugin cache, without pinning a cache version:

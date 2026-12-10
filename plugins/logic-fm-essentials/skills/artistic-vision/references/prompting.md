@@ -58,11 +58,13 @@ bin/art edit light/flow.png dark/flow.png \
 
 Pass prior images as `--ref` and let the pixels carry the likeness. Do not also describe the subject in prose: words compete with the references and pull toward the generic. Say instead: "It must be the exact same dog: take his likeness directly from the attached images, not from any description. Only his accessories and setting change."
 
-Google has not published reference limits for Nano Banana 3. Its predecessors took 4 or 5 character references and up to 10 object references, so stay within that.
+Nano Banana 3 and Nano Banana 2.1 accept up to 14 reference images, including up to 10 object references and 4 character references. See [Google's reference image limits](https://aistudio.google.com/docs/image-generation#use-14-images).
 
 ## Framing and composition
 
 State where the subject sits relative to the frame, or you get the default. "Filling the frame" yields a subject tangent to all four edges (a circle becomes a disc touching each edge midpoint). To get clearance, ask for it and verify by measuring pixels.
+
+For a masked edit, describe the replacement and how its lighting, texture and perspective should match the source. Include nearby pixels in the mask if they need a new shadow or reflection. For looser guidance you can draw arrows or circles on a copy of the source and explain what each mark points to in the prompt. See [Google's image editing guide](https://aistudio.google.com/docs/image-generation#image-editing-text-and-image-to-image).
 
 ## Transparent backgrounds
 

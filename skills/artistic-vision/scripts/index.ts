@@ -22,6 +22,7 @@ import { registerKey } from "./key";
 import { registerDiff } from "./diff";
 import { registerBatch } from "./batch";
 import { registerModels } from "./models";
+import { registerMask } from "./mask";
 
 // Sharp-powered (local, no API)
 import { registerInfo } from "./info";
@@ -51,6 +52,7 @@ registerKey(program);
 registerDiff(program);
 registerBatch(program);
 registerModels(program);
+registerMask(program);
 
 // Sharp-powered (local, no API)
 registerInfo(program);
@@ -62,4 +64,7 @@ registerOptimize(program);
 registerSheet(program);
 registerConvert(program);
 
-program.parse();
+program.parseAsync().catch((error: Error) => {
+  console.error(`art: ${error.message}`);
+  process.exitCode = 1;
+});

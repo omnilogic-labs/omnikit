@@ -33,6 +33,7 @@ Gemini-powered (API calls):
 | `describe <image> [question]`            | Describe or answer questions about an image      |
 | `generate <output> <prompt...>`          | Generate an image from a text prompt             |
 | `edit <input> <output> <instruction...>` | Edit an image with natural language              |
+| `mask <image> <output.png> <region...>`  | Select a region described in words as a PNG mask |
 | `compare <img1> <img2> [question]`       | Free-text comparison of two images               |
 | `analyze <image>`                        | Local metadata plus AI analysis as JSON          |
 | `ocr <image>`                            | Extract text from screenshots, docs, handwriting |
@@ -69,6 +70,9 @@ Every option, flag and example is in [references/commands.md](references/command
 - Write prompts as narrative scene descriptions, not keyword lists.
 - Pass references with repeatable `--ref <path>`. `generate --ref` makes a sibling of the references; `edit` keeps its primary input's layout.
 - Add `--inspect` to `generate`, `edit` or `extract` to verify the result.
+- For step-by-step editing, start with `edit <input> <output> <instruction> --session <file>`. Continue with `edit --session <file> --out <output> --prompt <instruction>`. Inspect the saved turn with `edit --session <file> --status`.
+- Limit a change to a region with `edit <input> <output.png> <instruction> --mask <mask.png>`. White pixels mark what to edit and black pixels mark what to preserve. Use `mask` to make a selection from a text description, or apply a prepared request with `edit --request <request.json>`.
+- Use `edit --thinking minimal`, `medium` or `high` to set Nano Banana 3's thinking level. The model defaults to `medium`.
 - `--attempts <n> --judge <criteria>` renders n candidates and keeps the best by the text model's score. Treat the score as a hint. If judging fails, the best attempt is still written and a warning is printed.
 - Text inside images is the most common failure. Use `--size 2K` or `4K`, quote the exact string, and always verify with `bin/art ocr <out> --plain`.
 - For logos, icons, stickers, sprites and cutouts, add `--transparent` to `generate` or `edit`: the model renders a real alpha channel into a PNG (the output must end in `.png`). `art models` shows which models support it; Nano Banana 3 does. `edit` keeps the alpha of a transparent input. Do not mention a checkerboard or a solid, white or black background in the prompt.

@@ -1,0 +1,134 @@
+import { afterEach, expect, test } from "bun:test";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import { join } from "path";
+import sharp from "sharp";
+import { readEditRequest } from "../src/skills/artistic-vision/scripts/edit-request";
+import {
+  readEditSession,
+  withEditSession,
+  writeEditSession,
+} from "../src/skills/artistic-vision/scripts/edit-session";
+import { maskBaseDimensions, readHardMask } from "../src/skills/artistic-vision/scripts/mask";
+
+const ENTRY = join(import.meta.dir, "../src/skills/artistic-vision/scripts/index.ts");
+const directories: string[] = [];
+
+function scratch(): string {
+  const path = mkdtempSync(join(tmpdir(), "art-edit-test-"));
+  directories.push(path);
+  return path;
+}
+
+afterEach(() => {
+  for (const path of directories.splice(0)) rmSync(path, { recursive: true, force: true });
+});
+
+function art(...args: string[]) {
+  return Bun.spawnSync(["bun", ENTRY, ...args], {
+    env: { ...process.env, GEMINI_API_KEY: "", GOOGLE_API_KEY: "" },
+  });
+}
+
+test("accepts binary grayscale and RGB masks and checks dimensions and pixel values", async () => {
+  const dir = scratch();
+  const raw = { width: 2, height: 1, channels: 1 } as const;
+  const mono = await sharp(Buffer.from([0, 255]), { raw })
+    .toColourspace("b-w")
+    .png()
+    .toBuffer();
+  const gray = await sharp(Buffer.from([0, 127]), { raw })
+    .toColourspace("b-w")
+    .png()
+    .toBuffer();
+  const black = await sharp(Buffer.from([0, 0]), { raw })
+    .toColourspace("b-w")
+    .png()
+    .toBuffer();
+  const rgb = await sharp(mono).toColourspace("srgb").png().toBuffer();
+  const colored = await sharp(Buffer.from([0, 0, 0, 255, 0, 0]), {
+    raw: { ...raw, channels: 3 },
+  })
+    .png()
+    .toBuffer();
+  for (const [name, bytes] of Object.entries({ mono, gray, black, rgb, colored })) {
+    writeFileSync(join(dir, `${name}.png`), bytes);
+  }
+  const valid = { width: 2, height: 1 };
+  expect(await readHardMask(join(dir, "mono.png"), valid)).toEqual(mono);
+  expect(await readHardMask(join(dir, "rgb.png"), valid)).toEqual(rgb);
+  await expect(readHardMask(join(dir, "mono.png"), { width: 1, height: 2 })).rejects.toThrow(
+    "upright base"
+  );
+  await expect(readHardMask(join(dir, "gray.png"), valid)).rejects.toThrow("only black");
+  await expect(readHardMask(join(dir, "colored.png"), valid)).rejects.toThrow("only black");
+  await expect(readHardMask(join(dir, "black.png"), valid)).rejects.toThrow("no white pixels");
+});
+
+test("masked edits validate lossless encoding and base limits before requesting a key", async () => {
+  const dir = scratch();
+  const base = join(dir, "base.png");
+  const mask = join(dir, "mask.png");
+  const output = join(dir, "edited.png");
+  const dims = { width: 512, height: 512, channels: 3, background: "white" } as const;
+  await sharp({ create: dims }).png().toFile(base);
+  await sharp({ create: dims }).jpeg().toFile(mask);
+  const result = art("edit", base, output, "edit", "--mask", mask);
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toContain("lossless PNG");
+  expect(result.stderr.toString()).not.toContain("GEMINI_API_KEY");
+
+  const oversized = await sharp({ create: { ...dims, width: 2049, height: 2048 } })
+    .png()
+    .toBuffer();
+  const undersized = await sharp({ create: { ...dims, height: 511 } })
+    .png()
+    .toBuffer();
+  const transparent = await sharp({ create: { ...dims, channels: 4, background: "transparent" } })
+    .png()
+    .toBuffer();
+  await expect(maskBaseDimensions(oversized)).rejects.toThrow("2048²");
+  await expect(maskBaseDimensions(undersized)).rejects.toThrow("512²");
+  await expect(maskBaseDimensions(transparent)).rejects.toThrow("opaque base");
+});
+
+test("requests resolve image and mask paths relative to the JSON and honor region order", () => {
+  const dir = scratch();
+  const path = join(dir, "request.json");
+  const single = { image: "photo.jpg", mask: "default.png", prompt: "one" };
+  const regions = [
+    { mask: "z.png", prompt: "two" },
+    { mask: "a.png", prompt: "three" },
+  ];
+  writeFileSync(path, JSON.stringify({ ...single, regions }));
+  expect(readEditRequest(path)).toEqual({
+    input: join(dir, "photo.jpg"),
+    output: join(dir, "photo.edited.png"),
+    regions: regions.map(({ mask, prompt }) => ({ mask: join(dir, mask), prompt })),
+  });
+  writeFileSync(path, JSON.stringify({ ...single, regions: [] }));
+  expect(readEditRequest(path, "override.png").regions).toEqual([
+    { mask: join(dir, "default.png"), prompt: "one" },
+  ]);
+});
+
+test("session status works without a key and overlapping writers leave the current turn intact", async () => {
+  const dir = scratch();
+  const path = join(dir, "session.json");
+  const state = {
+    version: 1 as const,
+    model: "test-model",
+    interactionId: "previous-interaction",
+    turn: 1,
+    output: join(dir, "turn-1.png"),
+  };
+  await withEditSession(path, async () => {
+    writeEditSession(path, state);
+    await expect(withEditSession(path, async () => {})).rejects.toThrow("is locked");
+    expect(readEditSession(path)).toEqual(state);
+  });
+  expect(existsSync(`${path}.lock`)).toBe(false);
+  const result = art("edit", "--session", path, "--status", "--json");
+  expect(result.exitCode).toBe(0);
+  expect(JSON.parse(result.stdout.toString())).toEqual(state);
+});
