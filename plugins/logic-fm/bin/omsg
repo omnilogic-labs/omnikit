@@ -3,8 +3,6 @@
 # so Claude Code puts it on PATH while the plugin is enabled; Codex and agy
 # reach it through a symlink, so resolve this file's real path first.
 set -e
-SELF="$(realpath "$0")"
-PLUGIN="$(dirname "$(dirname "$SELF")")"
 
 if [ "$1" = hook ]; then
   # >>> omsg-hooks fast path >>>
@@ -31,8 +29,32 @@ if [ "$1" = hook ]; then
         omsg_root="${XDG_STATE_HOME:-$HOME/.local/state}/omnikit/mail"
       fi
       omsg_key=
-      [ -r "$omsg_root/live/$PPID" ] && { read -r omsg_key < "$omsg_root/live/$PPID" || true; }
-      if [ -z "$omsg_key" ]; then
+      if [[ $OSTYPE = msys* || $OSTYPE = cygwin* ]]; then
+        # MSYS PIDs do not identify native parents. Use the full session id
+        # from the host's JSON instead. Preserve stdin for Bun on any miss.
+        if [ "$#" = 4 ] && [ ! -t 0 ] && [ -z "$OMSG_JOB_MAILBOX" ]; then
+          IFS= read -r -d '' omsg_input || true
+          exec <<< "$omsg_input"
+          omsg_key=$(perl -MJSON::PP -e '
+            local $/;
+            my ($root, $host) = @ARGV;
+            my $event = decode_json(<STDIN>);
+            my $sid = $event->{session_id} // $event->{conversationId} // exit;
+            opendir(my $dir, "$root/agents") or exit;
+            my @keys;
+            for my $file (readdir $dir) {
+              next unless $file =~ /^(\Q$host\E_[\w.-]+)\.json$/;
+              my $key = $1;
+              open my $fh, "<", "$root/agents/$file" or next;
+              my $agent = decode_json(<$fh>);
+              push @keys, $key if $agent->{sid} eq $sid && $agent->{pid} && !$agent->{workerJob};
+            }
+            print $keys[0] if @keys == 1;
+          ' "$omsg_root" "$omsg_host" 2> /dev/null <<< "$omsg_input") || omsg_key=
+        fi
+      elif [ -r "$omsg_root/live/$PPID" ]; then
+        read -r omsg_key < "$omsg_root/live/$PPID" || true
+      else
         # The grandparent: from /proc without a fork, else (macOS) one ps call,
         # which is still far cheaper than starting bun.
         omsg_gp=
@@ -64,4 +86,6 @@ if ! command -v bun > /dev/null 2>&1; then
   echo "omsg: bun is not on PATH (https://bun.sh)" >&2
   exit 1
 fi
+SELF="$(realpath "$0")"
+PLUGIN="$(dirname "$(dirname "$SELF")")"
 exec bun "$PLUGIN/omsg/cli.ts" "$@"

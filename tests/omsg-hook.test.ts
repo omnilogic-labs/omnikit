@@ -10,11 +10,13 @@ import { join } from "node:path";
 import { main } from "../plugins/logic-fm/omsg/cli";
 import { HOOK_BUDGET, HOOK_MAX } from "../plugins/logic-fm/omsg/hook";
 import { fullName, localHost } from "../plugins/logic-fm/omsg/paths";
+import { BASH } from "./bash";
 
-const BASH =
+// Bun resolves executables and passes PATH using native path-list syntax.
+const NO_BUN_PATH =
   process.platform === "win32"
-    ? join(process.env.ProgramFiles || "C:/Program Files", "Git/bin/bash.exe")
-    : "bash";
+    ? join(process.env.ProgramFiles || "C:/Program Files", "Git/usr/bin")
+    : "/usr/bin:/bin";
 const SHIM = join(import.meta.dir, "../plugins/logic-fm/bin/omsg");
 const FIX = join(import.meta.dir, "fixtures/omsg");
 const fixture = (n: string) => readFileSync(join(FIX, `${n}.json`), "utf8");
@@ -267,8 +269,8 @@ test("an injection stays near the byte budget", async () => {
 test("fast path: 20 no-mail post-tool calls with no bun on PATH print nothing", () => {
   start("codex");
   start("agy");
-  const PATH = "/usr/bin:/bin";
-  const noBun = Bun.spawnSync(["bash", "-c", "command -v bun"], { env: { PATH } });
+  const PATH = NO_BUN_PATH;
+  const noBun = Bun.spawnSync([BASH, "-c", "command -v bun"], { env: { ...env, PATH } });
   expect(noBun.exitCode).not.toBe(0);
   const stdin = fixture("codex-post-tool");
   let bytes = 0;
@@ -283,12 +285,12 @@ test("fast path: 20 no-mail post-tool calls with no bun on PATH print nothing", 
   const agy = hook("agy", ["pre-invocation"], fixture("agy-pre-invocation"), { PATH });
   expect([agy.code, agy.out.length + agy.err.length]).toEqual([0, 0]);
   console.log(`omsg fast path: mean ${mean.toFixed(2)} ms per no-mail post-tool call`);
-});
+}, 30_000); // Starts two hosts and invokes the no-Bun hook in 21 separate shells.
 
 test("fast path: after mail is read, still no bun", async () => {
   start("codex");
   await send(CODEX, "read me");
   expect(hook("codex", ["post-tool"], fixture("codex-post-tool")).out).toContain("read me");
-  const r = hook("codex", ["post-tool"], fixture("codex-post-tool"), { PATH: "/usr/bin:/bin" });
+  const r = hook("codex", ["post-tool"], fixture("codex-post-tool"), { PATH: NO_BUN_PATH });
   expect([r.code, r.out.length + r.err.length]).toEqual([0, 0]);
 });
