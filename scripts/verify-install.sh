@@ -25,6 +25,8 @@
 set -e
 
 REPO_ROOT="$(cd "$(dirname "$(realpath "$0")")/.." && pwd -P)"
+source "$REPO_ROOT/scripts/link-path.sh"
+source "$REPO_ROOT/plugins/logic-fm/hooks/worker-job.sh" # run_limited also supports macOS
 PLUGIN_DIR="$REPO_ROOT/plugins/logic-fm"
 NS="logic-fm"
 PLUGIN_ID="$NS@omnikit"
@@ -227,7 +229,7 @@ check_claude() {
 
   # The system/init event lists what the session actually loaded. It comes
   # before the model answers, so the prompt only needs to be trivial.
-  (cd "$REPO_ROOT" && timeout "$ASK_TIMEOUT" claude -p "Reply with the single word OK." \
+  (cd "$REPO_ROOT" && run_limited "$ASK_TIMEOUT" claude -p "Reply with the single word OK." \
     --output-format stream-json --verbose --no-session-persistence < /dev/null 2> /dev/null) \
     > "$SCRATCH/claude.jsonl" || true
   init="$SCRATCH/init.json"
@@ -322,7 +324,7 @@ check_claude_cache() {
 check_links() {
   local check="$1" dir="$2" tree="$3" name bad=() nested
   for name in "${SKILLS[@]}"; do
-    [ -e "$tree/skills/$name" ] && [ "$(readlink -f "$dir/$name" 2> /dev/null)" = "$(readlink -f "$tree/skills/$name")" ] || bad+=("$name")
+    [ -L "$dir/$name" ] && [ "$dir/$name" -ef "$tree/skills/$name" ] || bad+=("$name")
   done
   if [ "${#bad[@]}" -eq 0 ]; then
     result pass "$check" "${#SKILLS[@]} links in $dir"
@@ -346,7 +348,7 @@ check_agent_links() {
   local check="$1" dir="$2" tree="$3" ext="$4" name bad=()
   shift 4
   for name in "$@"; do
-    [ -e "$tree/agents/$name$ext" ] && [ "$(readlink -f "$dir/$name$ext" 2> /dev/null)" = "$(readlink -f "$tree/agents/$name$ext")" ] || bad+=("$name$ext")
+    [ -L "$dir/$name$ext" ] && [ "$dir/$name$ext" -ef "$tree/agents/$name$ext" ] || bad+=("$name$ext")
   done
   if [ "${#bad[@]}" -eq 0 ]; then
     result pass "$check" "$# links in $dir"
@@ -368,7 +370,7 @@ check_codex_agy() {
 
   for entry in "$CODEX_SKILLS_DIR"/*; do
     [ -L "$entry" ] || continue
-    case "$(readlink -m "$entry")" in "$MAIN_ROOT"/* | "$REPO_ROOT"/*) n=$((n + 1)) ;; esac
+    case "$(link_path "$entry")" in "$MAIN_ROOT"/* | "$REPO_ROOT"/*) n=$((n + 1)) ;; esac
   done
   if [ "$n" -eq 0 ]; then
     result pass codex-legacy-links "none in $CODEX_SKILLS_DIR"
@@ -410,7 +412,7 @@ check_on_path() {
   found="$(command -v "$name" 2> /dev/null || true)"
   if [ -z "$found" ]; then
     result fail "$name-path" "$name not on PATH (is ~/.local/bin on PATH? run: bash install.sh)"
-  elif [ "$(readlink -f "$found")" = "$(readlink -f "$want")" ] || [ "$(readlink -f "$found")" = "$(readlink -f "$MAIN_ROOT/${PLUGIN_DIR#"$REPO_ROOT"/}/bin/$file")" ]; then
+  elif [ "$found" -ef "$want" ] || [ "$found" -ef "$MAIN_ROOT/${PLUGIN_DIR#"$REPO_ROOT"/}/bin/$file" ]; then
     result pass "$name-path" "$found"
   else
     result fail "$name-path" "$found is not this repo's $name ($want)"
@@ -480,7 +482,7 @@ ask() {
   fi
   out="$SCRATCH/$check.txt"
   say "  asking $bin (up to ${ASK_TIMEOUT}s)"
-  if ! (cd "$REPO_ROOT" && timeout "$ASK_TIMEOUT" "$@" < /dev/null > "$out" 2> "$out.err"); then
+  if ! (cd "$REPO_ROOT" && run_limited "$ASK_TIMEOUT" "$@" < /dev/null > "$out" 2> "$out.err"); then
     result fail "$check" "$bin exited non-zero: $(tail -1 "$out.err")"
     return 0
   fi

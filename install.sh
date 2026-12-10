@@ -41,6 +41,7 @@
 set -e
 
 REPO_ROOT="$(cd "$(dirname "$(realpath "$0")")" && pwd -P)"
+source "$REPO_ROOT/scripts/link-path.sh"
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 CODEX_SKILLS_DIR="${CODEX_HOME:-$HOME/.codex}/skills"
 CODEX_AGENTS_DIR="${CODEX_HOME:-$HOME/.codex}/agents"
@@ -283,7 +284,7 @@ fi
 # even if its target no longer exists.
 into_repo() {
   local resolved root
-  resolved="$(readlink -m "$1")"
+  resolved="$(link_path "$1")" || return 1
   for root in "${REPO_ROOTS[@]}"; do
     case "$resolved" in "$root" | "$root"/*) return 0 ;; esac
   done
