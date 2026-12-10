@@ -9,16 +9,19 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join, parse } from "node:path";
 import { AddressError, resolve } from "../plugins/logic-fm/omsg/address";
 import { main } from "../plugins/logic-fm/omsg/cli";
 import { findTui } from "../plugins/logic-fm/omsg/codex";
 import { deliver } from "../plugins/logic-fm/omsg/hook";
 import { fullName, keyOf, localHost, paths } from "../plugins/logic-fm/omsg/paths";
 import { pidStart } from "../plugins/logic-fm/omsg/proc";
+import { BASH } from "./bash";
 import {
   isLive,
   listAgents,
@@ -55,7 +58,7 @@ async function omsg(...argv: string[]) {
 }
 
 function shim(args: string[], stdin = "") {
-  const p = Bun.spawnSync(["bash", SHIM, ...args], {
+  const p = Bun.spawnSync([BASH, SHIM, ...args], {
     stdin: new TextEncoder().encode(stdin),
     env: { ...process.env, OMSG_DIR: dir },
   });
@@ -319,19 +322,15 @@ test("CLI: send owner, count 1, read one line, then count prints zero bytes", ()
 });
 
 test("count with no mail opens no log: an unreadable log still gives empty output and exit 0", () => {
-  if (process.getuid?.() === 0) return; // root reads mode 000 files anyway
-  shim(["send", "owner", "hi"]);
-  shim(["--as", "owner", "read"]);
-  chmodSync(paths.log("owner"), 0o000);
-  try {
-    const c = shim(["--as", "owner", "count"]);
-    expect(c).toEqual({ code: 0, out: "", err: "" });
-    // The log really is unreadable: forcing the slow path fails.
-    Bun.spawnSync(["touch", paths.notify("owner")]);
-    expect(shim(["--as", "owner", "count"]).code).toBe(1);
-  } finally {
-    chmodSync(paths.log("owner"), 0o644);
-  }
+  expect(shim(["send", "owner", "hi"]).code).toBe(0);
+  expect(shim(["--as", "owner", "read"]).code).toBe(0);
+  // Opening a symlink loop fails on POSIX and NTFS, even when running as root.
+  rmSync(paths.log("owner"));
+  symlinkSync(paths.log("owner"), paths.log("owner"), "junction");
+  expect(shim(["--as", "owner", "count"])).toEqual({ code: 0, out: "", err: "" });
+  // Force a full scan by making seen older than notify.
+  utimesSync(paths.seen("owner"), 0, 0);
+  expect(shim(["--as", "owner", "count"]).code).toBe(1);
 });
 
 test("send - reads the body from stdin; wait returns 0 on mail and 3 on timeout", async () => {
@@ -366,16 +365,50 @@ type Stub = {
   stop: () => void;
 };
 
-function codexStub(script = 'printf "%s\\0" "$@" >> "$CODEX_CALLS"; echo >> "$CODEX_CALLS"'): Stub {
-  const home = join(dir, "ch");
+function codexStub(behavior: "ok" | "fail" | "hang" = "ok"): Stub {
+  // TUI discovery uses Linux paths. Give its Unix socket a rooted address
+  // on the current drive when exercising the daemon protocol on Windows.
+  const originalCwd = process.cwd();
+  process.chdir(dir);
+  const home =
+    process.platform === "win32"
+      ? "/" + dir.slice(parse(dir).root.length).replaceAll("\\", "/") + "/ch"
+      : join(dir, "ch");
   const bin = join(dir, "bin");
   mkdirSync(join(home, "app-server-control"), { recursive: true });
   mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, "codex"), `#!/bin/bash\n${script}\n`);
-  chmodSync(join(bin, "codex"), 0o755);
+  const source = join(bin, "codex.ts");
+  writeFileSync(
+    source,
+    `#!/usr/bin/env bun
+import { appendFileSync } from "node:fs";
+appendFileSync(process.env.CODEX_CALLS, JSON.stringify(process.argv.slice(2)) + "\\n");
+if (process.env.CODEX_BEHAVIOR === "fail") process.exit(1);
+if (process.env.CODEX_BEHAVIOR === "hang") Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+`
+  );
+  if (process.platform === "win32") {
+    const build = Bun.spawnSync([
+      process.execPath,
+      "build",
+      "--compile",
+      source,
+      "--outfile",
+      join(bin, "codex.exe"),
+    ]);
+    if (build.exitCode !== 0) throw Error(build.stderr.toString());
+  } else {
+    symlinkSync(source, join(bin, "codex"));
+    chmodSync(source, 0o755);
+  }
   const calls = join(dir, "calls");
-  const saved = { PATH: process.env.PATH, CODEX_CALLS: process.env.CODEX_CALLS };
-  process.env.PATH = `${bin}:${process.env.PATH}`;
+  const saved = {
+    PATH: process.env.PATH,
+    CODEX_CALLS: process.env.CODEX_CALLS,
+    CODEX_BEHAVIOR: process.env.CODEX_BEHAVIOR,
+  };
+  process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
+  process.env.CODEX_BEHAVIOR = behavior;
   process.env.CODEX_CALLS = calls;
   let status = "idle";
   const server = Bun.serve({
@@ -403,14 +436,16 @@ function codexStub(script = 'printf "%s\\0" "$@" >> "$CODEX_CALLS"; echo >> "$CO
         ? readFileSync(calls, "utf8")
             .split("\n")
             .filter(Boolean)
-            .map((l) => l.split("\0").filter(Boolean))
+            .map((l) => JSON.parse(l))
         : [],
     status: (s) => (status = s),
     stop: () => {
       server.stop(true);
-      process.env.PATH = saved.PATH;
-      if (saved.CODEX_CALLS === undefined) delete process.env.CODEX_CALLS;
-      else process.env.CODEX_CALLS = saved.CODEX_CALLS;
+      process.chdir(originalCwd);
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
     },
   };
 }
@@ -479,10 +514,11 @@ test("codex wake: never for a closed TUI, a session with no known TUI, a busy th
 });
 
 test("codex wake: a failing codex leaves the mail unread and the send successful", async () => {
-  const stub = codexStub("exit 1");
+  const stub = codexStub("fail");
   try {
     const a = regCodex(stub.home, process.pid);
     expect((await omsg("send", a.name, "kept")).code).toBe(0);
+    expect(stub.calls()).toHaveLength(1);
     expect(deliver(a)).toContain(": kept");
   } finally {
     stub.stop();
@@ -494,15 +530,16 @@ test("codex wake: a failing codex leaves the mail unread and the send successful
 });
 
 test("codex wake: send returns within 2 s when codex queue hangs, and the mail stays unread", async () => {
-  const stub = codexStub("sleep 10");
+  const stub = codexStub("hang");
   try {
     const a = regCodex(stub.home, process.pid);
     const t0 = Date.now();
-    const p = Bun.spawnSync(["bash", SHIM, "send", a.name, "slow"], {
+    const p = Bun.spawn([process.execPath, CLI, "send", a.name, "slow"], {
       env: { ...process.env, OMSG_DIR: dir },
     });
-    expect(p.exitCode).toBe(0);
+    expect(await p.exited).toBe(0);
     expect(Date.now() - t0).toBeLessThan(2000);
+    expect(stub.calls()).toHaveLength(1);
     expect(deliver(a)).toContain(": slow");
   } finally {
     stub.stop();
