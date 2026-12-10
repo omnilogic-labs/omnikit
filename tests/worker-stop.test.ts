@@ -13,11 +13,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { BASH } from "./bash";
 
 const WINDOWS = process.platform === "win32";
-const BASH = WINDOWS
-  ? join(process.env.ProgramFiles ?? "C:/Program Files", "Git/bin/bash.exe")
-  : "bash";
 const PLUGIN = join(import.meta.dir, "../plugins/logic-fm");
 const RUN = join(PLUGIN, "hooks/run-worker.sh");
 const WATCH = join(PLUGIN, "hooks/watch-worker.sh");
@@ -45,6 +43,24 @@ let job: string;
 let cwd: string;
 let session: string | undefined;
 let runner: ReturnType<typeof launch> | undefined;
+let listener: ReturnType<typeof listenForChild> | undefined;
+
+// The grandchild holds a connection for its entire lifetime. Its closure
+// observes termination directly, even when the runner died first.
+function listenForChild() {
+  const connected = Promise.withResolvers<void>();
+  const closed = Promise.withResolvers<void>();
+  const server = Bun.listen({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      open: () => connected.resolve(),
+      data() {},
+      close: () => closed.resolve(),
+    },
+  });
+  return { server, connected: connected.promise, closed: closed.promise };
+}
 
 function launch(path = native(job), env: Record<string, string> = {}) {
   return Bun.spawn([BASH, RUN, path], {
@@ -56,6 +72,7 @@ function launch(path = native(job), env: Record<string, string> = {}) {
       TEST_ENGINE: native(join(root, "engine.ts")),
       TEST_BUN: native(process.execPath),
       HEARTBEAT: native(join(root, "heartbeat")),
+      CHILD_PORT: String(listener?.server.port ?? ""),
     },
     stdout: "pipe",
     stderr: "pipe",
@@ -85,6 +102,8 @@ beforeEach(() => {
     const child = Bun.spawn([process.execPath, "-e", \`
       process.on("SIGTERM", () => {});
       const { appendFileSync } = require("node:fs");
+      appendFileSync(process.env.HEARTBEAT, ".");
+      if (process.env.CHILD_PORT) require("node:net").connect(Number(process.env.CHILD_PORT), "127.0.0.1");
       setInterval(() => appendFileSync(process.env.HEARTBEAT, "."), 30);
     \`], { stdout: "ignore", stderr: "ignore" });
     console.log(JSON.stringify({ step_update: { step_index: 4, step_type: "agent_response", text_delta: "Last progress" } }));
@@ -100,6 +119,8 @@ afterEach(async () => {
     }
     if (runner) await runner.exited;
   } finally {
+    listener?.server.stop(true);
+    listener = undefined;
     if (session) rmSync(session, { recursive: true, force: true });
     rmSync(root, { recursive: true, force: true });
     runner = undefined;
@@ -108,8 +129,14 @@ afterEach(async () => {
 });
 
 async function start(path?: string) {
+  listener = listenForChild();
   runner = launch(path);
-  await until(() => existsSync(join(root, "heartbeat")));
+  await Promise.race([
+    listener.connected,
+    runner.exited.then((code) => {
+      throw Error(`runner exited before the child connected: ${code}`);
+    }),
+  ]);
   return runner;
 }
 
@@ -119,10 +146,7 @@ function signal(name: string) {
 }
 
 async function stopped() {
-  const beat = join(root, "heartbeat");
-  const size = statSync(beat).size;
-  await Bun.sleep(250);
-  expect(statSync(beat).size).toBe(size);
+  await listener!.closed;
 }
 
 test.each([
@@ -211,7 +235,7 @@ test("Watch detects a killed runner and stop cleans up its orphaned group", asyn
   );
   expect(command(BASH, STOP, native(job))).toContain("DONE exit 143");
   await stopped();
-});
+}, 30_000); // Two Watch reports, a stop with checkout diagnostics, and observed child exit.
 
 test("stop preserves a naturally finished job", async () => {
   writeFileSync(join(job, "params"), `fake\n${native(cwd)}\n10\n`);
@@ -338,7 +362,9 @@ test("stop reports a branch's pushed commits, not only its uncommitted paths", a
   writeFileSync(join(job, "params"), `fake\n${native(cwd)}\n20\n`);
   writeFileSync(join(job, "task.txt"), "steps=30");
   runner = launch();
-  await until(() => statSync(join(job, "stream.jsonl"), { throwIfNoEntry: false })?.size !== 0);
+  await until(
+    () => (statSync(join(job, "stream.jsonl"), { throwIfNoEntry: false })?.size ?? 0) > 0
+  );
   git(cwd, "commit", "--allow-empty", "-qm", "the task's work");
   git(cwd, "push", "-qu", "origin", "task");
   const sha = git(cwd, "rev-parse", "HEAD");
