@@ -72,6 +72,7 @@ An optional nonempty `regions` array supplies the complete ordered list of `{ "m
 - `optimize`: `--format <fmt>` force format; `--quality <n>` 1-100 (default auto); `--max-width <n>`; `--target-size <kb>`
 - `palette`: `--limit <n>` max colors (default 16); `--json`
 - `sheet split <img> --frame WxH --out dir/`; `sheet assemble <dir> --out sheet.png --cols N`; `sheet analyze <img> --frame WxH --json`
+- `mask-ui <image>`: local-only browser mask editor (brush, erase, box, lasso, undo/redo, brush size, edge expand, multiple regions); writes a lossless binary PNG mask (white = edit, black = keep, same pixel size as `<image>`) and a JSON request file next to the image, prints their paths, and exits. Options: `--mask <png>` (pre-load an existing mask overlay to adjust), `--prompt <text>` (prefill instructions), `--out-mask <path>`, `--out-request <path>`, `--port <n>`, `--no-open`, `--json`, `--timeout <sec>`.
 
 ## Examples
 
@@ -94,4 +95,6 @@ bin/art batch info "assets/**/*.{png,jpg}" --json
 bin/art sheet split spritesheet.png --frame 32x32 --out frames/
 bin/art sheet assemble frames/ --out sheet.png --cols 8
 bin/art sheet analyze spritesheet.png --frame 32x32 --json
+bin/art mask-ui photo.png
+bin/art mask-ui photo.png --mask photo.model-mask.png --json
 ```

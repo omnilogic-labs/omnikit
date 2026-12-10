@@ -33,6 +33,7 @@ import { registerPalette } from "./palette";
 import { registerOptimize } from "./optimize";
 import { registerSheet } from "./sheet";
 import { registerConvert } from "./convert";
+import { registerMaskUi } from "./mask-ui";
 
 const program = new Command()
   .name("art")
@@ -63,6 +64,7 @@ registerPalette(program);
 registerOptimize(program);
 registerSheet(program);
 registerConvert(program);
+registerMaskUi(program);
 
 program.parseAsync().catch((error: Error) => {
   console.error(`art: ${error.message}`);

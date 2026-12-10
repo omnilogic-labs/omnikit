@@ -48,6 +48,7 @@ Sharp-powered (local, no API, instant):
 | `key <in> <out>`             | Chroma-key green or magenta to real alpha   |
 | `sheet split\|assemble`      | Split or build sprite sheets                |
 | `sheet analyze <img>`        | Frame detection and animation type (Gemini) |
+| `mask-ui <image>`            | Local browser UI to paint or adjust a mask  |
 
 Every option, flag and example is in [references/commands.md](references/commands.md).
 
@@ -69,6 +70,7 @@ Every option, flag and example is in [references/commands.md](references/command
 - Text inside images is the most common failure. Use `--size 2K` or `4K`, quote the exact string, and always verify with `bin/art ocr <out> --plain`.
 - For logos, icons, stickers, sprites and cutouts, add `--transparent` to `generate` or `edit`: the model renders a real alpha channel into a PNG (the output must end in `.png`). `art models` shows which models support it; Nano Banana 3 does. `edit` keeps the alpha of a transparent input. Do not mention a checkerboard or a solid, white or black background in the prompt.
 - Fall back to `extract` (which also uses native transparency when the model has it) or to a solid green render plus `key` when the model lacks `--transparent` or the command warns that the result came back opaque.
+- When the owner wants to mark a region to edit (or review a model-made mask), run `bin/art mask-ui <image>` (with `--mask <png>` to pre-load an existing mask). It opens a loopback-only browser page where the owner paints or adjusts the mask and types instructions, then writes a binary PNG mask and JSON request file next to the image, prints their paths, and exits for `edit --request <json>`.
 
 Details: [references/prompting.md](references/prompting.md) for prompts, text, consistency, framing, references and `--judge`; [references/transparency.md](references/transparency.md) for alpha.
 
