@@ -6,12 +6,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { main } from "../plugins/logic-fm/omsg/cli";
 import { HOOK_BUDGET, HOOK_MAX } from "../plugins/logic-fm/omsg/hook";
 import { fullName, localHost } from "../plugins/logic-fm/omsg/paths";
 import { BASH } from "./bash";
 
+const SH = process.platform === "win32" ? join(dirname(BASH), "sh.exe") : "sh";
 // Bun resolves executables and passes PATH using native path-list syntax.
 const NO_BUN_PATH =
   process.platform === "win32"
@@ -47,9 +48,7 @@ type Run = { code: number | null; out: string; err: string };
 function hook(host: "codex" | "agy" | "claude", args: string[], stdin = "", extra = {}): Run {
   const argv = [BASH, SHIM, "hook", ...args.slice(0, 1), "--host", host, ...args.slice(1)];
   const cmd =
-    host === "agy"
-      ? ["sh", "-c", argv.map((a) => `'${a.replace(/'/g, "'\\''")}'`).join(" ")]
-      : argv;
+    host === "agy" ? [SH, "-c", argv.map((a) => `'${a.replace(/'/g, "'\\''")}'`).join(" ")] : argv;
   const p = Bun.spawnSync(cmd, {
     stdin: new TextEncoder().encode(stdin),
     env: { ...env, ...extra },

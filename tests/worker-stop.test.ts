@@ -43,25 +43,6 @@ let job: string;
 let cwd: string;
 let session: string | undefined;
 let runner: ReturnType<typeof launch> | undefined;
-let listener: ReturnType<typeof listenForChild> | undefined;
-
-// The grandchild holds a connection for its entire lifetime. Its closure
-// observes termination directly, even when the runner died first.
-function listenForChild() {
-  const connected = Promise.withResolvers<void>();
-  const closed = Promise.withResolvers<void>();
-  const server = Bun.listen({
-    hostname: "127.0.0.1",
-    port: 0,
-    socket: {
-      open: () => connected.resolve(),
-      data() {},
-      close: () => closed.resolve(),
-    },
-  });
-  return { server, connected: connected.promise, closed: closed.promise };
-}
-
 function launch(path = native(job), env: Record<string, string> = {}) {
   return Bun.spawn([BASH, RUN, path], {
     env: {
@@ -72,7 +53,6 @@ function launch(path = native(job), env: Record<string, string> = {}) {
       TEST_ENGINE: native(join(root, "engine.ts")),
       TEST_BUN: native(process.execPath),
       HEARTBEAT: native(join(root, "heartbeat")),
-      CHILD_PORT: String(listener?.server.port ?? ""),
     },
     stdout: "pipe",
     stderr: "pipe",
@@ -102,8 +82,7 @@ beforeEach(() => {
     const child = Bun.spawn([process.execPath, "-e", \`
       process.on("SIGTERM", () => {});
       const { appendFileSync } = require("node:fs");
-      appendFileSync(process.env.HEARTBEAT, ".");
-      if (process.env.CHILD_PORT) require("node:net").connect(Number(process.env.CHILD_PORT), "127.0.0.1");
+      appendFileSync(process.env.HEARTBEAT, String(process.pid) + ".");
       setInterval(() => appendFileSync(process.env.HEARTBEAT, "."), 30);
     \`], { stdout: "ignore", stderr: "ignore" });
     console.log(JSON.stringify({ step_update: { step_index: 4, step_type: "agent_response", text_delta: "Last progress" } }));
@@ -119,8 +98,6 @@ afterEach(async () => {
     }
     if (runner) await runner.exited;
   } finally {
-    listener?.server.stop(true);
-    listener = undefined;
     if (session) rmSync(session, { recursive: true, force: true });
     rmSync(root, { recursive: true, force: true });
     runner = undefined;
@@ -129,14 +106,8 @@ afterEach(async () => {
 });
 
 async function start(path?: string) {
-  listener = listenForChild();
   runner = launch(path);
-  await Promise.race([
-    listener.connected,
-    runner.exited.then((code) => {
-      throw Error(`runner exited before the child connected: ${code}`);
-    }),
-  ]);
+  await until(() => (statSync(join(root, "heartbeat"), { throwIfNoEntry: false })?.size ?? 0) > 0);
   return runner;
 }
 
@@ -145,8 +116,18 @@ function signal(name: string) {
   command(BASH, "-c", 'kill -s "$1" "$2"', "_", name, pid);
 }
 
-async function stopped() {
-  await listener!.closed;
+function stopped() {
+  const pid = Number(readFileSync(join(root, "heartbeat"), "utf8").split(".")[0]);
+  expect(pid).toBeGreaterThan(1);
+  if (WINDOWS) {
+    expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
+  } else {
+    // An orphan may remain as a zombie until init reaps it. It has already exited.
+    const status = Bun.spawnSync(["ps", "-p", String(pid), "-o", "stat="]);
+    expect(status.stderr.toString()).toBe("");
+    expect([0, 1]).toContain(status.exitCode);
+    expect(status.stdout.toString().trim()).toMatch(/^(Z.*)?$/);
+  }
 }
 
 test.each([
@@ -161,7 +142,7 @@ test.each([
     await p.exited;
     expect(readFileSync(join(job, "exit"), "utf8").trim()).toBe(String(code));
     expect((await new Response(p.stdout).text()).trim()).toBe(`(no final message; exit ${code})`);
-    await stopped();
+    stopped();
   }
 );
 
@@ -217,7 +198,7 @@ for (const form of WINDOWS ? ["id", "drive", "slash"] : ["id", "directory"]) {
     );
     expect(command(BASH, STOP, arg)).toBe(result);
     await p.exited;
-    await stopped();
+    stopped();
   });
 }
 
@@ -234,7 +215,7 @@ test("Watch detects a killed runner and stop cleans up its orphaned group", asyn
     `HEAD: ${head} base\nPushed: no, HEAD is on no remote branch\nUncommitted paths: 1\nSTALE: runner is gone`
   );
   expect(command(BASH, STOP, native(job))).toContain("DONE exit 143");
-  await stopped();
+  stopped();
 }, 30_000); // Two Watch reports, a stop with checkout diagnostics, and observed child exit.
 
 test("stop preserves a naturally finished job", async () => {
@@ -273,7 +254,7 @@ test("concurrent stop calls agree on the terminal status", async () => {
     expect(await new Response(call.stdout).text()).toContain("DONE exit 143");
   }
   await p.exited;
-  await stopped();
+  stopped();
 });
 
 test("stopping during group publication cannot leave an unrecorded worker running", async () => {

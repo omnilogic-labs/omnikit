@@ -66,7 +66,7 @@ function shim(args: string[], stdin = "") {
 }
 
 function deadPid(): number {
-  const p = Bun.spawnSync(["true"]);
+  const p = Bun.spawnSync([process.execPath, "-e", ""]);
   return p.pid;
 }
 
