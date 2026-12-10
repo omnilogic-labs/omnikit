@@ -1,14 +1,6 @@
-import { randomUUID } from "crypto";
-import {
-  closeSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "fs";
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync } from "fs";
 import { dirname, relative, resolve } from "path";
+import { writeFileAtomically } from "./files";
 
 export interface EditSession {
   version: 1;
@@ -43,8 +35,12 @@ export function readEditSession(path: string): EditSession | undefined {
   return { ...state, output: resolve(dirname(path), state.output) };
 }
 
+export function sessionLockPath(path: string): string {
+  return `${path}.lock`;
+}
+
 export async function withEditSession<T>(path: string, edit: () => Promise<T>): Promise<T> {
-  const lock = `${path}.lock`;
+  const lock = sessionLockPath(path);
   mkdirSync(dirname(path), { recursive: true });
   try {
     closeSync(openSync(lock, "wx"));
@@ -64,12 +60,6 @@ export async function withEditSession<T>(path: string, edit: () => Promise<T>): 
 }
 
 export function writeEditSession(path: string, state: EditSession): void {
-  const temporary = `${path}.${randomUUID()}.tmp`;
-  try {
-    const output = relative(dirname(path), state.output);
-    writeFileSync(temporary, `${JSON.stringify({ ...state, output }, null, 2)}\n`, { flag: "wx" });
-    renameSync(temporary, path);
-  } finally {
-    rmSync(temporary, { force: true });
-  }
+  const output = relative(dirname(path), state.output);
+  writeFileAtomically(path, `${JSON.stringify({ ...state, output }, null, 2)}\n`);
 }

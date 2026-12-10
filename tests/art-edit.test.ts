@@ -1,5 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import {
+  existsSync,
+  linkSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
 import sharp from "sharp";
@@ -10,6 +18,7 @@ import {
   writeEditSession,
 } from "../src/skills/artistic-vision/scripts/edit-session";
 import { maskBaseDimensions, readHardMask } from "../src/skills/artistic-vision/scripts/mask";
+import { writeFileAtomically } from "../src/skills/artistic-vision/scripts/files";
 
 const ENTRY = join(import.meta.dir, "../src/skills/artistic-vision/scripts/index.ts");
 const directories: string[] = [];
@@ -105,6 +114,7 @@ test("requests resolve image and mask paths relative to the JSON and honor regio
     input: join(dir, "photo.jpg"),
     output: join(dir, "photo.edited.png"),
     regions: regions.map(({ mask, prompt }) => ({ mask: join(dir, mask), prompt })),
+    requestMask: join(dir, "default.png"),
   });
   writeFileSync(path, JSON.stringify({ ...single, regions: [] }));
   expect(readEditRequest(path, "override.png").regions).toEqual([
@@ -131,4 +141,81 @@ test("session status works without a key and overlapping writers leave the curre
   const result = art("edit", "--session", path, "--status", "--json");
   expect(result.exitCode).toBe(0);
   expect(JSON.parse(result.stdout.toString())).toEqual(state);
+});
+
+test("mask and edit reject aliases of input files before calling Gemini", () => {
+  const dir = scratch();
+  const base = join(dir, "Photo.png");
+  const hard = join(dir, "hard.png");
+  const symbolic = join(dir, "symbolic.png");
+  const mask = join(dir, "mask.png");
+  writeFileSync(base, "untouched base");
+  writeFileSync(mask, "untouched mask");
+  linkSync(base, hard);
+  symlinkSync(mask, symbolic, "file");
+
+  const aliases = [hard, ...(process.platform === "win32" ? [join(dir, "photo.png")] : [])];
+  for (const output of aliases) {
+    const result = art("mask", base, output, "region");
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr.toString()).toContain("different path from the base image");
+  }
+  const result = art("edit", base, symbolic, "region", "--mask", mask);
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toContain("different path from its inputs");
+  expect(readFileSync(base, "utf8")).toBe("untouched base");
+  expect(readFileSync(mask, "utf8")).toBe("untouched mask");
+
+  writeFileAtomically(hard, "new hard link entry");
+  writeFileAtomically(symbolic, "new symbolic link entry");
+  expect(readFileSync(hard, "utf8")).toBe("new hard link entry");
+  expect(readFileSync(symbolic, "utf8")).toBe("new symbolic link entry");
+  expect(readFileSync(base, "utf8")).toBe("untouched base");
+  expect(readFileSync(mask, "utf8")).toBe("untouched mask");
+});
+
+test("multi-region requests protect the top-level mask as well as the per-region masks", () => {
+  const dir = scratch();
+  const path = join(dir, "request.json");
+  const union = join(dir, "union.png");
+  writeFileSync(union, "union mask");
+  writeFileSync(
+    path,
+    JSON.stringify({
+      image: "base.png",
+      mask: "union.png",
+      prompt: "fallback",
+      regions: [
+        { mask: "one.png", prompt: "one" },
+        { mask: "two.png", prompt: "two" },
+      ],
+    })
+  );
+  const result = art("edit", "--request", path, "--out", union);
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toContain("different path from its inputs");
+  expect(readFileSync(union, "utf8")).toBe("union mask");
+});
+
+test("session failures release the lock and reject the lock path as an output", () => {
+  const dir = scratch();
+  const input = join(dir, "photo.png");
+  const output = join(dir, "edited.png");
+  const path = join(dir, "edit.json");
+  const lock = `${path}.lock`;
+  writeFileSync(input, "fixture");
+  const failures = [
+    { out: output, flags: [], message: "GEMINI_API_KEY" },
+    { out: output, flags: ["--model", "unknown"], message: "Unknown image model" },
+    { out: output, flags: ["--size", "1px"], message: "does not support --size" },
+    { out: lock, flags: [], message: "session lock" },
+  ];
+  for (const { out, flags, message } of failures) {
+    const result = art("edit", input, out, "region", "--session", path, ...flags);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr.toString()).toContain(message);
+    expect(existsSync(lock)).toBe(false);
+    expect(existsSync(path)).toBe(false);
+    expect(existsSync(out)).toBe(false);
+  }
 });

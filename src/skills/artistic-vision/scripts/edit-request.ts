@@ -7,6 +7,7 @@ export interface EditPlan {
   input?: string;
   output: string;
   regions: EditRegion[];
+  requestMask?: string;
 }
 
 export function readEditRequest(path: string, output?: string): EditPlan {
@@ -35,5 +36,6 @@ export function readEditRequest(path: string, output?: string): EditPlan {
     input,
     output: output ?? `${input.slice(0, input.length - extension.length)}.edited.png`,
     regions,
+    requestMask: fallback.mask,
   };
 }

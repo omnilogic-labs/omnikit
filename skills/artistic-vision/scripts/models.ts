@@ -104,32 +104,31 @@ export function unknownModelMessage(input: string): string {
   return `Unknown image model "${input}". Known models: ${known}`;
 }
 
-/** The chosen model, or the default. Exits 1 when the name is not in the table. */
+/** The chosen model, or the default. Rejects a name outside the table. */
 export function resolveImageModel(input?: string): ImageModel {
   const model = findImageModel(input ?? DEFAULT_IMAGE_MODEL);
   if (!model) {
-    console.error(unknownModelMessage(input ?? DEFAULT_IMAGE_MODEL));
-    process.exit(1);
+    throw new Error(unknownModelMessage(input ?? DEFAULT_IMAGE_MODEL));
   }
   return model;
 }
 
-/** Exits 1 when the model cannot take an input image. */
+/** Rejects a model that cannot take an input image. */
 export function requireEditModel(model: ImageModel, command: string): void {
   if (!model.edit) {
-    console.error(`Model ${model.id} does not accept an input image, so it cannot run ${command}.`);
-    process.exit(1);
+    throw new Error(
+      `Model ${model.id} does not accept an input image, so it cannot run ${command}.`
+    );
   }
 }
 
-/** Exits 1 when the model cannot render a transparent background itself. */
+/** Rejects a model that cannot render a transparent background itself. */
 export function requireTransparentModel(model: ImageModel, command: string): void {
   if (!model.transparentBackground) {
-    console.error(
+    throw new Error(
       `Model ${model.id} cannot render a transparent background, so ${command} --transparent is not available with it. ` +
         "Use `art extract` on its output, or prompt onto solid green and run `art key`."
     );
-    process.exit(1);
   }
 }
 

@@ -10,6 +10,7 @@ import { readFileSync, readdirSync, writeFileSync, mkdirSync } from "fs";
 import { dirname, extname, join } from "path";
 import sharp from "sharp";
 import { log } from "./log";
+import { writeFileAtomically } from "./files";
 
 /** Load an image file and return base64 string + MIME type. */
 export function loadImageAsBase64(path: string): {
@@ -30,10 +31,22 @@ export function loadImageAsBase64(path: string): {
   return { base64: buffer.toString("base64"), mimeType };
 }
 
-/** Write a Buffer to a file, creating parent directories as needed. */
-export function writeImageBuffer(path: string, buffer: Buffer): void {
+function writeImageFile(path: string, buffer: Buffer, options?: { atomic?: boolean }): void {
+  if (options?.atomic) {
+    writeFileAtomically(path, buffer);
+    return;
+  }
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, buffer);
+}
+
+/** Write a Buffer to a file, creating parent directories as needed. */
+export function writeImageBuffer(
+  path: string,
+  buffer: Buffer,
+  options?: { atomic?: boolean }
+): void {
+  writeImageFile(path, buffer, options);
   log.success(`Wrote ${path}`);
 }
 
@@ -59,23 +72,26 @@ const ENCODABLE: Record<string, "png" | "jpeg" | "webp" | "avif" | "tiff"> = {
  * The mismatch is invisible until something downstream breaks, so normalise
  * here rather than leaving every caller to remember.
  */
-export async function writeGeneratedImage(path: string, buffer: Buffer): Promise<void> {
+export async function writeGeneratedImage(
+  path: string,
+  buffer: Buffer,
+  options?: { atomic?: boolean }
+): Promise<void> {
   const target = ENCODABLE[extname(path).toLowerCase()];
   if (!target) {
-    writeImageBuffer(path, buffer);
+    writeImageBuffer(path, buffer, options);
     return;
   }
 
   const actual = (await sharp(buffer).metadata()).format;
   if (actual === target) {
-    writeImageBuffer(path, buffer);
+    writeImageBuffer(path, buffer, options);
     return;
   }
 
   // PNG is lossless, so re-encoding a JPEG into it adds no further loss.
   const out = await sharp(buffer).toFormat(target).toBuffer();
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, out);
+  writeImageFile(path, out, options);
   log.success(`Wrote ${path} (re-encoded ${actual ?? "unknown"} → ${target})`);
 }
 
@@ -211,16 +227,15 @@ export function parseRegion(input: string): {
 }
 
 /**
- * Exits 1 unless the output path ends in .png. With --transparent the file
+ * Rejects an output path without .png. With --transparent the file
  * must keep its alpha, and writeGeneratedImage re-encodes by extension, so a
  * .jpg name would silently flatten it.
  */
 export function requirePngOutput(output: string, command: string): void {
   if (extname(output).toLowerCase() !== ".png") {
-    console.error(
+    throw new Error(
       `${command} --transparent writes PNG with alpha; give an output path ending in .png (got ${output}).`
     );
-    process.exit(1);
   }
 }
 

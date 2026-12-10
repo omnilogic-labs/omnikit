@@ -5,8 +5,9 @@
  * multi-attempt editing with AI quality judging.
  */
 
-import { existsSync, readFileSync, unlinkSync } from "fs";
-import { resolve, extname } from "path";
+import { mkdtempSync, readFileSync, rmSync } from "fs";
+import { tmpdir } from "os";
+import { resolve, extname, join } from "path";
 import { Command, Option } from "commander";
 import {
   getImageAI,
@@ -29,6 +30,7 @@ import {
 import { readEditRequest, type EditPlan } from "./edit-request";
 import {
   readEditSession,
+  sessionLockPath,
   withEditSession,
   writeEditSession,
   type EditSession,
@@ -40,6 +42,7 @@ import {
   type ImageInput,
 } from "./image-interactions";
 import { maskBaseDimensions, readHardMask, requireMaskAlignment } from "./mask";
+import { sameFilePath } from "./files";
 
 interface EditOpts {
   inspect?: string | true;
@@ -60,12 +63,6 @@ interface EditOpts {
   thinking?: EditThinkingLevel;
 }
 
-function samePath(first: string, second: string): boolean {
-  const a = resolve(first);
-  const b = resolve(second);
-  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
-}
-
 function makePlan(
   input: string | undefined,
   output: string | undefined,
@@ -78,7 +75,7 @@ function makePlan(
       throw new Error("Use --request <json> [--out <output>] for the image, mask and prompt.");
     }
     const plan = readEditRequest(opts.request, opts.out);
-    if (session && !samePath(plan.input!, session.output)) {
+    if (session && !sameFilePath(plan.input!, session.output)) {
       throw new Error(`The edit request must use the session's latest output: ${session.output}`);
     }
     return plan;
@@ -151,7 +148,7 @@ async function prepareInteractionEdit(
       if (opts.session) previousId = result.id;
     }
 
-    await writeGeneratedImage(output, Buffer.from(lastImage!.data!, "base64"));
+    await writeGeneratedImage(output, Buffer.from(lastImage!.data!, "base64"), { atomic: true });
     if (opts.session) {
       writeEditSession(opts.session, {
         version: 1,
@@ -317,15 +314,17 @@ async function runEdit(
   if (opts.session || hasMask) {
     const protectedPaths = [
       opts.session,
+      opts.session && sessionLockPath(opts.session),
       session?.output,
       plan.input,
       opts.request,
+      plan.requestMask,
       ...regions.map((region) => region.mask),
       ...refs,
     ];
-    if (protectedPaths.some((path) => path && samePath(path, output))) {
+    if (protectedPaths.some((path) => path && sameFilePath(path, output))) {
       throw new Error(
-        "Give the edit output a different path from its inputs, session and previous output."
+        "Give the edit output a different path from its inputs, session, session lock and previous output."
       );
     }
   }
@@ -347,45 +346,39 @@ async function runEdit(
     let bestFile = "";
     let firstFile = "";
     let judgeError = "";
-    const tempFiles: string[] = [];
+    const directory = mkdtempSync(join(tmpdir(), "art-edit-attempts-"));
+    try {
+      for (let i = 1; i <= attempts; i++) {
+        const tempPath = join(directory, `attempt-${i}.png`);
+        log.step(i, attempts, `Editing attempt ${i}...`);
 
-    for (let i = 1; i <= attempts; i++) {
-      const tempPath = `${output}.attempt${i}.png`;
-      tempFiles.push(tempPath);
-      log.step(i, attempts, `Editing attempt ${i}...`);
-
-      const ok = await render(tempPath);
-      if (!ok) {
-        log.warn(`Attempt ${i} failed to produce an image.`);
-        continue;
-      }
-      if (!firstFile) firstFile = tempPath;
-
-      // A judge that will not answer must not cost the user renders they
-      // have already paid for: keep going and fall back to attempt one.
-      try {
-        const result = await judgeImage(tempPath, opts.judge, loadImageAsBase64);
-        log.info(`  Score: ${result.score}/10. ${result.reasoning}`);
-
-        if (result.score > bestScore) {
-          bestScore = result.score;
-          bestFile = tempPath;
+        const ok = await render(tempPath);
+        if (!ok) {
+          log.warn(`Attempt ${i} failed to produce an image.`);
+          continue;
         }
-      } catch (e) {
-        judgeError = (e as Error).message;
-        log.warn(`  Judging attempt ${i} failed: ${judgeError}`);
+        if (!firstFile) firstFile = tempPath;
+
+        // A judge that will not answer must not cost the user renders they
+        // have already paid for: keep going and fall back to attempt one.
+        try {
+          const result = await judgeImage(tempPath, opts.judge, loadImageAsBase64);
+          log.info(`  Score: ${result.score}/10. ${result.reasoning}`);
+
+          if (result.score > bestScore) {
+            bestScore = result.score;
+            bestFile = tempPath;
+          }
+        } catch (e) {
+          judgeError = (e as Error).message;
+          log.warn(`  Judging attempt ${i} failed: ${judgeError}`);
+        }
       }
-    }
-
-    if (!bestFile) bestFile = firstFile;
-    if (!bestFile) {
-      log.error("All attempts failed to produce an image.");
-      process.exit(1);
-    }
-
-    await writeGeneratedImage(output, readFileSync(bestFile));
-    for (const f of tempFiles) {
-      if (existsSync(f)) unlinkSync(f);
+      if (!bestFile) bestFile = firstFile;
+      if (!bestFile) throw new Error("All attempts failed to produce an image.");
+      await writeGeneratedImage(output, readFileSync(bestFile), { atomic: hasMask });
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
     }
     if (bestScore >= 0) {
       log.success(`Best score: ${bestScore}/10`);
@@ -394,10 +387,7 @@ async function runEdit(
     }
   } else {
     const ok = await render(output);
-    if (!ok) {
-      log.error("No image in response.");
-      process.exit(1);
-    }
+    if (!ok) throw new Error("No image in response.");
   }
 
   if (opts.transparent) await warnIfOpaque(output);

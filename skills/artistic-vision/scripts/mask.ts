@@ -1,10 +1,11 @@
 import { readFileSync } from "fs";
-import { extname, resolve } from "path";
+import { extname } from "path";
 import { Command } from "commander";
 import sharp from "sharp";
 import { createImageInteraction, interactionImage } from "./image-interactions";
 import { DEFAULT_IMAGE_MODEL } from "./models";
 import { writeImageBuffer } from "./util";
+import { sameFilePath } from "./files";
 
 type Dimensions = { width: number; height: number };
 
@@ -85,7 +86,7 @@ export function registerMask(program: Command): void {
     .action(async (input: string, output: string, region: string[]) => {
       if (extname(output).toLowerCase() !== ".png")
         throw new Error("Mask output must end in .png.");
-      if (resolve(input) === resolve(output))
+      if (sameFilePath(input, output))
         throw new Error("Give the mask a different path from the base image.");
       const target = region.join(" ").trim();
       if (!target) throw new Error("Describe the region to mask.");
@@ -119,6 +120,6 @@ export function registerMask(program: Command): void {
         .toColourspace("b-w")
         .png()
         .toBuffer();
-      writeImageBuffer(output, bytes);
+      writeImageBuffer(output, bytes, { atomic: true });
     });
 }
