@@ -7,10 +7,11 @@
  * binary PNG mask plus an edit request JSON for `art edit --request <json>`.
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import { basename, dirname, extname, join, resolve } from "path";
 import { Command } from "commander";
 import sharp from "sharp";
+import { sameFilePath, writeFileAtomically } from "./files";
 import { log } from "./log";
 import {
   countWhitePixels,
@@ -119,6 +120,13 @@ export function regionMaskPath(baseMaskPath: string, index1Based: number): strin
   return join(dir, `${stem}-region-${index1Based}${ext}`);
 }
 
+function pathConflict(paths: string[]): string | undefined {
+  for (const [index, path] of paths.entries()) {
+    const other = paths.slice(0, index).find((prior) => sameFilePath(prior, path));
+    if (other) return `Image, mask and request paths must be distinct: ${other} and ${path}.`;
+  }
+}
+
 function isWsl(): boolean {
   if (process.platform !== "linux") return false;
   try {
@@ -195,18 +203,15 @@ export async function startMaskUiServer(opts: MaskUiServerOptions): Promise<Mask
 
   const imageBytes = readFileSync(imagePath);
   const meta = await sharp(imageBytes).metadata();
-  if (!meta.width || !meta.height) {
+  const { width: imageWidth, height: imageHeight } = meta.autoOrient;
+  if (!imageWidth || !imageHeight) {
     throw new Error(`Could not read image dimensions from: ${imagePath}`);
   }
-  const imageWidth = meta.width;
-  const imageHeight = meta.height;
-
-  // Serve web-native, upright images directly; transcode rotated or exotic
-  // formats to upright-raw PNG so canvas pixels match sharp(image).metadata().
+  // The preview and every mask share the upright coordinate system used by art edit.
   let serveImageBytes: Buffer = imageBytes;
   let serveImageMime = WEB_NATIVE_FORMATS[meta.format ?? ""] ?? "";
   if (!serveImageMime || (meta.orientation ?? 1) > 1) {
-    serveImageBytes = await sharp(imageBytes).png().toBuffer();
+    serveImageBytes = await sharp(imageBytes).autoOrient().png().toBuffer();
     serveImageMime = "image/png";
   }
 
@@ -228,6 +233,9 @@ export async function startMaskUiServer(opts: MaskUiServerOptions): Promise<Mask
   const defaults = defaultOutputPaths(imagePath);
   const outMaskPath = resolve(opts.outMaskPath ?? defaults.maskPath);
   const outRequestPath = resolve(opts.outRequestPath ?? defaults.requestPath);
+  const paths = [imagePath, outMaskPath, outRequestPath];
+  const conflict = pathConflict(paths);
+  if (conflict) throw new Error(conflict);
   const initialPrompt = (opts.initialPrompt ?? "").trim();
 
   const uiDir = import.meta.dir;
@@ -450,14 +458,13 @@ export async function startMaskUiServer(opts: MaskUiServerOptions): Promise<Mask
             : {}),
         };
 
-        mkdirSync(dirname(outMaskPath), { recursive: true });
-        mkdirSync(dirname(outRequestPath), { recursive: true });
-        writeFileSync(outMaskPath, primaryMaskBuffer);
+        const conflict = pathConflict([...paths, ...regionOutputs.map((r) => r.path)]);
+        if (conflict) return jsonResponse({ error: conflict }, 400);
+        writeFileAtomically(outMaskPath, primaryMaskBuffer);
         for (const r of regionOutputs) {
-          mkdirSync(dirname(r.path), { recursive: true });
-          writeFileSync(r.path, r.buffer);
+          writeFileAtomically(r.path, r.buffer);
         }
-        writeFileSync(outRequestPath, JSON.stringify(requestJson, null, 2) + "\n", "utf8");
+        writeFileAtomically(outRequestPath, JSON.stringify(requestJson, null, 2) + "\n");
 
         finalized = true;
         const result: MaskUiSubmittedResult = {

@@ -1,8 +1,19 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
+import { readEditRequest } from "../src/skills/artistic-vision/scripts/edit-request";
+import { maskBaseDimensions, readHardMask } from "../src/skills/artistic-vision/scripts/mask";
 import {
   countWhitePixels,
   decodeMaskPngToBinary,
@@ -162,6 +173,105 @@ describe("mask-codec", () => {
 });
 
 describe("mask-ui server", () => {
+  test.each([6, 2])(
+    "aligns the preview and submitted mask for EXIF orientation %i",
+    async (orientation) => {
+      const dir = makeTempDir();
+      const imagePath = join(dir, "photo.jpg");
+      // Both transforms move the top left square to the top right. Only 6 swaps the axes.
+      const image = await makeCanvasRectPng(640, 512, { x: 0, y: 0, w: 64, h: 64 });
+      await sharp(image)
+        .flatten({ background: "black" })
+        .withMetadata({ orientation })
+        .jpeg()
+        .toFile(imagePath);
+      const { width, height } = await maskBaseDimensions(imagePath);
+      const selected = 32 * width + width - 32;
+      const modelMask = new Uint8Array(width * height);
+      modelMask[selected] = 255;
+      const initialMaskPath = join(dir, "model-mask.png");
+      writeFileSync(initialMaskPath, await encodeBinaryMaskPng(modelMask, width, height));
+      const handle = await startMaskUiServer({ imagePath, initialMaskPath });
+      handles.push(handle);
+      const meta = await (await fetch(handle.url + "api/meta")).json();
+      expect(meta).toMatchObject({ width, height, hasInitialMask: true });
+
+      const imageResponse = await fetch(handle.url + "api/image");
+      const { data, info } = await sharp(Buffer.from(await imageResponse.arrayBuffer()))
+        .greyscale()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      expect(info).toMatchObject({ width, height });
+      expect(data[selected]).toBeGreaterThan(245);
+      expect(data[32 * width + 32]).toBeLessThan(10);
+
+      const overlay = Buffer.from(
+        await (await fetch(handle.url + "api/initial-mask")).arrayBuffer()
+      );
+      expect((await decodeMaskPngToBinary(overlay, width, height))[selected]).toBe(255);
+      const res = await fetch(handle.url + "api/submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Mask-UI-Token": handle.token },
+        body: JSON.stringify({
+          regions: [{ prompt: "Tint the square", maskPngBase64: overlay.toString("base64") }],
+        }),
+      });
+      expect(res.status).toBe(200);
+      const plan = readEditRequest(handle.outRequestPath);
+      expect(plan.input).toBe(imagePath);
+      const output = await readHardMask(plan.regions[0].mask!, { width, height });
+      expect((await decodeMaskPngToBinary(output, width, height))[selected]).toBe(255);
+    }
+  );
+
+  test("protects the base and rejects colliding mask and request outputs", async () => {
+    const dir = makeTempDir();
+    const imagePath = join(dir, "photo.png");
+    await makeSampleImage(imagePath);
+    const alias = join(dir, "also-photo.png");
+    linkSync(imagePath, alias);
+    const realDir = join(dir, "real");
+    const linkedDir = join(dir, "linked");
+    mkdirSync(realDir);
+    symlinkSync(realDir, linkedDir, process.platform === "win32" ? "junction" : "dir");
+    const output = join(realDir, "new", "shared-output");
+    for (const paths of [
+      { outMaskPath: imagePath },
+      { outRequestPath: alias },
+      { outMaskPath: output, outRequestPath: output },
+      { outMaskPath: output, outRequestPath: join(linkedDir, "new", "shared-output") },
+    ]) {
+      await expect(startMaskUiServer({ imagePath, ...paths })).rejects.toThrow(/distinct/i);
+    }
+  });
+
+  test("rejects derived region path collisions before publishing any output", async () => {
+    const dir = makeTempDir();
+    const primary = join(dir, "selection.png");
+    const region = regionMaskPath(primary, 2);
+    const rect = await makeCanvasRectPng(64, 48, { x: 1, y: 2, w: 8, h: 9 });
+    const data = { prompt: "Recolor", maskPngBase64: rect.toString("base64") };
+    for (const collidingInput of [false, true]) {
+      const imagePath = collidingInput ? region : join(dir, "scene.png");
+      const outRequestPath = collidingInput ? join(dir, "request.json") : region;
+      await makeSampleImage(imagePath);
+      const before = readFileSync(imagePath);
+      const handle = await startMaskUiServer({ imagePath, outMaskPath: primary, outRequestPath });
+      handles.push(handle);
+      const res = await fetch(handle.url + "api/submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Mask-UI-Token": handle.token },
+        body: JSON.stringify({ regions: [data, data] }),
+      });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/distinct/i);
+      expect(readFileSync(imagePath)).toEqual(before);
+      expect(existsSync(primary)).toBe(false);
+      expect(existsSync(regionMaskPath(primary, 1))).toBe(false);
+      expect(existsSync(outRequestPath)).toBe(false);
+    }
+  });
+
   test("serves local-only assets with strict CSP and rejects unauthorized POSTs", async () => {
     const dir = makeTempDir();
     const imgPath = join(dir, "scene.png");
