@@ -4,17 +4,17 @@ Base URL `https://api.apollo.io/api/v1`. Auth header `x-api-key: <key>`. JSON bo
 
 ## Credit cost by endpoint
 
-| Endpoint | Credits | Notes |
-|---|---|---|
-| `POST /mixed_people/api_search` | 0 | No emails or phones; last names masked. Up to 100 per page. |
-| `POST /usage_stats/credit_usage_stats` | 0 | Limits, used, and left per credit type for the cycle. |
-| `GET /users/api_profile?include_credit_usage=true` | 0 | Key owner plus balances. |
-| `POST /people/match` | 1 to 9 | One person. 1 if profile data or email is found, +8 if a mobile phone is returned, 0 if no match. With `match_confidence: low`, charged only if it returns data you did not send. |
-| `POST /people/bulk_match` | 1 to 9 each | Up to 10 people in `details[]`. Same rules. Response `matches[]`, `null` for no match. |
-| `GET /organizations/enrich?domain=` | 1 | One company. |
-| `POST /organizations/bulk_enrich` | 1 each | Up to 10 companies. |
-| `POST /mixed_companies/search` | 1 per page | Up to 100 companies per page. |
-| `POST /mixed_people/search` | paid | Older people search; use `api_search` instead. |
+| Endpoint                                           | Credits     | Notes                                                                                                                                                                             |
+| -------------------------------------------------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /mixed_people/api_search`                    | 0           | No emails or phones; last names masked. Up to 100 per page.                                                                                                                       |
+| `POST /usage_stats/credit_usage_stats`             | 0           | Limits, used, and left per credit type for the cycle.                                                                                                                             |
+| `GET /users/api_profile?include_credit_usage=true` | 0           | Key owner plus balances.                                                                                                                                                          |
+| `POST /people/match`                               | 1 to 9      | One person. 1 if profile data or email is found, +8 if a mobile phone is returned, 0 if no match. With `match_confidence: low`, charged only if it returns data you did not send. |
+| `POST /people/bulk_match`                          | 1 to 9 each | Up to 10 people in `details[]`. Same rules. Response `matches[]`, `null` for no match.                                                                                            |
+| `GET /organizations/enrich?domain=`                | 1           | One company.                                                                                                                                                                      |
+| `POST /organizations/bulk_enrich`                  | 1 each      | Up to 10 companies.                                                                                                                                                               |
+| `POST /mixed_companies/search`                     | 1 per page  | Up to 100 companies per page.                                                                                                                                                     |
+| `POST /mixed_people/search`                        | paid        | Older people search; use `api_search` instead.                                                                                                                                    |
 
 Waterfall enrichment (`run_waterfall_email`, `run_waterfall_phone`) asks extra vendors. Some charge per lookup even with no result. Results arrive at `webhook_url`. Do not use it unless the owner asks.
 
