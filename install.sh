@@ -40,7 +40,7 @@
 # --dry-run commands) goes to stdout.
 set -e
 
-REPO_ROOT="$(cd "$(dirname "$0")" && pwd -P)"
+REPO_ROOT="$(cd "$(dirname "$(realpath "$0")")" && pwd -P)"
 CLAUDE_DIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 CODEX_SKILLS_DIR="${CODEX_HOME:-$HOME/.codex}/skills"
 CODEX_AGENTS_DIR="${CODEX_HOME:-$HOME/.codex}/agents"
@@ -270,7 +270,7 @@ fi
 # worktree, links into the main clone count too.
 REPO_ROOTS=("$REPO_ROOT")
 if has git; then
-  common="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2> /dev/null || true)"
+  common="$(git -C "$(native_path "$REPO_ROOT")" rev-parse --path-format=absolute --git-common-dir 2> /dev/null || true)"
   if [ -n "$common" ]; then
     main_root="$(cd "$common/.." 2> /dev/null && pwd -P || true)"
     if [ -n "$main_root" ] && [ "$main_root" != "$REPO_ROOT" ]; then
@@ -319,7 +319,7 @@ link_into() {
 
   if [ -L "$dst" ]; then
     current="$(readlink "$dst")"
-    if [ "$current" = "$src" ]; then
+    if [ "$dst" -ef "$src" ]; then
       n_ok=$((n_ok + 1))
       return 0
     fi
@@ -472,7 +472,7 @@ claude_cache_path() {
     try { j = JSON.parse(require("fs").readFileSync(file, "utf8")); } catch {}
     const e = ((j.plugins || {})[id] || []).find((x) => x.scope === "user");
     console.log((e && e.installPath) || "");
-  ' "$file" "$PLUGIN_ID" 2> /dev/null || true)"
+  ' "$(native_path "$file")" "$PLUGIN_ID" 2> /dev/null || true)"
   if [ -n "$path" ] && $IS_WINDOWS && has cygpath; then path="$(cygpath -u "$path")"; fi
   echo "$path"
 }
@@ -483,7 +483,7 @@ claude_cache_path() {
 # plugin engine writes, eval results) are local to each copy.
 plugin_files() {
   local dir="$REPO_ROOT/plugins/$PLUGIN"
-  if has git && git -C "$dir" rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+  if has git && git -C "$(native_path "$dir")" rev-parse --is-inside-work-tree > /dev/null 2>&1; then
     (cd "$dir" && git ls-files --cached --others --exclude-standard . | while IFS= read -r f; do
       [ -f "$f" ] && echo "$f"
     done) | sort -u
@@ -676,7 +676,7 @@ else if (mode === "remove") { if (has) { write(stripped); console.log("wrote"); 
 '
 
 omsg_hooks() {
-  bun -e "$OMSG_HOOKS_JS" "$@" "$OMSG_HOOK_BIN"
+  bun -e "$OMSG_HOOKS_JS" "$1" "$2" "$(native_path "$3")" "$OMSG_HOOK_BIN"
 }
 
 # sync_hooks <codex|agy> <file>: installs the omsg entries in the full kit,
@@ -886,15 +886,15 @@ prune_root_skill_links
 # edits to generated trees. A hooks path set to something else is left alone.
 repo_hooks() {
   local current
-  [ -d "$REPO_ROOT/.githooks" ] && git -C "$REPO_ROOT" rev-parse --git-dir > /dev/null 2>&1 || return 0
-  current="$(git -C "$REPO_ROOT" config --get core.hooksPath || true)"
+  [ -d "$REPO_ROOT/.githooks" ] && git -C "$(native_path "$REPO_ROOT")" rev-parse --git-dir > /dev/null 2>&1 || return 0
+  current="$(git -C "$(native_path "$REPO_ROOT")" config --get core.hooksPath || true)"
   [ "$current" = .githooks ] && return 0
   if [ -n "$current" ]; then
     say "core.hooksPath is $current, so the omnikit pre-commit guard in .githooks is off"
   elif $CHECK; then
     problem hooks "$REPO_ROOT/.githooks"
   else
-    run git -C "$REPO_ROOT" config core.hooksPath .githooks
+    run git -C "$(native_path "$REPO_ROOT")" config core.hooksPath .githooks
   fi
 }
 repo_hooks
