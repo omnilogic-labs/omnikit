@@ -19,6 +19,7 @@ import {
 } from "../src/skills/artistic-vision/scripts/edit-session";
 import { maskBaseDimensions, readHardMask } from "../src/skills/artistic-vision/scripts/mask";
 import { writeFileAtomically } from "../src/skills/artistic-vision/scripts/files";
+import { DEFAULT_IMAGE_MODEL } from "../src/skills/artistic-vision/scripts/models";
 
 const ENTRY = join(import.meta.dir, "../src/skills/artistic-vision/scripts/index.ts");
 const directories: string[] = [];
@@ -218,4 +219,42 @@ test("session failures release the lock and reject the lock path as an output", 
     expect(existsSync(path)).toBe(false);
     expect(existsSync(out)).toBe(false);
   }
+});
+
+test("session links cannot bypass a lock or split committed history", async () => {
+  const dir = scratch();
+  const path = join(dir, "session.json");
+  const symbolic = join(dir, "symbolic.json");
+  const hard = join(dir, "hard.json");
+  const output = join(dir, "next.png");
+  const state = {
+    version: 1 as const,
+    model: DEFAULT_IMAGE_MODEL,
+    interactionId: "completed-turn",
+    turn: 1,
+    output: join(dir, "turn-1.png"),
+  };
+  writeEditSession(path, state);
+  const recorded = readFileSync(path, "utf8");
+
+  await withEditSession(path, async () => {
+    symlinkSync(path, symbolic, "file");
+    linkSync(path, hard);
+    for (const alias of [symbolic, hard]) {
+      const result = art("edit", "--session", alias, "--out", output, "--prompt", "Continue");
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr.toString()).toContain("no symbolic or hard links");
+      expect(existsSync(`${alias}.lock`)).toBe(false);
+      expect(readFileSync(alias, "utf8")).toBe(recorded);
+    }
+  });
+  rmSync(symbolic);
+  rmSync(hard);
+
+  const retry = art("edit", "--session", path, "--out", output, "--prompt", "Continue");
+  expect(retry.exitCode).toBe(1);
+  expect(retry.stderr.toString()).toContain("GEMINI_API_KEY");
+  expect(readEditSession(path)).toEqual(state);
+  expect(existsSync(`${path}.lock`)).toBe(false);
+  expect(existsSync(output)).toBe(false);
 });

@@ -32,7 +32,7 @@ For unmasked edits, control output dimensions with `--aspect` and `--size`. Both
 
 ## Editing sessions and masks
 
-Start with an unused session filename. Continue with a new output path on each turn. Gemini stores the interaction and receives its ID with the next prompt. The local file holds the model, turn number, interaction ID and latest output path. `--status [--json]` works locally. Keep the latest output file if you want to mask the next turn. Session history is subject to [Gemini's retention limits](https://aistudio.google.com/docs/interactions-overview#data-storage-retention).
+Start with an unused session filename. Use that regular file on later turns and give each turn a new output path. Gemini stores the interaction and receives its ID with the next prompt. The local file holds the model, turn number, interaction ID and latest output path. `--status [--json]` works locally. Keep the latest output file if you want to mask the next turn. Session history is subject to [Gemini's retention limits](https://aistudio.google.com/docs/interactions-overview#data-storage-retention).
 
 ```bash
 bin/art edit photo.png turn-1.png 'Make the mug blue' --session edit.json

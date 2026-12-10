@@ -1,4 +1,4 @@
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync } from "fs";
+import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, rmSync } from "fs";
 import { dirname, relative, resolve } from "path";
 import { writeFileAtomically } from "./files";
 
@@ -10,7 +10,15 @@ export interface EditSession {
   output: string;
 }
 
+function requireSessionFile(path: string): void {
+  const state = lstatSync(path, { throwIfNoEntry: false });
+  if (state && (!state.isFile() || state.nlink > 1)) {
+    throw new Error(`Session ${path} must be a regular file with no symbolic or hard links.`);
+  }
+}
+
 export function readEditSession(path: string): EditSession | undefined {
+  requireSessionFile(path);
   let raw: string;
   try {
     raw = readFileSync(path, "utf8");
@@ -40,6 +48,7 @@ export function sessionLockPath(path: string): string {
 }
 
 export async function withEditSession<T>(path: string, edit: () => Promise<T>): Promise<T> {
+  requireSessionFile(path);
   const lock = sessionLockPath(path);
   mkdirSync(dirname(path), { recursive: true });
   try {
@@ -60,6 +69,7 @@ export async function withEditSession<T>(path: string, edit: () => Promise<T>): 
 }
 
 export function writeEditSession(path: string, state: EditSession): void {
+  requireSessionFile(path);
   const output = relative(dirname(path), state.output);
   writeFileAtomically(path, `${JSON.stringify({ ...state, output }, null, 2)}\n`);
 }
