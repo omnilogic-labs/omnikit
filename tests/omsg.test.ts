@@ -321,6 +321,27 @@ test("CLI: send owner, count 1, read one line, then count prints zero bytes", ()
   expect(c).toEqual({ code: 0, out: "", err: "" });
 });
 
+test("the shell shim shares its executable and mailbox paths with native Bun", () => {
+  const p = Bun.spawnSync(
+    [
+      BASH,
+      "-c",
+      'if command -v cygpath >/dev/null; then export OMSG_DIR="$(cygpath -u "$OMSG_DIR")"; fi; exec bash bin/omsg "$@"',
+      "_",
+      "--as",
+      "owner",
+      "path",
+    ],
+    {
+      cwd: PLUGIN,
+      env: { ...process.env, OMSG_DIR: dir, MSYS_NO_PATHCONV: "1", MSYS2_ARG_CONV_EXCL: "*" },
+    }
+  );
+  expect(p.stderr.toString()).toBe("");
+  expect(p.exitCode).toBe(0);
+  expect(JSON.parse(p.stdout.toString()).notify).toBe(paths.notify("owner"));
+});
+
 test("count with no mail opens no log: an unreadable log still gives empty output and exit 0", () => {
   expect(shim(["send", "owner", "hi"]).code).toBe(0);
   expect(shim(["--as", "owner", "read"]).code).toBe(0);
@@ -534,7 +555,7 @@ test("codex wake: send returns within 2 s when codex queue hangs, and the mail s
   try {
     const a = regCodex(stub.home, process.pid);
     const t0 = Date.now();
-    const p = Bun.spawn([process.execPath, CLI, "send", a.name, "slow"], {
+    const p = Bun.spawn([BASH, SHIM, "send", a.name, "slow"], {
       env: { ...process.env, OMSG_DIR: dir },
     });
     expect(await p.exited).toBe(0);

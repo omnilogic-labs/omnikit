@@ -87,5 +87,10 @@ if ! command -v bun > /dev/null 2>&1; then
   exit 1
 fi
 SELF="$(realpath "$0")"
-PLUGIN="$(dirname "$(dirname "$SELF")")"
+# Bun is native on Windows, even when Git Bash's argument conversion is disabled.
+PLUGIN=$(cd -- "${SELF%/*}/.." && { pwd -W 2> /dev/null || pwd; })
+if [[ $OSTYPE = msys* || $OSTYPE = cygwin* ]] && [[ $OMSG_DIR = /* ]]; then
+  OMSG_DIR=$(cygpath -am -- "$OMSG_DIR")
+  export OMSG_DIR
+fi
 exec bun "$PLUGIN/omsg/cli.ts" "$@"
