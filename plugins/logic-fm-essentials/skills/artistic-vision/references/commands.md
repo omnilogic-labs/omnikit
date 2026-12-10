@@ -49,6 +49,13 @@ bin/art edit photo.png edited.png 'Make the ceramic blue' --mask mug-mask.png --
 
 `art mask` asks Nano Banana 3 for a canvas-aligned transparent cutout and thresholds its alpha to black and white. Check the selection against the source before using it for a tight edit. See [Google's object segmentation documentation](https://aistudio.google.com/docs/image-generation#object-segmentation).
 
+To review the model's selection, open its mask in the local editor. Adjust the selection, enter the edit instruction and submit. Then run the saved request.
+
+```bash
+bin/art mask-ui photo.png --mask mug-mask.png
+bin/art edit --request photo.edit-request.json
+```
+
 `edit --request <request.json> [--out <output.png>]` reads paths relative to the JSON file and defaults to `<image-name>.edited.png` alongside the base image. `--out` is relative to the current directory unless absolute. The top-level `image`, `mask` and `prompt` are required.
 
 ```json
@@ -96,5 +103,4 @@ bin/art sheet split spritesheet.png --frame 32x32 --out frames/
 bin/art sheet assemble frames/ --out sheet.png --cols 8
 bin/art sheet analyze spritesheet.png --frame 32x32 --json
 bin/art mask-ui photo.png
-bin/art mask-ui photo.png --mask photo.model-mask.png --json
 ```

@@ -40,6 +40,28 @@ function art(...args: string[]) {
   });
 }
 
+test.skipIf(process.platform !== "win32")(
+  "Git Bash launches art with path conversion disabled",
+  async () => {
+    const image = join(scratch(), "photo with spaces.png");
+    await sharp({ create: { width: 3, height: 2, channels: 3, background: "white" } })
+      .png()
+      .toFile(image);
+    const bash = join(process.env.ProgramFiles ?? "C:/Program Files", "Git/bin/bash.exe");
+    const launcher = join(import.meta.dir, "../src/skills/artistic-vision/bin/art");
+    const env = { ...process.env };
+    delete env.MSYS_NO_PATHCONV;
+    delete env.MSYS2_ARG_CONV_EXCL;
+    for (const setting of [{ MSYS_NO_PATHCONV: "1" }, { MSYS2_ARG_CONV_EXCL: "*" }]) {
+      const result = Bun.spawnSync([bash, launcher, "info", image], {
+        env: { ...env, ...setting },
+      });
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout.toString()).toContain("Dimensions: 3x2");
+    }
+  }
+);
+
 test("accepts binary grayscale and RGB masks and checks dimensions and pixel values", async () => {
   const dir = scratch();
   const raw = { width: 2, height: 1, channels: 1 } as const;
