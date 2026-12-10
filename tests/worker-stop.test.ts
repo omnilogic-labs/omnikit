@@ -175,31 +175,35 @@ function checkout() {
 }
 
 for (const form of WINDOWS ? ["id", "drive", "slash"] : ["id", "directory"]) {
-  test(`stop by ${form} terminates the job and reports its dirty worktree`, async () => {
-    const head = checkout();
-    let arg = native(job);
-    if (form === "id") {
-      session = command(
-        BASH,
-        "-c",
-        'mkdir -p /tmp/logic-fm/workers && cd "$(mktemp -d /tmp/logic-fm/workers/stop-test.XXXXXXXX)" && { pwd -W 2>/dev/null || pwd; }'
+  test(
+    `stop by ${form} terminates the job and reports its dirty worktree`,
+    async () => {
+      const head = checkout();
+      let arg = native(job);
+      if (form === "id") {
+        session = command(
+          BASH,
+          "-c",
+          'mkdir -p /tmp/logic-fm/workers && cd "$(mktemp -d /tmp/logic-fm/workers/stop-test.XXXXXXXX)" && { pwd -W 2>/dev/null || pwd; }'
+        );
+        arg = id();
+        job = join(session, arg);
+        prepare();
+      } else if (form === "slash") {
+        arg = slash(job);
+        writeFileSync(join(job, "params"), `agy\n${slash(cwd)}\n20\n`);
+      }
+      const p = await start(form === "slash" ? slash(job) : native(job));
+      const result = command(BASH, STOP, arg);
+      expect(result).toContain(
+        `HEAD: ${head} base\nPushed: no, HEAD is on no remote branch\nUncommitted paths: 1\nDONE exit 143`
       );
-      arg = id();
-      job = join(session, arg);
-      prepare();
-    } else if (form === "slash") {
-      arg = slash(job);
-      writeFileSync(join(job, "params"), `agy\n${slash(cwd)}\n20\n`);
-    }
-    const p = await start(form === "slash" ? slash(job) : native(job));
-    const result = command(BASH, STOP, arg);
-    expect(result).toContain(
-      `HEAD: ${head} base\nPushed: no, HEAD is on no remote branch\nUncommitted paths: 1\nDONE exit 143`
-    );
-    expect(command(BASH, STOP, arg)).toBe(result);
-    await p.exited;
-    stopped();
-  });
+      expect(command(BASH, STOP, arg)).toBe(result);
+      await p.exited;
+      stopped();
+    },
+    WINDOWS ? 30_000 : undefined
+  ); // Two complete stop reports each inspect the checkout.
 }
 
 test("Watch detects a killed runner and stop cleans up its orphaned group", async () => {
