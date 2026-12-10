@@ -21,14 +21,18 @@
 # num_turns. Commands are run_command tool steps; read_file outputs say
 # "<n> lines, <m> bytes". agy's stream cuts long command outputs.
 
-# Patterns are regex literals: gawk recompiles a dynamic pattern on each call.
-# A key's string pattern is "key"[ ]*:[ ]*"([^"\\]|\\.)*"; the value of
-# the last match, still escaped, comes from value(). Absent keys give "".
-function value(line, s) {
+# match() consumed the key and opening quote. Most values end at the
+# next quote. A backslash before it needs the full escaped-string pattern.
+function value(line, s, end) {
   if (!RSTART) return ""
-  s = substr(line, RSTART, RLENGTH)
-  sub(/^"[^"]*"[ ]*:[ ]*"/, "", s)
-  return substr(s, 1, length(s) - 1)
+  s = substr(line, RSTART + RLENGTH)
+  end = index(s, "\"")
+  if (!end) return ""
+  if (end > 1 && substr(s, end - 1, 1) == "\\") {
+    if (!match(s, /^([^"\\]|\\.)*"/)) return ""
+    end = RLENGTH
+  }
+  return substr(s, 1, end - 1)
 }
 
 # A number key's value in a usage object, or 0.
@@ -93,33 +97,37 @@ function command(line, n) {
   output(line, n)
 }
 
-function output(label, n) {
-  outputs++
-  out_label[outputs] = label
-  out_size[outputs] = n
+# The report only needs the three largest outputs. Keep earlier entries first on ties.
+function output(label, n, i) {
+  if (n <= out_size[3]) return
+  for (i = 3; i > 1 && n > out_size[i - 1]; i--) {
+    out_size[i] = out_size[i - 1]
+    out_label[i] = out_label[i - 1]
+  }
+  out_size[i] = n
+  out_label[i] = label
 }
 
 function codex(line, u, c, s) {
-  if (line ~ /"type"[ ]*:[ ]*"turn[.]completed"/) {
+  if (index(line, "turn.completed") && line ~ /"type"[ ]*:[ ]*"turn[.]completed"/) {
     turns++
     if (match(line, /"usage"[ ]*:[ ]*[{][^{}]*[}]/)) {
       u = substr(line, RSTART, RLENGTH)
       use("sum", num(u, "input_tokens"), num(u, "cached_input_tokens"), num(u, "output_tokens"), num(u, "reasoning_output_tokens"))
     }
-  } else if (line ~ /"type"[ ]*:[ ]*"token_count"/) {
+  } else if (index(line, "token_count") && line ~ /"type"[ ]*:[ ]*"token_count"/) {
     if (match(line, /"total_token_usage"[ ]*:[ ]*[{][^{}]*[}]/)) {
       u = substr(line, RSTART, RLENGTH)
       calls++
       use("total", num(u, "input_tokens"), num(u, "cached_input_tokens"), num(u, "output_tokens"), num(u, "reasoning_output_tokens"))
     }
   } else if (index(line, "command_execution") && line ~ /"type"[ ]*:[ ]*"item[.]completed"/ && line ~ /"type"[ ]*:[ ]*"command_execution"/) {
-    match(line, /"command"[ ]*:[ ]*"([^"\\]|\\.)*"/)
+    match(line, /"command"[ ]*:[ ]*"/)
     c = text(value(line))
-    if (c ~ /^[^ ]*bash -l?c '.*'$/ || c ~ /^[^ ]*bash -l?c ".*"$/) {
-      sub(/^[^ ]*bash -l?c ./, "", c)
-      c = substr(c, 1, length(c) - 1)
+    if (match(c, /^[^ ]*bash -l?c ['"]/) && RLENGTH < length(c) && substr(c, RLENGTH, 1) == substr(c, length(c))) {
+      c = substr(c, RLENGTH + 1, length(c) - RLENGTH - 1)
     }
-    match(line, /"aggregated_output"[ ]*:[ ]*"([^"\\]|\\.)*"/)
+    match(line, /"aggregated_output"[ ]*:[ ]*"/)
     command(c, bytes(value(line)))
   }
 }
@@ -141,14 +149,14 @@ function agy(line, u, s, path) {
   }
   if (line !~ /"step_type"[ ]*:[ ]*"tool"/ || line !~ /"state"[ ]*:[ ]*"DONE"/) return
   if (line ~ /"tool_name"[ ]*:[ ]*"run_command"/) {
-    match(line, /"CommandLine"[ ]*:[ ]*"([^"\\]|\\.)*"/)
+    match(line, /"CommandLine"[ ]*:[ ]*"/)
     s = text(value(line))
-    match(line, /"output"[ ]*:[ ]*"([^"\\]|\\.)*"/)
+    match(line, /"output"[ ]*:[ ]*"/)
     command(s, bytes(value(line)))
   } else if (line ~ /"tool_name"[ ]*:[ ]*"(read_file|view_file)"/) {
-    match(line, /"output"[ ]*:[ ]*"([^"\\]|\\.)*"/)
+    match(line, /"output"[ ]*:[ ]*"/)
     s = text(value(line))
-    match(line, /"Path"[ ]*:[ ]*"([^"\\]|\\.)*"/)
+    match(line, /"Path"[ ]*:[ ]*"/)
     path = text(value(line))
     if (match(s, /[0-9]+ bytes/)) output("read_file " path, substr(s, RSTART, RLENGTH - 6) + 0)
   }
@@ -213,14 +221,8 @@ END {
   print "Repeated: " (line == "" ? "none" : line)
 
   line = ""
-  for (k = 0; k < 3; k++) {
-    best = 0
-    for (i = 1; i <= outputs; i++) {
-      if (out_size[i] > 0 && !(i in taken) && (best == 0 || out_size[i] > out_size[best])) best = i
-    }
-    if (best == 0) break
-    taken[best] = 1
-    line = line (line == "" ? "" : ", ") shown(out_label[best]) " " size(out_size[best])
+  for (i = 1; i <= 3 && out_size[i] > 0; i++) {
+    line = line (line == "" ? "" : ", ") shown(out_label[i]) " " size(out_size[i])
   }
   print "Largest outputs: " (line == "" ? "none" : line)
 }

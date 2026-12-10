@@ -193,6 +193,8 @@ test.each(["already finished", "finishes during the scan"])(
     });
     expect(secs).toBeLessThan(5);
     expect(out).toContain("Terminal report skips");
+    expect(out).toContain("150000 commands");
+    expect(out).toContain("Repeated: `inspect` x150000\n");
     expect(out).toContain("Final finding");
     expect(out.endsWith("DONE exit 0\n--- final message ---\nFINAL\n")).toBe(true);
   }
