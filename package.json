@@ -28,7 +28,7 @@
     "build": "bun scripts/build/build.ts",
     "build:check": "bun scripts/build/build.ts --check",
     "test": "bun test scripts/build tests",
-    "check": "prettier --check . && claude plugin validate --strict . && claude plugin validate --strict plugins/logic-fm && claude plugin validate --strict plugins/logic-fm-essentials"
+    "check": "prettier --check . && bun scripts/validate-plugin.ts . plugins/logic-fm plugins/logic-fm-essentials"
   },
   "devDependencies": {
     "happy-dom": "^21.0.4",
