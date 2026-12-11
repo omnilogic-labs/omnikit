@@ -39,7 +39,10 @@ the run, so `regroup` can move them.
 |                                                 | Files shared with a task in `building` or `fixing`; `stopped` and `planned` post and  |
 |                                                 | print the task branch's pushed sha and commits ahead of base                          |
 | `close <task> <worktree> [--head TEXT]`         | a passed task in one call: the `Evidence` command, the saved reply (moved aside),     |
-|                                                 | `passed`, the `Release` command; prints four lines                                    |
+|                                                 | `passed`, the `Release` command; prints four lines; with `Evidence reuse` set, it may |
+|                                                 | use an ancestor's evidence (see Closing a task)                                       |
+| `brief <task> <worktree> [--role ROLE]`         | nothing; prints the whole dispatch brief (see Briefs); `--role integrate` takes       |
+|                                                 | `<task,task...>` and the wave worktree                                                |
 | `note <task\|run> <file\|-> [--head TEXT]`      | a comment: a delegate report, a verdict, a blocked reason                             |
 | `note <task\|run> --from <path> [--head TEXT]`  | a comment from a saved reply file or worktree directory (see Writing cheaply)         |
 | `owner <task\|run> <file\|-> --by WHO [--date]` | a comment quoting the owner's exact words on the task (or run) they are about         |
@@ -56,6 +59,40 @@ the run, so `regroup` can move them.
 
 `<task>` is a task name, an issue number, `#n` or `owner/repo#n`. With more than one open run in the repo (two coordinators),
 pass `--run <n>` on every call, or set `LEDGER_RUN`. Each coordinator touches only its own run.
+
+## Briefs
+
+`ledger brief <task> <worktree>` prints a delegate's whole prompt as plain text, built only from fixed text, the
+ledger and `.agents/coordinator.md`. Pass it on unchanged and add only the owner's words, quoted. In order:
+
+1. `Task:` the reference (`ledger ref`) and `Worktree:` the path; then, when the ledger recorded the task's branch
+   on `stopped` or `planned`, where to resume, read again from the branch as it is now.
+2. Read the issue with its comments (file mode: the task's plan section), AGENTS.md and the docs it links, and
+   `.agents/coordinator.md`; build the way they say; nothing in the brief overrides them.
+3. Owner notes, verbatim as the ledger stores them: the run's, the task's, and every standing note (on GitHub a
+   standing note on another issue is fetched from the comment the run body links).
+4. When the task has a review, the latest review's FAIL, UNVERIFIED, MISSES and UNJUDGED lines.
+5. The `Known issues` line of Now and the list lines under it (Layout), or "none recorded".
+6. The text under a `## Brief` heading in `.agents/coordinator.md`, when there is one (`config.md`).
+7. When `.agents/coordinator.md` is not committed in the worktree, its `Task check`, `App up` and `App down` lines.
+8. The expected outcome: every acceptance criterion met on the final commit; if something real stops the worker,
+   report blocked with what is done and what remains.
+9. The reply: ten lines or fewer, saved to the worktree's `ledger-reply.md` Git path, printed in full.
+
+`--role integrate` takes the passed tasks as one comma-separated argument and the wave worktree. It lists each task's
+reference, branch and tip, leaves out the resume point and review lines, uses the `## Integrate brief` heading
+(falling back to `## Brief`), adds `Wave check` when the config is not committed, and expects every task landed,
+each task's plays run on the branch, and the Wave check passing once on the final commit.
+
+## Closing a task
+
+`ledger close <task> <worktree>` runs the `Evidence` command for the worktree's final commit. A commit that only adds
+check definitions or evidence (screenshots, logs) has no run of its own when the repo lets it reuse its parent's.
+With `Evidence reuse: <glob list>` set, when the final commit's evidence fails, `close` walks back along first
+parents to each ancestor whose changes up to the final commit all match those globs, and runs `Evidence` with that
+ancestor as `{sha}`. It stops at the first change outside the globs (or 50 commits). The `evidence:` line names the
+commit it used: `run 7 PASS on <sha> (reused from <short>; later commits to <short> change only checks/**)`. With no
+setting, only the final commit counts.
 
 ## States
 

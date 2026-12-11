@@ -1,12 +1,15 @@
 # Dispatching workers on {{host.label}}
 
-Every dispatch prompt names the task reference (`scripts/ledger ref <task>`) and the worktree path, never the plan
-text, and asks for a reply of ten lines or fewer, also saved to
-`$(git -C <worktree> rev-parse --git-path ledger-reply.md)` (inside `.git`, not the work tree). Paste the known
-issues from the ledger. Run each task on the engine the project names for its kind of work (`models.md`). State the
-intent and expected outcome. Instruct workers to use hosted CI only when an acceptance criterion names it, and to
-check and report any external wait over 20 minutes. A delegate may start fast-tier helpers of its own; you never
-dispatch them. When the delegates ran on one family, run the reviewer on another through an external worker
+Every delegate's prompt is the output of `scripts/ledger brief <task> <worktree>`, passed on unchanged; an
+integration delegate's is `ledger brief <task,task...> <wave worktree> --role integrate`. The brief sends the worker
+to the task, AGENTS.md and the docs it links, and says nothing in it overrides them. It carries the reference and
+worktree (never the plan text), the resume point, the owner notes, the latest review's open lines, the known issues,
+the project's own `Brief` text, the expected outcome, and a reply of ten lines or fewer saved to
+`$(git -C <worktree> rev-parse --git-path ledger-reply.md)` (inside `.git`, not the work tree). Add only the owner's
+words, quoted. Never add technique, tool or process lines: the repository's docs decide those, and a line of yours
+would override them (owner note: docs/owner-notes.md#2026-12-11-briefs-point-at-the-docs). Run each task on the
+engine the project names for its kind of work (`models.md`). A delegate may start fast-tier helpers of its own; you
+never dispatch them. When the delegates ran on one family, run the reviewer on another through an external worker
 (External workers, below), with "do not edit files" in the task.
 
 <!-- @if claude -->
@@ -72,9 +75,8 @@ dispatch them. When the delegates ran on one family, run the reviewer on another
 Give the wave reviewer each task's browser evidence folder with the task references. You do not drive the browser
 or dispatch browser-buddy for a worker.
 
-Workers read `.agents/coordinator.md` in their own worktree, so when it is not committed, put its `Task check`,
-`App up` and `App down` lines in each dispatch, and its `Wave check` line in the dispatch of the delegate that
-integrates a wave.
+Workers read `.agents/coordinator.md` in their own worktree. When it is not committed there, `ledger brief` adds its
+`Task check`, `App up` and `App down` lines, and for `--role integrate` its `Wave check` line.
 
 ## The index reader
 

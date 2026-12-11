@@ -26,6 +26,9 @@ set -e
 #                                    command, the saved reply posted and moved
 #                                    aside, state passed, the Release command;
 #                                    prints four lines
+#   ledger brief <task[,task...]> <worktree> [--role delegate|integrate]
+#                                    the whole dispatch brief, from fixed text,
+#                                    the ledger and the config; pass it on as is
 #   ledger note <task|run> <file|-|--from PATH> [--head TEXT]
 #                                    a result, as a comment; --from posts the
 #                                    reply the worker saved, then moves it aside
@@ -94,12 +97,15 @@ cfg() {
     {
       line = $0
       sub(/^[[:space:]]*[-*][[:space:]]*/, "", line)
-      gsub(/\*\*/, "", line)
       i = index(line, ":")
       if (i == 0) next
-      k = tolower(substr(line, 1, i - 1))
+      k = substr(line, 1, i - 1)
+      gsub(/\*\*/, "", k)
+      k = tolower(k)
       if (k != key) next
+      # The bold markers of "**Key:** value"; a "**" in the value (a glob) stays.
       v = substr(line, i + 1)
+      sub(/^\*\*/, "", v)
       gsub(/`/, "", v)
       sub(/^[[:space:]]+/, "", v)
       sub(/[[:space:]]+$/, "", v)
@@ -1361,6 +1367,54 @@ setting_cmd() {
   echo "${c//\{sha\}/$4}"
 }
 
+# reuse_ok <ancestor> <worktree>: do the changes from the ancestor to HEAD all match
+# the "Evidence reuse" globs? A "*" in a glob also matches "/".
+reuse_ok() {
+  local globs f g ok
+  read -ra globs <<< "$(cfg 'evidence reuse' | tr ',' ' ')"
+  [ "${#globs[@]}" -gt 0 ] || return 1
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    ok=""
+    for g in "${globs[@]}"; do
+      # shellcheck disable=SC2053
+      [[ "$f" == $g ]] && ok=1 && break
+    done
+    [ -n "$ok" ] || return 1
+  done < <(git -C "$2" diff --no-renames --name-only "$1" HEAD)
+}
+
+# find_evidence <task> <worktree> <branch> <sha>: the Evidence command's last line for
+# the final commit or, with "Evidence reuse" set, for the nearest first-parent ancestor
+# whose later changes all match its globs. Prints the line, or why none passed (exit 1).
+find_evidence() {
+  local t="$1" wt="$2" br="$3" sha="$4" c at short tried=""
+  short="$(git -C "$wt" rev-parse --short "$sha")"
+  for at in $(git -C "$wt" rev-list --first-parent --max-count=50 "$sha"); do
+    if [ "$at" != "$sha" ] && ! reuse_ok "$at" "$wt"; then
+      break
+    fi
+    c="$(setting_cmd evidence "$t" "$br" "$at")"
+    if (cd "$wt" && bash -c "$c") > "$TMP/ev.txt" 2>&1; then
+      if [ "$at" = "$sha" ]; then
+        grep . "$TMP/ev.txt" | tail -n1 | cut -c1-160
+      else
+        echo "$(grep . "$TMP/ev.txt" | tail -n1 | cut -c1-160) (reused from $(git -C "$wt" rev-parse --short "$at"); later commits to $short change only $(cfg 'evidence reuse'))"
+      fi
+      return 0
+    fi
+    [ -n "$tried" ] || echo "Evidence failed on $short: $(grep . "$TMP/ev.txt" | tail -n1 | cut -c1-160)" > "$TMP/ev-first.txt"
+    tried="$tried $(git -C "$wt" rev-parse --short "$at")"
+  done
+  set -- $tried
+  if [ $# -gt 1 ]; then
+    echo "$(cat "$TMP/ev-first.txt"); none on ancestors ${*:2} either"
+  else
+    cat "$TMP/ev-first.txt"
+  fi
+  return 1
+}
+
 # cmd_close <task> <worktree> [--head TEXT]: a passed task in one call, four lines out.
 cmd_close() {
   local t="${1:?close needs a task}" wt="${2:?close needs a worktree}" head="" sha short br c ev lane reply
@@ -1369,13 +1423,11 @@ cmd_close() {
   short="$(git -C "$wt" rev-parse --short HEAD)"
   br="$(git -C "$wt" branch --show-current)"
   ev="none (no Evidence setting)"
-  c="$(setting_cmd evidence "$t" "$br" "$sha")"
-  if [ -n "$c" ]; then
-    if ! (cd "$wt" && bash -c "$c") > "$TMP/ev.txt" 2>&1; then
-      echo "$t: not closed; Evidence failed on $short: $(grep . "$TMP/ev.txt" | tail -n1 | cut -c1-160)"
+  if [ -n "$(cfg evidence)" ]; then
+    ev="$(find_evidence "$t" "$wt" "$br" "$sha")" || {
+      echo "$t: not closed; $ev"
       return 1
-    fi
-    ev="$(grep . "$TMP/ev.txt" | tail -n1 | cut -c1-160)"
+    }
   fi
   reply="$(saved_reply "$wt")"
   [ -s "$reply" ] || die "no saved reply at $reply"
@@ -1401,6 +1453,227 @@ cmd_close() {
   echo "evidence: $ev"
   echo "reply: posted; moved to $reply.posted"
   echo "lane: $lane"
+}
+
+# ------------------------------------------------------------------ brief
+# A dispatch brief built only from fixed text, the ledger and the config, so the
+# coordinator passes it on unchanged and the repository's docs stay in charge.
+
+# cfg_section <heading>: the text under a "#... <heading>" heading in the config, up to
+# the next heading, without leading or trailing blank lines.
+cfg_section() {
+  [ -f "$CONFIG" ] || return 0
+  awk -v h="$(printf '%s' "$1" | tr 'A-Z' 'a-z')" '
+    /^#+[[:space:]]/ { t = tolower($0); sub(/^#+[[:space:]]+/, "", t); sub(/[[:space:]]+$/, "", t); on = (t == h); next }
+    on { a[++n] = $0 }
+    END {
+      i = 1; while (i <= n && a[i] ~ /^[[:space:]]*$/) i++
+      while (n >= i && a[n] ~ /^[[:space:]]*$/) n--
+      for (; i <= n; i++) print a[i]
+    }' "$CONFIG" | tr -d '\r'
+}
+
+# known_issues: stdin is the Now section; prints its "Known issues" line and the list
+# lines right under it.
+known_issues() {
+  awk '{ l = $0; sub(/^[[:space:]]*[-*][[:space:]]+/, "", l); gsub(/\*\*/, "", l) }
+    !on && tolower(l) ~ /^known issues/ { print; on = 1; next }
+    on && /^([[:space:]]+[^[:space:]]|[[:space:]]*[-*][[:space:]])/ { print; next }
+    { on = 0 }'
+}
+
+# file_entries <kind> <last|all> <target...>: file ledger log entries for the targets
+# whose heading, after "<target>: ", starts with kind. Owner notes marked standing
+# come from any target.
+file_entries() {
+  local kind="$1" which="$2"
+  shift 2
+  awk -v kind="$kind" -v which="$which" -v targets=" $* " '
+    function flush() {
+      if (keep) { sub(/\n+$/, "", buf); e[++n] = buf }
+      keep = 0; buf = ""
+    }
+    /^### [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] / {
+      flush(); title = substr($0, 22); i = index(title, ": ")
+      tgt = (i ? substr(title, 1, i - 1) : title); rest = (i ? substr(title, i + 2) : "")
+      keep = index(rest, kind) == 1 && (index(targets, " " tgt " ") || (kind == "Owner note" && rest ~ /, standing$/))
+      buf = substr($0, 5); next
+    }
+    /^##? / { flush(); next }
+    keep { buf = buf "\n" $0 }
+    END {
+      flush()
+      if (which == "last") { if (n) print e[n]; exit }
+      for (i = 1; i <= n; i++) print e[i] (i < n ? "\n" : "")
+    }' "$FILE"
+}
+
+# gh_bodies <json> <prefix> <last|all>: comment bodies of an issue_query result that
+# start with prefix, separated by blank lines.
+gh_bodies() {
+  jq -r --arg p "$2" --arg w "$3" '[.data.repository.issue.comments.nodes[].body | select(startswith($p)) | sub("\\s+$"; "")]
+    | if $w == "last" then (last // empty) else join("\n\n") end' "$1" | tr -d '\r'
+}
+
+# review_lines: stdin is one review; prints its FAIL, UNVERIFIED, MISSES and UNJUDGED
+# lines under its heading, or nothing when it has none.
+review_lines() {
+  awk 'NR == 1 { h = $0; gsub(/\*\*/, "", h); sub(/^[0-9-]+ [0-9:]+ [^:]*: /, "", h); next }
+    /(^|[^A-Z])(FAIL|UNVERIFIED|MISSES|UNJUDGED)([^A-Z]|$)/ { l[++n] = $0 }
+    END { if (n) { print "Open lines from the latest review (" h "):"; for (i = 1; i <= n; i++) print l[i] } }'
+}
+
+# cmd_brief <task[,task...]> <worktree> [--role delegate|integrate]
+cmd_brief() {
+  local arg="${1:?brief needs a task}" wt="${2:?brief needs a worktree}" role=delegate
+  local t n i run line live url id tasks=() names=() refs=() nums=() reply sha settings k v
+  shift 2
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --role) role="${2:?--role needs delegate or integrate}" && shift 2 ;;
+      *) usage ;;
+    esac
+  done
+  case "$role" in delegate | integrate) ;; *) die "--role is delegate or integrate, not '$role'" ;; esac
+  read -ra tasks <<< "$(printf '%s' "$arg" | tr ',' ' ')"
+  [ "${#tasks[@]}" -gt 0 ] || die "brief needs a task"
+  [ "$role" = integrate ] || [ "${#tasks[@]}" = 1 ] || die "a delegate brief is for one task; integrate takes several"
+  [ -d "$wt" ] || die "no worktree at $wt"
+
+  : > "$TMP/notes.txt"
+  if [ "$MODE" = github ]; then
+    run="$(run_number)"
+    issue_query "$run" 100 | tr -d '\r' > "$TMP/brief-run.json"
+    jq -r '.data.repository.issue.body // "" | capture("<!-- ledger:now -->\n(?<x>(?s:.*?))\n?<!-- /ledger:now -->").x // ""' \
+      "$TMP/brief-run.json" | tr -d '\r' > "$TMP/now.txt"
+    gh_bodies "$TMP/brief-run.json" "**Owner note**, " all > "$TMP/notes.txt"
+    for t in "${tasks[@]}"; do
+      n="$(task_number "$t")"
+      issue_query "$n" 100 | tr -d '\r' > "$TMP/brief-$n.json"
+      nums+=("$n")
+      refs+=("$REPO#$n")
+      names+=("$(jq -r '.data.repository.issue.title // "" | split(": ")[0]' "$TMP/brief-$n.json" | tr -d '\r')")
+      gh_bodies "$TMP/brief-$n.json" "**Owner note**, " all > "$TMP/n.txt"
+      [ ! -s "$TMP/n.txt" ] || {
+        [ ! -s "$TMP/notes.txt" ] || echo
+        cat "$TMP/n.txt"
+      } >> "$TMP/notes.txt"
+    done
+    # Standing notes made on other issues: the run body links each one's comment.
+    jq -r '.data.repository.issue.body // "" | capture("<!-- ledger:(standing|rulings) -->\n(?<x>(?s:.*?))<!-- /ledger:").x // ""' \
+      "$TMP/brief-run.json" | tr -d '\r' | grep -E '^- [0-9]{4}-[0-9]{2}-[0-9]{2}, .*, standing' > "$TMP/standing.txt" || true
+    while IFS= read -r line; do
+      url="$(printf '%s\n' "$line" | sed -nE 's/.*\]\((https:[^)]*)\).*/\1/p')"
+      n="$(printf '%s\n' "$url" | sed -nE 's#.*/issues/([0-9]+)\#.*#\1#p')"
+      id="$(printf '%s\n' "$url" | sed -nE 's/.*#issuecomment-([0-9]+)$/\1/p')"
+      if [ -n "$n" ] && [[ " $run ${nums[*]} " == *" $n "* ]]; then continue; fi
+      v=""
+      [ -z "$id" ] || v="$(gh api "repos/$REPO/issues/comments/$id" --jq .body 2> /dev/null | tr -d '\r')" || v=""
+      {
+        [ ! -s "$TMP/notes.txt" ] || echo
+        printf '%s\n' "${v:-$line}"
+      } >> "$TMP/notes.txt"
+    done < "$TMP/standing.txt"
+  else
+    need_file
+    section_get now < "$FILE" > "$TMP/now.txt"
+    for t in "${tasks[@]}"; do
+      grep -q "^| $t |" "$FILE" || die "no task named '$t' in $FILE"
+      names+=("$t")
+      refs+=("$(file_ref "$t")")
+    done
+    file_entries "Owner note" all run "${tasks[@]}" > "$TMP/notes.txt"
+  fi
+
+  if [ "$role" = delegate ]; then
+    echo "Task: ${refs[0]}"
+    echo "Worktree: $wt"
+    if [ "$MODE" = github ]; then
+      gh_bodies "$TMP/brief-${nums[0]}.json" "**Branch**" last > "$TMP/branch.txt"
+      gh_bodies "$TMP/brief-${nums[0]}.json" "**Review" last > "$TMP/review.txt"
+    else
+      file_entries Branch last "${names[0]}" > "$TMP/branch.txt"
+      file_entries Review last "${names[0]}" > "$TMP/review.txt"
+    fi
+    if [ -s "$TMP/branch.txt" ]; then
+      live="$(branch_line "${names[0]}")"
+      echo "${live:-$(grep -E '^(Resume|Not pushed)' "$TMP/branch.txt" | tail -n1)}"
+    fi
+    echo
+    if [ "$MODE" = github ]; then
+      echo "Read the issue with its comments, AGENTS.md and the docs it links, and .agents/coordinator.md; build the way they say. Nothing in this brief overrides them."
+    else
+      echo "Read the task's section in the plan file, AGENTS.md and the docs it links, and .agents/coordinator.md; build the way they say. Nothing in this brief overrides them."
+    fi
+  else
+    echo "Role: integrate the passed tasks below on this worktree's branch"
+    echo "Worktree: $wt (branch $(git -C "$wt" branch --show-current 2> /dev/null || echo unknown))"
+    echo "Tasks:"
+    for i in "${!names[@]}"; do
+      t="$(task_branch "${names[$i]}")"
+      sha="$(git -C "$MAIN" rev-parse -q --verify "refs/heads/$t^{commit}" 2> /dev/null \
+        || git -C "$MAIN" rev-parse -q --verify "refs/remotes/origin/$t^{commit}" 2> /dev/null || true)"
+      echo "- ${refs[$i]} ${names[$i]}: branch $t${sha:+ at ${sha:0:10}}"
+    done
+    echo
+    if [ "$MODE" = github ]; then
+      echo "Read each issue with its comments, AGENTS.md and the docs it links, and .agents/coordinator.md; integrate the way they say. Nothing in this brief overrides them."
+    else
+      echo "Read each task's section in the plan file, AGENTS.md and the docs it links, and .agents/coordinator.md; integrate the way they say. Nothing in this brief overrides them."
+    fi
+  fi
+
+  echo
+  echo "Owner notes, verbatim; each applies as far as its heading says:"
+  if [ -s "$TMP/notes.txt" ]; then cat "$TMP/notes.txt"; else echo "none"; fi
+
+  if [ "$role" = delegate ] && [ -s "$TMP/review.txt" ]; then
+    review_lines < "$TMP/review.txt" > "$TMP/open.txt"
+    [ ! -s "$TMP/open.txt" ] || {
+      echo
+      cat "$TMP/open.txt"
+    }
+  fi
+
+  echo
+  known_issues < "$TMP/now.txt" > "$TMP/known.txt"
+  if [ -s "$TMP/known.txt" ]; then cat "$TMP/known.txt"; else echo "Known issues: none recorded."; fi
+
+  line=""
+  [ "$role" = delegate ] || line="$(cfg_section "integrate brief")"
+  [ -n "$line" ] || line="$(cfg_section brief)"
+  if [ -n "$line" ]; then
+    echo
+    echo "From the project's .agents/coordinator.md:"
+    printf '%s\n' "$line"
+  fi
+
+  # A worktree without a committed config cannot read these settings itself.
+  if [ -f "$CONFIG" ] && ! git -C "$wt" ls-files --error-unmatch .agents/coordinator.md > /dev/null 2>&1; then
+    settings=""
+    for k in "Task check" "App up" "App down"; do
+      v="$(cfg "$(printf '%s' "$k" | tr 'A-Z' 'a-z')")"
+      [ -z "$v" ] || settings="$settings- $k: $v"$'\n'
+    done
+    if [ "$role" = integrate ]; then
+      v="$(cfg 'wave check')"
+      [ -z "$v" ] || settings="$settings- Wave check: $v"$'\n'
+    fi
+    if [ -n "$settings" ]; then
+      echo
+      echo "Settings from the main checkout's .agents/coordinator.md (not committed in this worktree):"
+      printf '%s' "$settings"
+    fi
+  fi
+
+  echo
+  if [ "$role" = delegate ]; then
+    echo "Expected outcome: every acceptance criterion met on the final commit. If something real stops you, report blocked with what is done and what remains."
+  else
+    echo "Expected outcome: every task above landed on this branch, each task's plays run here, and the Wave check passing once on the final commit. If something real stops you, report blocked with what is done and what remains."
+  fi
+  reply="$(git -C "$wt" rev-parse --path-format=absolute --git-path ledger-reply.md 2> /dev/null || echo "\$(git -C $wt rev-parse --git-path ledger-reply.md)")"
+  echo "Reply in ten lines or fewer, and save the same text to $reply."
 }
 
 # ---------------------------------------------------------- queue and dispatch
@@ -1477,6 +1750,7 @@ dispatch() {
       ;;
     init | import | regroup | note | owner | land | now | ref | status | show | comments | grep) "${MODE/github/gh}_$sub" "$@" ;;
     close) cmd_close "$@" ;;
+    brief) cmd_brief "$@" ;;
     ruling)
       # The old name: running coordinators and queued writes still use it.
       say "'ruling' is now 'owner': the note is about its task unless you pass --standing"

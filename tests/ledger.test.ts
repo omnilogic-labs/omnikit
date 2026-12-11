@@ -59,10 +59,12 @@ case "$1 $2" in
     if [[ "$*" == *"query children"* ]] && [ -f "$STUB/children-$n.json" ]; then out < "$STUB/children-$n.json"
     elif [[ "$*" == *"query goalTree"* ]] && [ -f "$STUB/tree.json" ]; then out < "$STUB/tree.json"
     elif [[ "$*" == *"issues(first: 10"* ]]; then out < "$STUB/status.json"
+    elif [[ "$*" == *'$c: Int!'* ]] && [ -f "$STUB/issue-$n.json" ]; then out < "$STUB/issue-$n.json"
     elif [[ "$*" == *'$c: Int!'* ]]; then out < "$STUB/issue.json"
     elif [[ "$*" == *updatedAt* ]]; then out < "$STUB/tasks.json"
     else echo '{"data":{"repository":{"issue":{"subIssues":{"nodes":[]}}}}}' | out; fi ;;
   "label list") ;;
+  "api repos/"*) c="$STUB/comment-\${2##*/}.txt"; [ ! -f "$c" ] || jq -Rs '{body: .}' < "$c" | out ;;
 esac
 exit 0
 `;
@@ -895,4 +897,187 @@ test("stopped records the pushed branch, and close passes a task in four lines",
   const log = readFileSync(join(repo, ".agents/ledger.md"), "utf8");
   expect(log).toContain(`Done.\n\nEvidence: run 7 PASS on ${sha}\n`);
   expect(ledger(["status"]).out).toContain("passed: alpha (fast)\n");
+});
+
+// A repo with an origin, a file ledger holding alpha and beta, and alpha's worktree.
+function briefRepo(config: string) {
+  const repo = join(root, "repo");
+  git(root, "init", "-q", "--bare", "origin.git");
+  git(repo, "checkout", "-q", "-b", "main");
+  git(repo, "config", "user.name", "t");
+  git(repo, "config", "user.email", "t@example.com");
+  git(repo, "commit", "-q", "--allow-empty", "-m", "base");
+  git(repo, "remote", "add", "origin", join(root, "origin.git"));
+  git(repo, "push", "-q", "origin", "main");
+  writeFileSync(
+    join(repo, ".agents/coordinator.md"),
+    `- Ledger: file\n- Base branch: main\n${config}`
+  );
+  writeFileSync(
+    join(root, "plan.md"),
+    "# Plan\n\n**Goal:** Ship it\n\n## Task: alpha\n\n- **Goal:** Do alpha\n\n## Task: beta\n\n- **Goal:** Do beta\n"
+  );
+  expect(ledger(["import", join(root, "plan.md")]).code).toBe(0);
+  const wt = join(root, "wt-alpha");
+  git(repo, "worktree", "add", "-q", "-b", "wave/alpha", wt);
+  return { repo, wt };
+}
+
+test("brief builds a delegate brief from the ledger and config, with nothing freehand", () => {
+  const { wt } = briefRepo(
+    "- Task check: `bun run check:changed`\n- App up: ./up\n- Wave check: ./all\n\n" +
+      "## Brief\n\nLooks: ask open-ended questions only.\n\n## Other\n\nnot this\n"
+  );
+  git(wt, "commit", "-q", "--allow-empty", "-m", "one");
+  git(wt, "push", "-q", "origin", "wave/alpha");
+  const sha = git(wt, "rev-parse", "HEAD");
+  expect(ledger(["state", "alpha", "stopped"]).code).toBe(0);
+  ledger(
+    ["now", "-"],
+    "Wave 1 building.\n- Known issues: flaky e2e on login\n  - disk is slow\nNext: beta\n"
+  );
+  ledger(["owner", "run", "-", "--by", "in chat"], "Keep it small.\n");
+  ledger(["owner", "alpha", "-", "--by", "in chat"], "Use the old flag names.\n");
+  ledger(["owner", "beta", "-", "--by", "in chat"], "Only about beta.\n");
+  ledger(["owner", "beta", "-", "--by", "questionnaire", "--standing"], "Never sleep in tests.\n");
+  ledger(
+    ["note", "alpha", "-", "--head", "Review round 1: FAIL"],
+    "check fmt PASS\ncheck e2e FAIL: login times out\nlook UNJUDGED: no frames\n"
+  );
+  const r = ledger(["brief", "alpha", wt]);
+  expect(r.code).toBe(0);
+  const out = r.out;
+  expect(out).toStartWith(`Task: ${join(root, "plan.md")}#alpha\nWorktree: ${wt}\n`);
+  expect(out).toContain(
+    `Resume from origin/wave/alpha at ${sha.slice(0, 10)} (1 commits); do not reset it.\n`
+  );
+  expect(out).toContain("Nothing in this brief overrides them.");
+  expect(out).toContain("> Keep it small.");
+  expect(out).toContain("> Use the old flag names.");
+  expect(out).toContain("> Never sleep in tests.");
+  expect(out).not.toContain("Only about beta.");
+  expect(out).toContain("this task only\n\n> Use the old flag names.");
+  expect(out).toContain(
+    "Open lines from the latest review (Review round 1: FAIL):\ncheck e2e FAIL: login times out\nlook UNJUDGED: no frames\n"
+  );
+  expect(out).not.toContain("check fmt PASS");
+  expect(out).toContain("- Known issues: flaky e2e on login\n  - disk is slow\n\n");
+  expect(out).not.toContain("Next: beta");
+  expect(out).toContain("Looks: ask open-ended questions only.\n");
+  expect(out).not.toContain("not this");
+  expect(out).toContain("- Task check: bun run check:changed\n- App up: ./up\n");
+  expect(out).not.toContain("Wave check");
+  expect(out).toContain("Expected outcome: every acceptance criterion met on the final commit.");
+  const reply = git(wt, "rev-parse", "--path-format=absolute", "--git-path", "ledger-reply.md");
+  expect(out.trimEnd().split("\n").at(-1)).toBe(
+    `Reply in ten lines or fewer, and save the same text to ${reply}.`
+  );
+});
+
+test("brief --role integrate lists each task's branch and the wave check", () => {
+  const { repo, wt } = briefRepo(
+    "- Wave check: ./all\n\n## Integrate brief\n\nRun the plays named.\n"
+  );
+  git(wt, "commit", "-q", "--allow-empty", "-m", "one");
+  const sha = git(wt, "rev-parse", "HEAD");
+  const wave = join(root, "wt-w1");
+  git(repo, "worktree", "add", "-q", "-b", "wave/w1", wave);
+  const r = ledger(["brief", "alpha,beta", wave, "--role", "integrate"]);
+  expect(r.code).toBe(0);
+  expect(r.out).toContain(`Worktree: ${wave} (branch wave/w1)\n`);
+  expect(r.out).toContain(`#alpha alpha: branch wave/alpha at ${sha.slice(0, 10)}\n`);
+  expect(r.out).toContain("#beta beta: branch wave/beta\n");
+  expect(r.out).toContain("Known issues: none recorded.");
+  expect(r.out).toContain("Run the plays named.");
+  expect(r.out).toContain("- Wave check: ./all\n");
+  expect(ledger(["brief", "alpha,beta", wave]).err).toContain("a delegate brief is for one task");
+});
+
+test("brief on GitHub quotes run, task and standing notes and the latest review", () => {
+  const wt = join(root, "repo");
+  const q = (i: unknown) => JSON.stringify({ data: { repository: { issue: i } } });
+  const c = (bodies: string[]) => ({
+    nodes: bodies.map((body) => ({ createdAt: "2026-11-01T10:00:00Z", body })),
+  });
+  writeFileSync(
+    join(stub, "issue-1.json"),
+    q({
+      number: 1,
+      title: "Run: x",
+      body:
+        "<!-- ledger:now -->\nKnown issues: none new\n<!-- /ledger:now -->\n" +
+        "<!-- ledger:standing -->\n- 2026-11-01, in chat, standing: [Never sleep](https://github.com/o/r/issues/9#issuecomment-77)\n<!-- /ledger:standing -->",
+      comments: c([
+        "**Owner note**, 2026-11-01, in chat, this run only\n\n> Keep it small.",
+        "**Wave 1 landed:** abc",
+      ]),
+    })
+  );
+  writeFileSync(
+    join(stub, "issue-5.json"),
+    q({
+      number: 5,
+      title: "speed: make it fast",
+      body: BODY,
+      comments: c([
+        "**Review round 1: FAIL**\n\nlook MISSES: too dark\ncheck x FAIL: y",
+        "**Owner note**, 2026-11-02, in chat, this task only\n\n> Brighter.",
+        "**Review round 2: FAIL**\n\ncheck z UNVERIFIED: no run",
+      ]),
+    })
+  );
+  writeFileSync(
+    join(stub, "comment-77.txt"),
+    "**Owner note**, 2026-11-01, in chat, standing\n\n> Never sleep in tests."
+  );
+  const r = ledger(["--run", "1", "brief", "o/r#5", wt]);
+  expect(r.code).toBe(0);
+  expect(r.out).toStartWith(`Task: o/r#5\nWorktree: ${wt}\n\nRead the issue with its comments`);
+  expect(r.out).toContain(
+    "> Keep it small.\n\n**Owner note**, 2026-11-02, in chat, this task only\n\n> Brighter.\n"
+  );
+  expect(r.out).toContain("> Never sleep in tests.");
+  expect(r.out).toContain(
+    "Open lines from the latest review (Review round 2: FAIL):\ncheck z UNVERIFIED: no run\n"
+  );
+  expect(r.out).not.toContain("too dark");
+  expect(r.out).toContain("Known issues: none new\n");
+});
+
+test("close reuses an ancestor's evidence only when later commits match Evidence reuse", () => {
+  const { repo, wt } = briefRepo(
+    "- Evidence: test {sha} = $(cat ../good) && echo run 7 PASS on {sha}\n"
+  );
+  writeFileSync(join(wt, "a.txt"), "code\n");
+  git(wt, "add", "a.txt");
+  git(wt, "commit", "-q", "-m", "code");
+  const good = git(wt, "rev-parse", "HEAD");
+  writeFileSync(join(root, "good"), good);
+  mkdirSync(join(wt, "checks/x"), { recursive: true });
+  writeFileSync(join(wt, "checks/x/c.toml"), "c\n");
+  git(wt, "add", "checks");
+  git(wt, "commit", "-q", "-m", "check file");
+  const head = git(wt, "rev-parse", "--short", "HEAD");
+  const reply = git(wt, "rev-parse", "--path-format=absolute", "--git-path", "ledger-reply.md");
+  writeFileSync(reply, "Done.\n");
+
+  let r = ledger(["close", "alpha", wt]);
+  expect(r.code).toBe(1);
+  expect(r.out).toStartWith(`alpha: not closed; Evidence failed on ${head}`);
+
+  const cfg = readFileSync(join(repo, ".agents/coordinator.md"), "utf8");
+  writeFileSync(join(repo, ".agents/coordinator.md"), `${cfg}- Evidence reuse: src/**, shots/**\n`);
+  r = ledger(["close", "alpha", wt]);
+  expect(r.code).toBe(1);
+  expect(r.out).toStartWith(`alpha: not closed; Evidence failed on ${head}`);
+
+  writeFileSync(
+    join(repo, ".agents/coordinator.md"),
+    `${cfg}- **Evidence reuse:** \`checks/**, shots/**\`\n`
+  );
+  r = ledger(["close", "alpha", wt]);
+  expect(r.code).toBe(0);
+  expect(r.out.split("\n")[1]).toBe(
+    `evidence: run 7 PASS on ${good} (reused from ${good.slice(0, 7)}; later commits to ${head} change only checks/**, shots/**)`
+  );
 });

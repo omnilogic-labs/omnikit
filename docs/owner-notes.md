@@ -75,3 +75,16 @@ Rules that rest on it:
   `.agents/coordinator.md`, and the coordinator follows that file over the table.
 - The `Models` setting in `src/skills/coordinator/references/config.md`.
 - The tier, effort and CLI table in `scripts/build/hosts.ts`.
+
+## 2026-12-11 briefs-point-at-the-docs
+
+Said in chat on 2026-12-11, relayed by a coordinator session, after coordinators kept adding their own technique and
+tool lines to delegate briefs, which overrode the repository's docs.
+
+> Why aren't you just directing the agents at the repository documentation?
+
+Rules that rest on it:
+
+- `scripts/ledger brief`, which builds a delegate's whole prompt from fixed text, the ledger and the repo's config.
+- The Delegate, Integrate and Fix steps of the coordinator skill's loop, and the opening of
+  `src/skills/coordinator/references/hosts.md`: dispatch with the brief and add only the owner's words.
