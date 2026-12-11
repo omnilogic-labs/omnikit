@@ -58,7 +58,8 @@ only for words the coordinator marks standing; it keeps the exact quote and poin
 **Rescope.** After two failed reviews, or two delegate attempts that ended blocked, read the task, the review
 and delegate reports and any owner notes (comments on its issue: `gh issue view <ref> --comments`), and the
 branch. Then write a new plan file holding, under `## Goal: #<n>` for the task's goal, only the revised task
-(`## Task: <task>-v2`) or the split tasks, or say it needs an owner decision and why.
+(`## Task: <task>-v2`) or the split tasks, or say it needs an owner decision and why. Keep every acceptance
+criterion of the old task: a rescope changes how the goal is reached, never what it is. Only the owner narrows it.
 
 **Long commands** run in the foreground; end your turn only with your final report.
 

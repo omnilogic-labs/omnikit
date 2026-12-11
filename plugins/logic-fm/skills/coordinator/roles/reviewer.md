@@ -40,7 +40,7 @@ and how.
 6. For each judged goal, look at the result yourself (run it, render it, screenshot it, or open the evidence files
    you were pointed to) next to the named reference. Give one judgement with reasons:
    - **MEETS:** it matches the goal; say what you compared.
-   - **CLOSE:** mostly there; name what differs.
+   - **CLOSE:** mostly there; name what differs. CLOSE does not pass: the task goes back to fix.
    - **MISSES:** name what is wrong, concretely, as the delegate would need to fix it.
    - **UNJUDGED:** you could not see the result or the reference. Say why.
 
