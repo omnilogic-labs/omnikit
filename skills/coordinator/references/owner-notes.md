@@ -57,6 +57,9 @@ ledger owner <task|run> - --by "in chat" --standing   # standing; on `run` when 
   plan a new one, quoting the note.
 - A task note is finished when its task is. Do not carry it into another task, the next run, a handoff, AGENTS.md
   or memory. The one exception is a rescope: post the note again on the task that replaces the dropped one.
+- When a newer owner note overrides an earlier one, remove the earlier note completely: delete its comment, or
+  edit out the overridden part when the rest still holds. Briefs carry every recorded note, so a superseded one
+  left in place reaches delegates as if it were current.
 - Silence has no words to quote. A default you took because the owner did not answer, or did not need asking, is
   a `ledger note` that says it is your choice, never `ledger owner` (the questionnaire skill's
   `references/asking-the-owner.md`).
