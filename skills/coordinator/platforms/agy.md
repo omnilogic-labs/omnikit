@@ -85,18 +85,18 @@ machine. A session told it is a child follows `references/child-coordinators.md`
    references, the plan's goal, and where runs and browser evidence are (paths, no verdicts). Post its reply on
    the run (`--head "Wave <w> review: PASS|FAIL"`) and each `review-<task>.md` on its task
    (`--head "Review: ..."`). Each wave gets one review, once.
-6. **Fix.** A task with any FAIL, UNVERIFIED, CLOSE, MISSES, or UNJUDGED goes back to its delegate (`fixing --round n`)
+6. **Fix.** A task with any FAIL, UNVERIFIED, MISSES, or UNJUDGED goes back to its delegate (`fixing --round n`)
    with its reference, those lines and the known issues. Fix round 1 for a visual defect names the technique
    shipped products use for that kind of defect; ask for tuning only when that technique is already in place.
    The delegate reruns the checks and plays covering what the fix touched and records the results; those runs on
    the fix commit are its proof, and nobody reviews it again. A judged goal gets one fresh sighted look inside the fix job. The integration delegate lands the fix. Send new design intent or a task at the rescope trigger (rule 5) to the planner. Import the rescope,
    drop the old task and rebuild its branch.
-7. **Land.** A wave lands only finished work: every task in it has met all of its acceptance criteria. Close the
+7. **Land.** A wave lands only finished work: every task in it has met all of its acceptance criteria (a judged goal is met at MEETS or CLOSE). Close the
    wave once its tasks have passed; a task still building or fixing moves to the next wave whole, never in part.
    Nothing lands as a partial task, a "follow-up" for the rest, or a check deferred to later. Require a
    passing wave check on the final integration commit after all fixes. Reuse a passing run on that SHA or have
    the integration delegate run the wave check there. When every check is PASS and every
-   judged goal is MEETS, fast-forward the base with
+   judged goal is MEETS or CLOSE, fast-forward the base with
    `git merge --ff-only <prefix><wave>`, then
    `scripts/ledger land <wave> <sha> <tasks...> --check "<one line>"` and `logic-wt remove` each task and
    integration worktree. Only the base branch remains.
