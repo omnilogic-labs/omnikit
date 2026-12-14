@@ -1,7 +1,7 @@
 // The one table of per-host facts: model names, efforts, tool names, output locations.
 // Templates read these through {{...}} vars; nothing else in the repo should name a model.
 // The tiers and efforts are the kit's defaults; a repo names other models in its own
-// .agents/coordinator.md (owner note: docs/owner-notes.md#2026-12-08-model-lineup).
+// .agents/coordinator.md (owner note: docs/owner-notes.md#2026-12-08-model-lineup). Codex deep model updated 2026-12-12 (docs/owner-notes.md#2026-12-12-codex-deep-model).
 
 export type HostName = "claude" | "codex" | "agy";
 export type Tier = "deep" | "fast";
@@ -70,10 +70,10 @@ export const HOSTS: Record<HostName, Host> = {
   codex: {
     name: "codex",
     label: "Codex",
-    tier: { deep: "gpt-6.2-astra", fast: "gpt-6.2-sol" },
+    tier: { deep: "gpt-6.3-astra", fast: "gpt-6.2-sol" },
     effort: { deep: "high", fast: "medium" },
-    cli: { deep: "gpt-6.2-astra", fast: "gpt-6.2-sol" },
-    review: { model: "gpt-6.2-astra", effort: "xhigh" },
+    cli: { deep: "gpt-6.3-astra", fast: "gpt-6.2-sol" },
+    review: { model: "gpt-6.3-astra", effort: "xhigh" },
     tool: { agent: "spawn_agent" },
     root: "dist/codex",
     agentFormat: "codex-toml",

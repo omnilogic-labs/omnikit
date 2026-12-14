@@ -75,3 +75,14 @@ Rules that rest on it:
   `.agents/coordinator.md`, and the coordinator follows that file over the table.
 - The `Models` setting in `src/skills/coordinator/references/config.md`.
 - The tier, effort and CLI table in `scripts/build/hosts.ts`.
+
+## 2026-12-12 codex-deep-model
+
+Said in chat on 2026-12-12.
+
+> fyi the codex model is now gpt 6.3 astra
+
+Rules that rest on it:
+
+- The Codex deep tier, CLI and review model in `scripts/build/hosts.ts` is `gpt-6.3-astra` (it replaces
+  `gpt-6.2-astra` from the 2026-12-08 model-lineup note; `gpt-6.2-sol` stays the fast model).
