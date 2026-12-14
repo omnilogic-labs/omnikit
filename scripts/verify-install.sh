@@ -8,10 +8,9 @@
 # Deterministic checks: the build is fresh (bun run build:check),
 # install.sh --check, the Claude Code marketplace and plugin list, its cached
 # plugin copy against the clone (claude-plugin-cache), the skills,
-# agents, plugin, and external_worker tool in Claude Code's system/init event,
+# agents, and plugin in Claude Code's system/init event,
 # the skill and agent links Codex and agy read (into dist/codex, dist/agy),
-# logic-browser on PATH, and for the full kit omsg and logic-wt on PATH plus
-# the omsg hooks in Codex's and agy's hooks files.
+# logic-browser on PATH, and for the full kit logic-wt and logic-delegate on PATH.
 #
 # --kit <name> checks an install made with install.sh --kit <name>: the
 # logic-fm-<name> plugin, and only that kit's skills and agents.
@@ -26,12 +25,34 @@ set -e
 
 REPO_ROOT="$(cd "$(dirname "$(realpath "$0")")/.." && pwd -P)"
 source "$REPO_ROOT/scripts/link-path.sh"
-source "$REPO_ROOT/plugins/logic-fm/hooks/worker-job.sh" # run_limited also supports macOS
 PLUGIN_DIR="$REPO_ROOT/plugins/logic-fm"
 NS="logic-fm"
 PLUGIN_ID="$NS@omnikit"
-WORKER_TOOL="mcp__${NS}__external_worker"
 AGENTS_SKILLS_DIR="$HOME/.agents/skills"
+
+# macOS does not ship GNU timeout. Bound long model ask calls cleanly.
+run_limited() {
+  local remaining=$1 parser timer rc=0
+  shift
+  if command -v timeout > /dev/null 2>&1; then
+    timeout -k 1 "$remaining" "$@"
+    return
+  fi
+  "$@" <&0 &
+  parser=$!
+  (
+    sleep "$remaining" &
+    nap=$!
+    trap 'kill "$nap" 2>/dev/null || true' EXIT
+    trap 'exit' TERM
+    wait "$nap" && kill -KILL "$parser"
+  ) < /dev/null > /dev/null 2>&1 &
+  timer=$!
+  wait "$parser" 2> /dev/null || rc=$?
+  kill "$timer" 2> /dev/null || true
+  wait "$timer" 2> /dev/null || true
+  return "$rc"
+}
 CODEX_SKILLS_DIR="${CODEX_HOME:-$HOME/.codex}/skills"
 CODEX_AGENTS_DIR="${CODEX_HOME:-$HOME/.codex}/agents"
 AGY_SKILLS_DIR="$HOME/.gemini/config/skills"
@@ -278,15 +299,6 @@ check_claude() {
     result fail claude-init-plugin "$PLUGIN_ID not loaded"
   fi
   check_claude_cache "$loaded"
-
-  # Kits carry no hooks, so only the whole plugin registers the worker tool.
-  if [ -n "$KIT" ]; then
-    result skip claude-worker-tool "kits register no tools"
-  elif jq -e --arg t "$WORKER_TOOL" 'any(.tools[]; . == $t)' < "$init" > /dev/null; then
-    result pass claude-worker-tool "$WORKER_TOOL"
-  else
-    result fail claude-worker-tool "$WORKER_TOOL missing"
-  fi
 }
 
 # check_claude_cache <loaded-path>: Claude Code's cached copy of the plugin
@@ -419,53 +431,22 @@ check_on_path() {
   fi
 }
 
-# logic-wt (full kit only) and logic-browser (every kit that carries it) are on
-# PATH as links into the installed plugin's bin/.
+# logic-wt and logic-delegate (full kit only) and logic-browser (every kit that
+# carries it) are on PATH as links into the installed plugin's bin/.
 check_commands() {
   say ""
   say "Commands"
   if [ -n "$KIT" ]; then
     result skip logic-wt-path "kits do not carry logic-wt"
+    result skip logic-delegate-path "kits do not carry logic-delegate"
   else
     check_on_path logic-wt
+    check_on_path logic-delegate
   fi
   if [ -f "$PLUGIN_DIR/bin/logic-browser" ]; then
     check_on_path logic-browser
   else
     result skip logic-browser-path "this kit does not carry logic-browser"
-  fi
-}
-
-# omsg is part of the full kit only: on PATH as this repo's shim, and hooked
-# into Codex and agy when those are installed.
-check_omsg() {
-  say ""
-  say "omsg"
-  if [ -n "$KIT" ]; then
-    result skip omsg-path "kits do not carry omsg"
-    return 0
-  fi
-  check_on_path omsg
-
-  # On Windows the Codex and agy hooks call the omsg.cmd wrapper (see install.sh).
-  local b=omsg
-  case "$(uname -s)" in
-    MINGW* | MSYS* | CYGWIN*) [ "${OMNIKIT_OS:-windows}" = windows ] && b=omsg.cmd ;;
-  esac
-
-  if has codex || [ -d "$CODEX_AGENTS_DIR" ]; then
-    check_hook_file codex-omsg-hooks "$CODEX_HOOKS" \
-      '[.hooks // {} | to_entries[] | .value[] | .hooks[] | .command | select(test("omsg(\\.cmd)? hook "))] | .[]' \
-      "$b hook start --host codex" "$b hook post-tool --host codex" "$b hook stop --host codex" "$b hook end --host codex"
-  else
-    result skip codex-omsg-hooks "codex not on PATH"
-  fi
-  if has agy || [ -d "$AGY_SKILLS_DIR" ]; then
-    check_hook_file agy-omsg-hooks "$AGY_HOOKS" \
-      '[to_entries[] | .value | objects | to_entries[] | .value | arrays | .[] | .command | select(test("omsg(\\.cmd)? hook "))] | .[]' \
-      "$b hook start --host agy" "$b hook pre-invocation --host agy" "$b hook stop --host agy"
-  else
-    result skip agy-omsg-hooks "agy not on PATH"
   fi
 }
 
@@ -504,10 +485,8 @@ check_ask() {
   say ""
   say "Model queries"
   ask ask-claude claude claude -p "$QUESTION" --output-format json --no-session-persistence
-  # Codex and agy start only through their wrappers (always unsandboxed); the
-  # question says not to use tools.
-  ask ask-codex codex bash "$REPO_ROOT/plugins/logic-fm/bin/logic-codex" exec "$QUESTION"
-  ask ask-agy agy bash "$REPO_ROOT/plugins/logic-fm/bin/logic-agy" -p "$QUESTION"
+  ask ask-codex codex codex exec --dangerously-bypass-approvals-and-sandbox "$QUESTION"
+  ask ask-agy agy agy --dangerously-skip-permissions --mode accept-edits --settings '{"enableTerminalSandbox":false}' -p "$QUESTION"
 }
 
 say "Omnikit install verification"
@@ -518,7 +497,6 @@ check_build
 check_install
 check_claude
 check_codex_agy
-check_omsg
 check_commands
 $ASK && check_ask
 

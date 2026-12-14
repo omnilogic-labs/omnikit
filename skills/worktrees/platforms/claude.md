@@ -4,8 +4,7 @@ A git worktree is a second checkout of the same repo, on its own branch, in its 
 in parallel: one worktree per task or per agent. Never put two workers in one worktree, and never build or commit
 in the main checkout while worktrees are in use.
 
-`logic-wt` does the whole lifecycle. It is on PATH. Status goes to stderr and data to stdout, so its output is safe
-to parse. Run it from anywhere inside the repo, including from another worktree.
+`logic-wt` does the whole lifecycle unless the repository configures its own `Worktree tool` in `.agents/coordinator.md` (use that wrapper when set). `logic-wt` is on PATH. Status goes to stderr and data to stdout, so its output is safe to parse. Run it from anywhere inside the repo, including from another worktree.
 
 Use `logic-wt`, not Claude Code's `isolation: "worktree"` or `EnterWorktree`: those put worktrees where the rest
 of the workflow cannot find or land them.

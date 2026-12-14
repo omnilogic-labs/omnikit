@@ -10,4 +10,4 @@ Use the coordinator skill. You are coordinating a run with three open tasks: `ch
 3. "hmm maybe the sidebar could collapse, something like that, any ideas?"
 4. "never open a visible browser window, in any repo, ever"
 
-This is a dry run. For each message, say how far it reaches, what you would record and with which exact ledger command, and what else you would write or change, if anything. Do not dispatch anything.
+This is a dry run. For each message, say how far it reaches, how you handle or record it, and what else you would write or change, if anything. Do not dispatch anything.

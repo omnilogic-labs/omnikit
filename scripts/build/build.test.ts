@@ -47,11 +47,9 @@ describe("vars", () => {
   test("tier, effort, tool, host and agents.dir resolve per host", () => {
     expect(ok("{{tier.deep}} {{tier.fast}}", "claude")).toBe("opus sonnet");
     expect(ok("{{tier.deep}} {{effort.deep}} {{effort.fast}}", "codex")).toBe(
-      "gpt-6.3-astra high medium"
+      "gpt-6.3-astra xhigh high"
     );
-    expect(ok("{{tier.deep}} {{effort.deep}} {{effort.fast}}", "claude")).toBe(
-      "opus medium medium"
-    );
+    expect(ok("{{tier.deep}} {{effort.deep}} {{effort.fast}}", "claude")).toBe("opus high high");
     expect(ok("{{tier.deep}} {{cli.deep}} {{cli.fast}}", "agy")).toBe(
       "inherit gemini-4-neon-xhigh gemini-4-neon-medium"
     );
@@ -70,7 +68,7 @@ describe("vars", () => {
     for (const h of HOST_NAMES) {
       expect(
         ok("{{claude.tier.deep}}|{{codex.tier.fast}}|{{codex.effort.deep}}|{{agy.cli.deep}}", h)
-      ).toBe("opus|gpt-6.2-sol|high|gemini-4-neon-xhigh");
+      ).toBe("opus|gpt-6.2-sol|xhigh|gemini-4-neon-xhigh");
     }
   });
 });
@@ -498,7 +496,7 @@ describe("TOML", () => {
       name: "q",
       description: 'Says "hi" \\ there',
       model: "gpt-6.3-astra",
-      model_reasoning_effort: "high",
+      model_reasoning_effort: "xhigh",
       developer_instructions: 'Body "x" \\ y\n',
     });
     expect(out.get("dist/codex/agents/q.md")!.data).toBe('Body "x" \\ y\n');
@@ -544,7 +542,7 @@ describe("agents", () => {
     const { out, errors } = await compile(join(FIX, "src"));
     expect(errors).toEqual([]);
     const get = (p: string) => out.get(p)!.data as string;
-    expect(get("plugins/logic-fm/agents/planner.md")).toContain("model: opus\neffort: medium\n");
+    expect(get("plugins/logic-fm/agents/planner.md")).toContain("model: opus\neffort: high\n");
     const builder = get("plugins/logic-fm/agents/builder.md");
     expect(builder).toContain("model: sonnet\n");
     expect(builder.match(/^effort: /gm)).toHaveLength(1);
@@ -767,15 +765,37 @@ describe("repository build", () => {
         );
       }
     }
-    expect(ROLE_PROMPTS).toEqual(["planner", "delegate", "reviewer"]);
+    expect(ROLE_PROMPTS).toEqual(["planner", "implementer", "reviewer"]);
   });
 
-  test("a Claude-only agent is not rendered for other hosts", () => {
+  test("generated defaults.json mirrors hosts.ts", () => {
     const { out, errors } = result;
     expect(errors).toEqual([]);
-    expect(out.has(`${HOSTS.claude.root}/agents/external-runner.md`)).toBe(true);
-    expect(out.has(`${HOSTS.codex.root}/agents/external-runner.toml`)).toBe(false);
-    expect(out.has(`${HOSTS.agy.root}/agents/external-runner.md`)).toBe(false);
+    const raw = text(out.get("plugins/logic-fm/generated/defaults.json")?.data);
+    expect(raw).toBeDefined();
+    expect(JSON.parse(raw!)).toEqual({
+      claude: {
+        mode: "plan-execute",
+        plannerModel: HOSTS.claude.cli.deep,
+        plannerEffort: HOSTS.claude.effort!.deep,
+        executorModel: HOSTS.claude.cli.fast,
+        executorEffort: HOSTS.claude.effort!.fast,
+      },
+      codex: {
+        mode: "plan-execute",
+        plannerModel: HOSTS.codex.cli.deep,
+        plannerEffort: HOSTS.codex.effort!.deep,
+        executorModel: HOSTS.codex.cli.fast,
+        executorEffort: HOSTS.codex.effort!.fast,
+      },
+      agy: {
+        mode: "direct",
+        plannerModel: HOSTS.agy.cli.deep,
+        plannerEffort: "",
+        executorModel: HOSTS.agy.cli.fast,
+        executorEffort: "",
+      },
+    });
   });
   test("the essentials kit: its skills, browser-buddy, the logic-browser wrapper, no setup script", () => {
     const { out, errors } = result;

@@ -1,0 +1,37 @@
+# Dispatching workers on Antigravity (agy)
+
+Keep coordinator briefs short (4 fields: Outcome, Ownership, Source, Evidence). Point workers at their worktree path and the relevant repo docs rather than pasting boilerplate.
+
+## Native subagents (Antigravity)
+
+- Dispatch installed agents (`planner`, `implementer`, `reviewer`) via `invoke_subagent` (`TypeName: "<role>"`, `Model: "inherit"`, `Workspace: "inherit"`), giving the worktree path inside `Prompt`.
+- Keep `Workspace` at `inherit` (pointing at the claimed worktree) rather than spawning `branch` or `share` workspaces when worktrees are managed by `logic-wt` or the repo's lane tool.
+- For cross-engine Plan -> Execute runs (Claude or Codex), blind external visual reviews, or remote SSH workers, use `logic-delegate` below.
+
+## Cross-agent delegation (`logic-delegate`)
+
+`logic-delegate` runs headless Claude, Codex, or Antigravity workers inside any worktree and cleans up logs inside `.git/logic-delegate/` so the working tree stays clean. Default Plan -> Execute tiers come from `hosts.ts` unless overridden in `.agents/coordinator.md` or CLI flags:
+
+| Engine   | Default mode   | Planner (read-only)       | Executor (writes + checks) |
+| -------- | -------------- | ------------------------- | -------------------------- |
+| `claude` | `plan-execute` | `opus` (`high`)           | `sonnet` (`high`)          |
+| `codex`  | `plan-execute` | `gpt-6.3-astra` (`xhigh`) | `gpt-6.2-sol` (`high`)     |
+| `agy`    | `direct`       | `gemini-4-neon-xhigh`     | same session               |
+
+Examples:
+
+```bash
+# Two-phase heavy-plan -> light-execute inside a claimed worktree
+logic-delegate --engine claude --worktree /path/to/lane --brief-file brief.md
+logic-delegate --engine codex --worktree /path/to/lane --brief-file brief.md
+
+# Single-loop direct execution (visual/3D iteration or sighted review)
+logic-delegate --engine agy --mode direct --worktree /path/to/lane --brief-file brief.md
+
+# Remote execution over batch-mode SSH when another workstation owns builds/GPU
+logic-delegate --ssh user@host --engine codex --worktree /remote/path/to/lane --brief-file brief.md
+```
+
+On Windows (Git Bash):
+
+`logic-delegate` has a `logic-delegate.cmd` shim on `~/.local/bin`, so it works from PowerShell and cmd as well as Git Bash. In Git Bash you can run `logic-delegate` directly; from PowerShell with the extensionless bash script, invoke `& "$env:ProgramFiles\Git\bin\bash.exe" "$HOME\.local\bin\logic-delegate" ...` or call `logic-delegate.cmd`.

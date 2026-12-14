@@ -1,0 +1,13 @@
+#!/bin/bash
+# logic-delegate: portable cross-agent CLI runner (Claude, Codex, agy).
+# Runs direct or heavy-plan -> light-execute loops in a worktree, locally or via --ssh.
+set -e
+
+if ! command -v bun > /dev/null 2>&1; then
+  echo "logic-delegate: bun is not on PATH (https://bun.sh)" >&2
+  exit 1
+fi
+
+SELF="$(realpath "$0" 2> /dev/null || readlink -f "$0" 2> /dev/null || echo "$0")"
+PLUGIN="$(cd -- "${SELF%/*}/.." && { pwd -W 2> /dev/null || pwd; })"
+exec bun "$PLUGIN/lib/delegate.ts" "$@"

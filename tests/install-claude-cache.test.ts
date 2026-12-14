@@ -11,6 +11,7 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -61,7 +62,7 @@ function suite(kit: string) {
     expect(first.code).toBe(0);
     cache = cachePath();
     // Edit a file in the plugin tree without bumping the version.
-    edited = kit ? "skills/plain-writing/SKILL.md" : "hooks/mail.ts";
+    edited = kit ? "skills/plain-writing/SKILL.md" : "lib/delegate.ts";
     const source = kit ? join(clone, "src", edited) : join(clone, "plugins", plugin, edited);
     appendFileSync(source, "\n// edited\n");
     if (kit) expect(run([process.execPath, "run", "build"], clone, env).code).toBe(0);
@@ -69,16 +70,47 @@ function suite(kit: string) {
   }, 120_000);
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-  test("hook files are installed in the selected profile only for the full kit", () => {
-    const files = [
-      join(env.HOME, ".codex/hooks.json"),
-      join(env.HOME, ".gemini/config/hooks.json"),
-    ];
-    for (const file of files) {
-      if (kit) expect(existsSync(file)).toBe(false);
-      else expect(readFileSync(file, "utf8")).toContain(" hook start --host ");
-    }
-  });
+  test("install creates no hook files and strips legacy omsg hooks while preserving other hooks", () => {
+    const codexHooks = join(env.HOME, ".codex/hooks.json");
+    const agyHooks = join(env.HOME, ".gemini/config/hooks.json");
+    expect(existsSync(codexHooks)).toBe(false);
+    expect(existsSync(agyHooks)).toBe(false);
+    if (kit) return;
+
+    // Seed legacy omsg hooks alongside a user custom hook, verify --check flags
+    // and --agents --agy install strips only the omsg entries without disturbing Claude cache state.
+    mkdirSync(join(env.HOME, ".codex"), { recursive: true });
+    mkdirSync(join(env.HOME, ".gemini/config"), { recursive: true });
+    writeFileSync(
+      codexHooks,
+      JSON.stringify({
+        hooks: {
+          SessionStart: [
+            { hooks: [{ type: "command", command: "omsg hook start --host codex", timeout: 10 }] },
+            { hooks: [{ type: "command", command: "echo user-hook", timeout: 5 }] },
+          ],
+        },
+      })
+    );
+    writeFileSync(
+      agyHooks,
+      JSON.stringify({
+        omsg: {
+          SessionStart: [
+            { type: "command", command: "omsg.cmd hook start --host agy", timeout: 10 },
+          ],
+        },
+      })
+    );
+    expect(run([BASH, "install.sh", "--agents", "--agy", "--check"], clone, env).code).toBe(1);
+    expect(run([BASH, "install.sh", "--agents", "--agy", "--no-deps"], clone, env).code).toBe(0);
+    expect(JSON.parse(readFileSync(codexHooks, "utf8"))).toEqual({
+      hooks: {
+        SessionStart: [{ hooks: [{ type: "command", command: "echo user-hook", timeout: 5 }] }],
+      },
+    });
+    expect(existsSync(agyHooks)).toBe(false);
+  }, 60_000);
 
   test("--check reports the stale cache and exits 1", () => {
     const r = install("--check");

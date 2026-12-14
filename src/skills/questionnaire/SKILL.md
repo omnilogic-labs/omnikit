@@ -45,7 +45,7 @@ Then show the page to the owner:
   passed as is. Without `files` the images are missing from the published page. Pass `icon: "checklist"` and a one-sentence `description`. The out dir must be under the working
   directory or the scratchpad. The page already meets the artifact page contract, so do not edit it.
 - Give the owner the link. To revise the questions, edit the spec, rebuild into the same out dir, and publish the
-  same path again. Publishing a questionnaire sends the owner a one-line omsg message with the form link (the Claude mod does it; agents do nothing).
+  same path again.
 
 <!-- @endif -->
 <!-- @if codex,agy -->
@@ -60,10 +60,9 @@ the default on its card. Answer what you can, then press Copy answers and paste 
 
 ## When the answers come back
 
-When a coordinator ledger tracks the work, first paste the Answers block verbatim onto the task it decides, or
-the run when it covers several (`scripts/ledger owner <task|run> - --by "questionnaire"`). Then act on each answer.
+First record the returned Answers block verbatim on the task or handoff it decides, then act on each answer.
 An answer settles the question that was asked, for that task. It is not a rule for later work unless the owner
-says so (the coordinator skill's `references/owner-notes.md`). For `I don't know`, apply
+says so. For `I don't know`, apply
 the default the question stated. Read every `Note:` line: a note can change how you carry out an answer. An
 unanswered question shows its no-reply course in the block: follow it. Ask again only about one that blocks, and
 say again what waits on it. If no block ever comes back, every question takes its no-reply course.

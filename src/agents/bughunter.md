@@ -90,10 +90,8 @@ above as `Prompt`.
 
 <!-- @endif -->
 
-If you cannot dispatch an agent, run the host's CLI on the deep model from the worktree instead, through its
-wrapper, with "do not edit files" in the prompt (for example
-`logic-codex exec -m {{codex.cli.deep}} -C <worktree> "<prompt>"`; the wrapper always runs unsandboxed), and say so
-in your report.
+If you cannot dispatch an agent, run the host's CLI on the deep model from the worktree instead (for example
+`logic-delegate --engine codex --mode plan-only --worktree <worktree> --brief "<prompt>"`), and say so in your report.
 
 ## 3. Fix
 

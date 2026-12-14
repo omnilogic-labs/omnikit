@@ -6,7 +6,7 @@ description: >-
   it in its own git worktree; commits; and reports in a few lines. Dispatched
   by the bughunt skill.
 model: sonnet
-effort: medium
+effort: high
 skills:
   - logic-browser
 ---
@@ -73,10 +73,8 @@ Describe how to fix this issue.
 On Claude Code: Agent with `subagent_type: "general-purpose"` and `model: "opus"`, in the
 foreground.
 
-If you cannot dispatch an agent, run the host's CLI on the deep model from the worktree instead, through its
-wrapper, with "do not edit files" in the prompt (for example
-`logic-codex exec -m gpt-6.3-astra -C <worktree> "<prompt>"`; the wrapper always runs unsandboxed), and say so
-in your report.
+If you cannot dispatch an agent, run the host's CLI on the deep model from the worktree instead (for example
+`logic-delegate --engine codex --mode plan-only --worktree <worktree> --brief "<prompt>"`), and say so in your report.
 
 ## 3. Fix
 

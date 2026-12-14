@@ -14,15 +14,13 @@
 #                 not read ~/.agents/skills.
 #
 # Each install links its plugin's commands from bin/ into ~/.local/bin (the full
-# kit: omsg, logic-wt, logic-browser, logic-codex, logic-agy and logic-fm-stop; a kit: those it
-# carries). logic-codex and logic-agy are the only way agents start Codex and agy
-# (always unsandboxed, with no approval prompts; see bin/logic-launch). logic-browser
-# wraps upstream's agent-browser under its own name, so it never clashes with
-# another agent-browser on PATH. An existing ~/.local/bin entry that is not ours (a real
-# file, or a link elsewhere) is left alone unless --force moves it aside.
-# The full kit also merges the omsg hooks into Codex's hooks.json and agy's hooks.json (only the
-# omsg entries; any other hook stays). Codex asks you to trust new hooks once
-# in its /hooks screen; this script never bypasses that.
+# kit: logic-wt, logic-browser, logic-delegate; a kit: those it carries).
+# logic-delegate runs headless Claude, Codex, or agy tasks locally or over SSH.
+# logic-browser wraps upstream's agent-browser under its own name, so it never
+# clashes with another agent-browser on PATH. An existing ~/.local/bin entry that
+# is not ours (a real file, or a link elsewhere) is left alone unless --force
+# moves it aside. Omnikit installs no hooks; any legacy omsg entries left in
+# Codex's or agy's hooks.json from earlier installs are cleanly removed.
 #
 # --kit <name> installs one smaller kit instead (plugins/logic-fm-<name>):
 # its plugin for Claude Code, and only its skills and agents for Codex and agy.
@@ -53,20 +51,15 @@ AGY_HOOKS="$HOME/.gemini/config/hooks.json"
 BIN_DIR="$HOME/.local/bin"
 # The commands linked into BIN_DIR from the chosen plugin's bin/, when it has
 # them, as <link name>:<file in bin/>.
-PATH_BIN="omsg:omsg logic-wt:logic-wt logic-browser:logic-browser logic-codex:logic-codex logic-agy:logic-agy logic-fm-stop:logic-fm-stop"
-# The command the Codex and agy hooks run. Set after OS detection: on Windows
-# those hosts run hooks through cmd.exe or PowerShell, which cannot run the
-# bash script, so the hooks call the omsg.cmd wrapper next to it (also linked
-# into BIN_DIR there, through PATH_BIN).
-OMSG_HOOK_BIN="omsg"
+PATH_BIN="logic-wt:logic-wt logic-browser:logic-browser logic-delegate:logic-delegate"
 # Names this plugin used before. Claude Code plugins under the old names are
 # uninstalled, ~/.local/bin links of ours under an old command name are removed,
 # and an old skill folder of ours (a link into this repo, or a copy that names
 # browser-buddy, which upstream's own skill never does) is removed from every
 # skills directory. Upstream's own agent-browser skill and command are left alone.
 OLD_PLUGINS="omnilogic-labs omnilogic-labs-essentials"
-OLD_BIN="agent-browser"
-OLD_SKILLS="agent-browser"
+OLD_BIN="agent-browser omsg omsg.cmd logic-codex logic-codex.cmd logic-agy logic-agy.cmd logic-fm-jobs logic-fm-stop"
+OLD_SKILLS="agent-browser omsg"
 SKILLS_SRC="$REPO_ROOT/plugins/logic-fm/skills"
 DIST="$REPO_ROOT/dist"
 MARKETPLACE="omnikit"
@@ -221,8 +214,7 @@ detect_os() {
 }
 OS="$(detect_os)"
 if [ "$OS" = windows ]; then
-  OMSG_HOOK_BIN="omsg.cmd"
-  PATH_BIN="$PATH_BIN omsg.cmd:omsg.cmd logic-codex.cmd:logic-codex.cmd logic-agy.cmd:logic-agy.cmd"
+  PATH_BIN="$PATH_BIN logic-delegate.cmd:logic-delegate.cmd"
 fi
 case "$OS" in
   linux | wsl | macos | windows) ;;
@@ -603,13 +595,7 @@ install_agents() {
   # Codex reads ~/.agents/skills too; older installs linked here as well, and
   # a skill in both shows up twice.
   prune_dir legacy "$CODEX_SKILLS_DIR"
-
-  # Hooks are stable and on by default in Codex 0.166, so no config.toml flag
-  # is needed. Codex still asks for trust before it runs a new hook.
-  sync_hooks codex "$CODEX_HOOKS"
-  if [ -z "$KIT" ] && ! $CHECK && ! $DRY_RUN; then
-    say "  trust    open Codex and approve the omsg hooks once in /hooks"
-  fi
+  remove_legacy_omsg_hooks codex "$CODEX_HOOKS"
 }
 
 # agy scans ~/.gemini/config/skills one level deep and follows symlinks.
@@ -618,112 +604,59 @@ install_agy() {
   say "Antigravity CLI ($AGY_SKILLS_DIR, $AGY_AGENTS_DIR)"
   link_all "$AGY_SKILLS_DIR" "$DIST/agy/skills" '*' skills
   link_all "$AGY_AGENTS_DIR" "$DIST/agy/agents" '*.md' agents
-  sync_hooks agy "$AGY_HOOKS"
+  remove_legacy_omsg_hooks agy "$AGY_HOOKS"
 }
 
-# omsg_hooks <find|check|apply|remove> <codex|agy> <file>: merges the omsg
-# hook entries into a host's hooks file with bun, keeping every other hook.
-# Earlier omsg entries are replaced, so a re-run leaves exactly one per event.
-# Prints ok|missing|stale (check), present|absent (find), or wrote|current.
-OMSG_HOOKS_JS='
+# Clean up any legacy omsg entries left in Codex's or agy's hooks.json from
+# earlier installs, preserving all other user hooks.
+LEGACY_OMSG_HOOKS_JS='
 const fs = require("fs");
-const [mode, host, file, bin = "omsg"] = process.argv.slice(1);
+const [mode, host, file] = process.argv.slice(1);
+if (!fs.existsSync(file)) { console.log("absent"); process.exit(0); }
 const isOmsg = (c) => /(^|[\s/\\])omsg(\.exe|\.cmd)?\s+hook\s/.test(c || "");
-const codexEvents = { SessionStart: "start", PostToolUse: "post-tool", Stop: "stop", SessionEnd: "end" };
-const agyEvents = { SessionStart: "start", PreInvocation: "pre-invocation", Stop: "stop" };
 let cur = {};
-if (fs.existsSync(file)) {
-  try { cur = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { console.error("cannot parse " + file); process.exit(2); }
-}
-const cmd = (ev) => bin + " hook " + ev + " --host " + host;
-function strip(root) {
-  const out = JSON.parse(JSON.stringify(root));
-  if (host === "codex") {
-    for (const [ev, groups] of Object.entries(out.hooks || {})) {
-      const kept = groups.map((g) => ({ ...g, hooks: (g.hooks || []).filter((h) => !isOmsg(h.command)) })).filter((g) => g.hooks.length);
-      if (kept.length) out.hooks[ev] = kept; else delete out.hooks[ev];
-    }
-    if (out.hooks && !Object.keys(out.hooks).length) delete out.hooks;
-  } else {
-    delete out.omsg;
+try { cur = JSON.parse(fs.readFileSync(file, "utf8")); } catch { console.error("cannot parse " + file); process.exit(2); }
+const stripped = JSON.parse(JSON.stringify(cur));
+if (host === "codex") {
+  for (const [ev, groups] of Object.entries(stripped.hooks || {})) {
+    const kept = groups.map((g) => ({ ...g, hooks: (g.hooks || []).filter((h) => !isOmsg(h.command)) })).filter((g) => g.hooks.length);
+    if (kept.length) stripped.hooks[ev] = kept; else delete stripped.hooks[ev];
   }
-  return out;
+  if (stripped.hooks && !Object.keys(stripped.hooks).length) delete stripped.hooks;
+} else {
+  delete stripped.omsg;
 }
-function add(root) {
-  const out = JSON.parse(JSON.stringify(root));
-  if (host === "codex") {
-    out.hooks = out.hooks || {};
-    for (const [ev, name] of Object.entries(codexEvents)) {
-      (out.hooks[ev] = out.hooks[ev] || []).push({ hooks: [{ type: "command", command: cmd(name), timeout: 10 }] });
-    }
-  } else {
-    out.omsg = {};
-    for (const [ev, name] of Object.entries(agyEvents)) out.omsg[ev] = [{ type: "command", command: cmd(name), timeout: 10 }];
-  }
-  return out;
+const has = JSON.stringify(stripped) !== JSON.stringify(cur);
+if (mode === "find") {
+  console.log(has ? "present" : "absent");
+} else if (has) {
+  if (!Object.keys(stripped).length) fs.rmSync(file, { force: true });
+  else fs.writeFileSync(file, JSON.stringify(stripped, null, 2) + "\n");
+  console.log("removed");
+} else {
+  console.log("absent");
 }
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const stripped = strip(cur);
-const has = !same(stripped, cur);
-const write = (o) => {
-  if (!Object.keys(o).length) { fs.rmSync(file, { force: true }); return; }
-  fs.mkdirSync(require("path").dirname(file), { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(o, null, 2) + "\n");
-};
-if (mode === "find") console.log(has ? "present" : "absent");
-else if (mode === "check") console.log(same(add(stripped), cur) ? "ok" : has ? "stale" : "missing");
-else if (mode === "apply") { const n = add(stripped); if (same(n, cur)) console.log("current"); else { write(n); console.log("wrote"); } }
-else if (mode === "remove") { if (has) { write(stripped); console.log("wrote"); } else console.log("current"); }
 '
 
-omsg_hooks() {
-  bun -e "$OMSG_HOOKS_JS" "$1" "$2" "$(native_path "$3")" "$OMSG_HOOK_BIN"
-}
-
-# sync_hooks <codex|agy> <file>: installs the omsg entries in the full kit,
-# removes them in a kit; --check reports instead of writing.
-sync_hooks() {
+remove_legacy_omsg_hooks() {
   local host="$1" file="$2" state
+  [ -f "$file" ] || return 0
   if ! has bun; then
     $CHECK && problem no-bun "bun not on PATH; cannot check $host hooks"
     return 0
   fi
-  if [ -n "$KIT" ]; then
-    state="$(omsg_hooks find "$host" "$file")" || {
-      say "  warn     cannot read $file"
-      return 0
-    }
-    [ "$state" = present ] || return 0
-    if $CHECK; then
-      problem legacy "$file (omsg hooks, not part of kit $KIT)"
-      return 0
-    fi
-    $DRY_RUN || omsg_hooks remove "$host" "$file" > /dev/null
-    say "  remove   omsg hooks from $file"
-    return 0
-  fi
-  if $CHECK; then
-    state="$(omsg_hooks check "$host" "$file")" || {
-      problem unreadable "$file"
-      return 0
-    }
-    if [ "$state" = ok ]; then n_ok=$((n_ok + 1)); else problem "$state" "$file (omsg hooks)"; fi
-    return 0
-  fi
-  if $DRY_RUN; then
-    say "  hooks    would merge omsg entries into $file"
-    return 0
-  fi
-  state="$(omsg_hooks apply "$host" "$file")" || {
-    say "  warn     cannot merge omsg hooks into $file (unparseable?)"
+  state="$(bun -e "$LEGACY_OMSG_HOOKS_JS" find "$host" "$(native_path "$file")" 2> /dev/null)" || {
+    $CHECK && problem unreadable "$file" || say "  warn     cannot read $file"
     return 0
   }
-  if [ "$state" = wrote ]; then
-    say "  hooks    omsg entries merged into $file"
-    n_link=$((n_link + 1))
-  else
-    n_ok=$((n_ok + 1))
+  [ "$state" = present ] || return 0
+  if $CHECK; then
+    problem legacy "$file (legacy omsg hooks)"
+    return 0
   fi
+  $DRY_RUN || bun -e "$LEGACY_OMSG_HOOKS_JS" remove "$host" "$(native_path "$file")" > /dev/null
+  say "  prune    legacy omsg hooks from $file"
+  n_prune=$((n_prune + 1))
 }
 
 # install_bin: puts the chosen plugin's commands (those of PATH_BIN in its bin/)

@@ -20,7 +20,7 @@ export interface Host {
   allowedModels?: string[];
   /** Reasoning effort per tier, where the host has one. */
   effort?: Record<Tier, string>;
-  /** Model the host's CLI (and the external_worker tool) takes, per tier. */
+  /** Model the host's CLI (and logic-delegate) takes, per tier. */
   cli: Record<Tier, string>;
   /** Dispatch tool names, read as {{tool.<key>}}. */
   tool: Record<string, string>;
@@ -54,14 +54,13 @@ export const HOSTS: Record<HostName, Host> = {
     name: "claude",
     label: "Claude Code",
     tier: { deep: "opus", fast: "sonnet" },
-    effort: { deep: "medium", fast: "medium" },
+    effort: { deep: "high", fast: "high" },
     cli: { deep: "opus", fast: "sonnet" },
     alt: { lighter: "haiku" },
     tool: {
       agent: "Agent",
       agentType: "subagent_type",
       message: "SendMessage",
-      external: "mcp__logic-fm__external_worker",
     },
     root: "plugins/logic-fm",
     agentFormat: "claude-md",
@@ -71,7 +70,7 @@ export const HOSTS: Record<HostName, Host> = {
     name: "codex",
     label: "Codex",
     tier: { deep: "gpt-6.3-astra", fast: "gpt-6.2-sol" },
-    effort: { deep: "high", fast: "medium" },
+    effort: { deep: "xhigh", fast: "high" },
     cli: { deep: "gpt-6.3-astra", fast: "gpt-6.2-sol" },
     review: { model: "gpt-6.3-astra", effort: "xhigh" },
     tool: { agent: "spawn_agent" },

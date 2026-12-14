@@ -375,7 +375,9 @@ async function buildAgents(src: string, os: OsTarget, out: Outputs, errors: Rend
 /** The skill whose output carries the role prompts, as roles/<role>.md, on every host. */
 export const ROLE_SKILL = "coordinator";
 /** Agents whose rendered body (no frontmatter) the role skill carries. */
-export const ROLE_PROMPTS = ["planner", "delegate", "reviewer"];
+export const ROLE_PROMPTS = ["planner", "implementer", "reviewer"];
+/** Generated plugin directory holding compiled host defaults JSON. */
+export const GENERATED_DIR = `${HOSTS.claude.root}/generated`;
 
 /** One role's rendered body for one host and OS target, or null with errors pushed. */
 async function roleBody(
@@ -659,6 +661,36 @@ async function formatOutputs(out: Outputs) {
 
 // ---------- build ----------
 
+function buildDefaults(out: Outputs) {
+  const defaults = {
+    claude: {
+      mode: "plan-execute",
+      plannerModel: HOSTS.claude.cli.deep,
+      plannerEffort: HOSTS.claude.effort?.deep ?? "",
+      executorModel: HOSTS.claude.cli.fast,
+      executorEffort: HOSTS.claude.effort?.fast ?? "",
+    },
+    codex: {
+      mode: "plan-execute",
+      plannerModel: HOSTS.codex.cli.deep,
+      plannerEffort: HOSTS.codex.effort?.deep ?? "",
+      executorModel: HOSTS.codex.cli.fast,
+      executorEffort: HOSTS.codex.effort?.fast ?? "",
+    },
+    agy: {
+      mode: "direct",
+      plannerModel: HOSTS.agy.cli.deep,
+      plannerEffort: "",
+      executorModel: HOSTS.agy.cli.fast,
+      executorEffort: "",
+    },
+  };
+  out.set(`${GENERATED_DIR}/defaults.json`, {
+    data: JSON.stringify(defaults, null, 2) + "\n",
+    mode: 0o644,
+  });
+}
+
 /** Compile src into an in-memory file map. Throws nothing; returns errors instead. */
 export async function compile(
   src: string,
@@ -671,6 +703,7 @@ export async function compile(
   await buildSkills(src, os, out, errs);
   await buildAgents(src, os, out, errs);
   await buildRolePrompts(src, os, out, errs);
+  buildDefaults(out);
   for (const kit of kits) await buildKit(src, kit, out, errs);
   for (const name of HOST_NAMES) {
     const host = HOSTS[name];
@@ -699,6 +732,7 @@ function kitDirs(kits: readonly Kit[]): string[] {
 export function outputDirs(kits: readonly Kit[] = KITS): string[] {
   return [
     ...HOST_NAMES.flatMap((h) => [`${HOSTS[h].root}/skills`, `${HOSTS[h].root}/agents`]),
+    GENERATED_DIR,
     PORTABLE_ROOT,
     ...kitDirs(kits),
   ];
@@ -707,7 +741,7 @@ export function outputDirs(kits: readonly Kit[] = KITS): string[] {
 /** Generated dirs that are committed, and so compared by --check. */
 export function committedDirs(kits: readonly Kit[] = KITS): string[] {
   const claude = HOSTS.claude.root;
-  return [`${claude}/skills`, `${claude}/agents`, PORTABLE_ROOT, ...kitDirs(kits)];
+  return [`${claude}/skills`, `${claude}/agents`, GENERATED_DIR, PORTABLE_ROOT, ...kitDirs(kits)];
 }
 
 /**

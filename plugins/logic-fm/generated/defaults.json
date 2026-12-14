@@ -1,0 +1,23 @@
+{
+  "claude": {
+    "mode": "plan-execute",
+    "plannerModel": "opus",
+    "plannerEffort": "high",
+    "executorModel": "sonnet",
+    "executorEffort": "high"
+  },
+  "codex": {
+    "mode": "plan-execute",
+    "plannerModel": "gpt-6.3-astra",
+    "plannerEffort": "xhigh",
+    "executorModel": "gpt-6.2-sol",
+    "executorEffort": "high"
+  },
+  "agy": {
+    "mode": "direct",
+    "plannerModel": "gemini-4-neon-xhigh",
+    "plannerEffort": "",
+    "executorModel": "gemini-4-neon-medium",
+    "executorEffort": ""
+  }
+}
