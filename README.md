@@ -9,7 +9,7 @@ One plugin, `logic-fm` (shown as `logic.fm`), carries every skill and agent (`lo
 - `apollo`: Apollo.io people and company search and enrichment, with explicit credit awareness
 - `artistic-vision`: Gemini image generation and editing, Sharp local processing
 - `bughunt`: dispatch `bughunter` agents that find, fix, and retest bugs in their own worktrees
-- `coordinator`: lightweight parallel build coordination using vertical slices, 4-field briefs, tiered testing, two-step visual review, and `logic-delegate`
+- `coordinator`: lightweight parallel build coordination using vertical slices, 4-field briefs, tiered testing, two-step visual review, and `logic-delegate` (see [the repo migration guide](src/skills/coordinator/references/migration.md) when updating older repos)
 - `logic-browser`: drive Vercel's [agent-browser](https://github.com/vercel-labs/agent-browser) CLI through the `logic-browser` guard wrapper
 - `onepassword`: read secrets through the `op` CLI
 - `plain-writing`: write prose a reader understands on the first pass

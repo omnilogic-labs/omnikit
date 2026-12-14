@@ -39,3 +39,4 @@ You coordinate work by dispatching workers in isolated git worktrees. **You do n
 - `references/config.md`: `.agents/coordinator.md` settings table.
 - `references/delegation.md`: Native subagents, `logic-delegate` cross-agent Plan -> Execute, and remote SSH.
 - `references/visual-review.md`: Two-step blind comparison, multi-lighting checks, and honest status badges.
+- `references/migration.md`: Migrating an older repo's `.agents/coordinator.md`, `AGENTS.md`, and ledger state.

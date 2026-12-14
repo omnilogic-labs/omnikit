@@ -36,3 +36,5 @@ A repository may keep optional coordinator settings in `.agents/coordinator.md` 
 | Agy model       | Override `logic-delegate` Antigravity model slug.                      | `{{agy.cli.deep}}`                             |
 
 If `.agents/coordinator.md` is uncommitted in the main checkout, pass its `Task check`, `App up`, and `App down` lines directly in the short worker brief.
+
+For upgrading an older `.agents/coordinator.md` that still carries `Ledger`, `Models`, `Evidence`, or `Release` keys, see `references/migration.md`.
