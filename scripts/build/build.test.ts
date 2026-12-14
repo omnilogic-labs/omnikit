@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +16,7 @@ import { HOSTS, HOST_NAMES, varsFor } from "./hosts";
 import { KITS, type Kit } from "./kits";
 import { detectOs, OS_NAMES, OS_TARGETS, type OsTarget } from "./os";
 import { filterFrontmatter, render, tomlString, type RenderError } from "./render";
+import { BASH } from "../../tests/bash";
 
 const FIX = join(import.meta.dir, "fixtures");
 const BUILD = join(import.meta.dir, "build.ts");
@@ -614,8 +615,15 @@ describe("build and check", () => {
     ]) {
       expect((await stat(join(out, p))).isFile()).toBe(true);
     }
-    const mode = (await stat(join(out, "dist/codex/skills/demo/scripts/run.sh"))).mode;
-    expect(mode & 0o111).not.toBe(0);
+    const script = "dist/codex/skills/demo/scripts/run.sh";
+    if (process.platform === "win32") {
+      // NTFS has no POSIX execute bits. Invoke the generated script as Git Bash users do.
+      const run = Bun.spawnSync([BASH, "-c", `./${script}`], { cwd: out });
+      expect(run.exitCode).toBe(0);
+      expect(run.stdout.toString()).toBe("demo\n");
+    } else {
+      expect((await stat(join(out, script))).mode & 0o111).not.toBe(0);
+    }
     const srcSh = await readFile(join(FIX, "src/skills/demo/scripts/run.sh"));
     expect((await readFile(join(out, "dist/agy/skills/demo/scripts/run.sh"))).equals(srcSh)).toBe(
       true
@@ -702,26 +710,41 @@ describe("portable root skills/", () => {
     expect(await build(join(FIX, "src"), out)).toEqual([]);
     const check = () =>
       Bun.spawnSync(["bun", BUILD, "--src", join(FIX, "src"), "--out", out, "--check"]);
+    const git = (...args: string[]) =>
+      expect(Bun.spawnSync(["git", "-C", out, ...args]).exitCode).toBe(0);
+    if (process.platform === "win32") git("init", "-q");
+    const setExecutable = async (path: string, executable: boolean) => {
+      // On Windows the committed executable mode lives in Git's index.
+      if (process.platform === "win32")
+        git("add", executable ? "--chmod=+x" : "--chmod=-x", "--", path);
+      else await chmod(join(out, path), executable ? 0o755 : 0o644);
+    };
     expect(check().exitCode).toBe(0);
     for (const p of ["skills/demo/scripts/run.sh", "plugins/logic-fm/skills/demo/scripts/run.sh"]) {
-      await chmod(join(out, p), 0o644);
+      await setExecutable(p, false);
       const res = check();
       expect(res.exitCode).toBe(1);
       expect(res.stdout.toString()).toContain(`${p} (executable bit missing`);
-      await chmod(join(out, p), 0o755);
+      await setExecutable(p, true);
     }
     expect(check().exitCode).toBe(0);
   });
 });
 
-describe("role prompts", () => {
-  const SRC = join(import.meta.dir, "..", "..", "src");
+const SRC = join(import.meta.dir, "..", "..", "src");
+
+describe("repository build", () => {
+  let result: Awaited<ReturnType<typeof compile>>;
+  // These assertions all inspect the same full build, which includes formatting every host's files.
+  beforeAll(async () => {
+    result = await compile(SRC);
+  }, 60_000);
   const text = (d: string | Uint8Array | undefined) =>
     d === undefined ? undefined : typeof d === "string" ? d : new TextDecoder().decode(d);
   const bodyOf = (agentMd: string) => agentMd.replace(/^---\n[\s\S]*?\n---\n+/, "");
 
-  test("the coordinator skill carries roles/<role>.md with each agent's rendered body", async () => {
-    const { out, errors } = await compile(SRC);
+  test("the coordinator skill carries roles/<role>.md with each agent's rendered body", () => {
+    const { out, errors } = result;
     expect(errors).toEqual([]);
     for (const role of ROLE_PROMPTS) {
       for (const h of HOST_NAMES) {
@@ -747,17 +770,41 @@ describe("role prompts", () => {
     expect(ROLE_PROMPTS).toEqual(["planner", "delegate", "reviewer"]);
   });
 
-  test("a Claude-only agent is not rendered for other hosts", async () => {
-    const { out, errors } = await compile(SRC);
+  test("a Claude-only agent is not rendered for other hosts", () => {
+    const { out, errors } = result;
     expect(errors).toEqual([]);
     expect(out.has(`${HOSTS.claude.root}/agents/external-runner.md`)).toBe(true);
     expect(out.has(`${HOSTS.codex.root}/agents/external-runner.toml`)).toBe(false);
     expect(out.has(`${HOSTS.agy.root}/agents/external-runner.md`)).toBe(false);
   });
+  test("the essentials kit: its skills, browser-buddy, the logic-browser wrapper, no setup script", () => {
+    const { out, errors } = result;
+    expect(errors).toEqual([]);
+    const root = "plugins/logic-fm-essentials/";
+    const top = new Set(
+      [...out.keys()]
+        .filter((k) => k.startsWith(root))
+        .map((k) => k.slice(root.length).split("/").slice(0, 2).join("/"))
+    );
+    expect([...top].sort()).toEqual([
+      "agents/browser-buddy.md",
+      "bin/logic-browser",
+      "skills/artistic-vision",
+      "skills/logic-browser",
+      "skills/plain-writing",
+    ]);
+    const kitText = [...out.entries()]
+      .filter(([k]) => k.startsWith(root) && k.endsWith(".md"))
+      .map(([, v]) => (typeof v.data === "string" ? v.data : new TextDecoder().decode(v.data)))
+      .join("\n");
+    expect(kitText).not.toContain("setup-browser-buddy");
+    expect(out.get(`${HOSTS.claude.root}/skills/logic-browser/SKILL.md`)!.data).toContain(
+      "setup-browser-buddy"
+    );
+  });
 });
 
 describe("kits", () => {
-  const SRC = join(import.meta.dir, "..", "..", "src");
   const kr = (text: string, kit?: string) =>
     render(text, {
       host: "claude",
@@ -814,31 +861,5 @@ describe("kits", () => {
   test("only this repo's src builds the kit table", () => {
     expect(kitsFor(SRC)).toBe(KITS);
     expect(kitsFor(join(FIX, "src"))).toEqual([]);
-  });
-
-  test("the essentials kit: its skills, browser-buddy, the logic-browser wrapper, no setup script", async () => {
-    const { out, errors } = await compile(SRC);
-    expect(errors).toEqual([]);
-    const root = "plugins/logic-fm-essentials/";
-    const top = new Set(
-      [...out.keys()]
-        .filter((k) => k.startsWith(root))
-        .map((k) => k.slice(root.length).split("/").slice(0, 2).join("/"))
-    );
-    expect([...top].sort()).toEqual([
-      "agents/browser-buddy.md",
-      "bin/logic-browser",
-      "skills/artistic-vision",
-      "skills/logic-browser",
-      "skills/plain-writing",
-    ]);
-    const kitText = [...out.entries()]
-      .filter(([k]) => k.startsWith(root) && k.endsWith(".md"))
-      .map(([, v]) => (typeof v.data === "string" ? v.data : new TextDecoder().decode(v.data)))
-      .join("\n");
-    expect(kitText).not.toContain("setup-browser-buddy");
-    expect(out.get(`${HOSTS.claude.root}/skills/logic-browser/SKILL.md`)!.data).toContain(
-      "setup-browser-buddy"
-    );
   });
 });

@@ -114,14 +114,20 @@ norm_email() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]'
 norm_linkedin() {
   local u
   u="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
-  u="${u#http://}"; u="${u#https://}"; u="${u#www.}"
-  u="${u%%\?*}"; u="${u%/}"
+  u="${u#http://}"
+  u="${u#https://}"
+  u="${u#www.}"
+  u="${u%%\?*}"
+  u="${u%/}"
   printf '%s' "$u"
 }
 norm_domain() {
   local d
   d="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
-  d="${d#http://}"; d="${d#https://}"; d="${d#www.}"; d="${d%%/*}"
+  d="${d#http://}"
+  d="${d#https://}"
+  d="${d#www.}"
+  d="${d%%/*}"
   printf '%s' "$d"
 }
 norm_name() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -s '[:space:]' ' ' | sed 's/^ //; s/ $//'; }
@@ -194,8 +200,8 @@ call() {
 
 # Credits consumed so far this cycle: "<lead> <direct_dial>".
 consumed() {
-  call POST /usage_stats/credit_usage_stats '{}' |
-    jq -r '[.credit_usage_stats.lead_credit.consumed // 0, .credit_usage_stats.direct_dial_credit.consumed // 0] | @tsv'
+  call POST /usage_stats/credit_usage_stats '{}' \
+    | jq -r '[.credit_usage_stats.lead_credit.consumed // 0, .credit_usage_stats.direct_dial_credit.consumed // 0] | @tsv'
 }
 
 # Wrap a spending call: show the ceiling, then the real usage afterwards.
@@ -281,10 +287,15 @@ case "$CMD" in
     if [ "${1:-}" = show ]; then
       k="${2:-}"
       need "cache show" "$k"
-      if [ -s "$CACHE/people/$k.json" ]; then id="$k"
-      elif [[ "$k" == *@* ]]; then id="$(index_get "email:$(norm_email "$k")" || true)"
-      elif [[ "$k" == *linkedin.com* ]]; then id="$(index_get "linkedin:$(norm_linkedin "$k")" || true)"
-      elif [ -s "$CACHE/orgs/$(norm_domain "$k").json" ]; then jq . "$CACHE/orgs/$(norm_domain "$k").json"; exit 0
+      if [ -s "$CACHE/people/$k.json" ]; then
+        id="$k"
+      elif [[ "$k" == *@* ]]; then
+        id="$(index_get "email:$(norm_email "$k")" || true)"
+      elif [[ "$k" == *linkedin.com* ]]; then
+        id="$(index_get "linkedin:$(norm_linkedin "$k")" || true)"
+      elif [ -s "$CACHE/orgs/$(norm_domain "$k").json" ]; then
+        jq . "$CACHE/orgs/$(norm_domain "$k").json"
+        exit 0
       fi
       [ -n "${id:-}" ] && [ -s "$CACHE/people/$id.json" ] || die "not in cache: $k"
       jq . "$CACHE/people/$id.json"
@@ -314,18 +325,62 @@ case "$CMD" in
     setn per_page 25
     while [ $# -gt 0 ]; do
       case "$1" in
-        --title) need "$1" "$2"; push person_titles "$2"; shift ;;
+        --title)
+          need "$1" "$2"
+          push person_titles "$2"
+          shift
+          ;;
         --exact-titles) setn include_similar_titles false ;;
-        --not-title) need "$1" "$2"; push person_not_titles "$2"; shift ;;
-        --seniority) need "$1" "$2"; push person_seniorities "$2"; shift ;;
-        --location) need "$1" "$2"; push person_locations "$2"; shift ;;
-        --domain) need "$1" "$2"; push q_organization_domains_list "$2"; shift ;;
-        --org-location) need "$1" "$2"; push organization_locations "$2"; shift ;;
-        --employees) need "$1" "$2"; push organization_num_employees_ranges "$2"; shift ;;
-        --keywords) need "$1" "$2"; setv q_keywords "$2"; shift ;;
-        --name) need "$1" "$2"; setv q_person_name "$2"; shift ;;
-        --page) need "$1" "$2"; setn page "$2"; shift ;;
-        --per-page) need "$1" "$2"; setn per_page "$2"; shift ;;
+        --not-title)
+          need "$1" "$2"
+          push person_not_titles "$2"
+          shift
+          ;;
+        --seniority)
+          need "$1" "$2"
+          push person_seniorities "$2"
+          shift
+          ;;
+        --location)
+          need "$1" "$2"
+          push person_locations "$2"
+          shift
+          ;;
+        --domain)
+          need "$1" "$2"
+          push q_organization_domains_list "$2"
+          shift
+          ;;
+        --org-location)
+          need "$1" "$2"
+          push organization_locations "$2"
+          shift
+          ;;
+        --employees)
+          need "$1" "$2"
+          push organization_num_employees_ranges "$2"
+          shift
+          ;;
+        --keywords)
+          need "$1" "$2"
+          setv q_keywords "$2"
+          shift
+          ;;
+        --name)
+          need "$1" "$2"
+          setv q_person_name "$2"
+          shift
+          ;;
+        --page)
+          need "$1" "$2"
+          setn page "$2"
+          shift
+          ;;
+        --per-page)
+          need "$1" "$2"
+          setn per_page "$2"
+          shift
+          ;;
         *) die "people: unknown option $1" ;;
       esac
       shift
@@ -352,18 +407,46 @@ case "$CMD" in
     REVEAL='{}'
     while [ $# -gt 0 ]; do
       case "$1" in
-        --email) need "$1" "$2"; ONE="$(jq -c --arg v "$2" '.email = $v' <<< "$ONE")"; shift ;;
-        --linkedin) need "$1" "$2"; ONE="$(jq -c --arg v "$2" '.linkedin_url = $v' <<< "$ONE")"; shift ;;
-        --name) need "$1" "$2"; ONE="$(jq -c --arg v "$2" '.name = $v' <<< "$ONE")"; shift ;;
-        --domain) need "$1" "$2"; ONE="$(jq -c --arg v "$2" '.domain = $v' <<< "$ONE")"; shift ;;
-        --company) need "$1" "$2"; ONE="$(jq -c --arg v "$2" '.organization_name = $v' <<< "$ONE")"; shift ;;
-        --personal-email) PERSONAL=true; REVEAL="$(jq -c '.reveal_personal_emails = true' <<< "$REVEAL")" ;;
+        --email)
+          need "$1" "$2"
+          ONE="$(jq -c --arg v "$2" '.email = $v' <<< "$ONE")"
+          shift
+          ;;
+        --linkedin)
+          need "$1" "$2"
+          ONE="$(jq -c --arg v "$2" '.linkedin_url = $v' <<< "$ONE")"
+          shift
+          ;;
+        --name)
+          need "$1" "$2"
+          ONE="$(jq -c --arg v "$2" '.name = $v' <<< "$ONE")"
+          shift
+          ;;
+        --domain)
+          need "$1" "$2"
+          ONE="$(jq -c --arg v "$2" '.domain = $v' <<< "$ONE")"
+          shift
+          ;;
+        --company)
+          need "$1" "$2"
+          ONE="$(jq -c --arg v "$2" '.organization_name = $v' <<< "$ONE")"
+          shift
+          ;;
+        --personal-email)
+          PERSONAL=true
+          REVEAL="$(jq -c '.reveal_personal_emails = true' <<< "$REVEAL")"
+          ;;
         --phone) REVEAL="$(jq -c '.reveal_phone_number = true' <<< "$REVEAL")" ;;
-        --webhook) need "$1" "$2"; REVEAL="$(jq -c --arg v "$2" '.webhook_url = $v' <<< "$REVEAL")"; shift ;;
+        --webhook)
+          need "$1" "$2"
+          REVEAL="$(jq -c --arg v "$2" '.webhook_url = $v' <<< "$REVEAL")"
+          shift
+          ;;
         -) while IFS= read -r line; do
-             line="${line%%$'\t'*}"; line="${line//[[:space:]]/}"
-             [ -n "$line" ] && [ "$line" != id ] && IDS+=("$line")
-           done ;;
+          line="${line%%$'\t'*}"
+          line="${line//[[:space:]]/}"
+          [ -n "$line" ] && [ "$line" != id ] && IDS+=("$line")
+        done ;;
         --*) die "enrich: unknown option $1" ;;
         *) IDS+=("$1") ;;
       esac
@@ -380,8 +463,10 @@ case "$CMD" in
 
     # Lookup keys for the single --email/--linkedin/--name person, strongest first.
     if [ "$ONE" != '{}' ]; then
-      v="$(jq -r '.email // empty' <<< "$ONE")"; [ -n "$v" ] && ONEKEYS+=("email:$(norm_email "$v")")
-      v="$(jq -r '.linkedin_url // empty' <<< "$ONE")"; [ -n "$v" ] && ONEKEYS+=("linkedin:$(norm_linkedin "$v")")
+      v="$(jq -r '.email // empty' <<< "$ONE")"
+      [ -n "$v" ] && ONEKEYS+=("email:$(norm_email "$v")")
+      v="$(jq -r '.linkedin_url // empty' <<< "$ONE")"
+      [ -n "$v" ] && ONEKEYS+=("linkedin:$(norm_linkedin "$v")")
       v="$(jq -r '.name // empty' <<< "$ONE")"
       d="$(jq -r '.domain // empty' <<< "$ONE")"
       [ -n "$v" ] && [ -n "$d" ] && ONEKEYS+=("name:$(norm_name "$v")|$(norm_domain "$d")")
@@ -392,8 +477,12 @@ case "$CMD" in
     TODO=()      # detail objects to send
     TODO_KEYS=() # extra index key per detail (for the single lookup), or ""
     for id in "${IDS[@]}"; do
-      if p="$(person_get "$id")"; then HITS="$(jq -c --argjson p "$p" '. + [$p]' <<< "$HITS")"
-      else TODO+=("$(jq -cn --arg v "$id" '{id: $v}')"); TODO_KEYS+=(""); fi
+      if p="$(person_get "$id")"; then
+        HITS="$(jq -c --argjson p "$p" '. + [$p]' <<< "$HITS")"
+      else
+        TODO+=("$(jq -cn --arg v "$id" '{id: $v}')")
+        TODO_KEYS+=("")
+      fi
     done
     if [ "$ONE" != '{}' ]; then
       hit=""
@@ -401,11 +490,15 @@ case "$CMD" in
         id="$(index_get "$k" || true)"
         [ -n "$id" ] && hit="$(person_get "$id" || true)" && [ -n "$hit" ] && break
       done
-      if [ -n "$hit" ]; then HITS="$(jq -c --argjson p "$hit" '. + [$p]' <<< "$HITS")"
-      else TODO+=("$ONE"); TODO_KEYS+=("$(printf '%s\n' "${ONEKEYS[@]}")"); fi
+      if [ -n "$hit" ]; then
+        HITS="$(jq -c --argjson p "$hit" '. + [$p]' <<< "$HITS")"
+      else
+        TODO+=("$ONE")
+        TODO_KEYS+=("$(printf '%s\n' "${ONEKEYS[@]}")")
+      fi
     fi
-    [ "$(jq length <<< "$HITS")" -gt 0 ] || [ "${#TODO[@]}" -gt 0 ] ||
-      die "enrich: give person ids, '-' for stdin, or --email/--linkedin/--name with --domain."
+    [ "$(jq length <<< "$HITS")" -gt 0 ] || [ "${#TODO[@]}" -gt 0 ] \
+      || die "enrich: give person ids, '-' for stdin, or --email/--linkedin/--name with --domain."
     nh="$(jq length <<< "$HITS")"
     [ "$nh" -gt 0 ] && echo "apollo: $nh from cache, 0 credits." >&2
 
@@ -480,12 +573,36 @@ case "$CMD" in
     setn per_page 25
     while [ $# -gt 0 ]; do
       case "$1" in
-        --domain) need "$1" "$2"; push q_organization_domains_list "$2"; shift ;;
-        --org-location | --location) need "$1" "$2"; push organization_locations "$2"; shift ;;
-        --employees) need "$1" "$2"; push organization_num_employees_ranges "$2"; shift ;;
-        --keywords) need "$1" "$2"; setv q_organization_name "$2"; shift ;;
-        --page) need "$1" "$2"; setn page "$2"; shift ;;
-        --per-page) need "$1" "$2"; setn per_page "$2"; shift ;;
+        --domain)
+          need "$1" "$2"
+          push q_organization_domains_list "$2"
+          shift
+          ;;
+        --org-location | --location)
+          need "$1" "$2"
+          push organization_locations "$2"
+          shift
+          ;;
+        --employees)
+          need "$1" "$2"
+          push organization_num_employees_ranges "$2"
+          shift
+          ;;
+        --keywords)
+          need "$1" "$2"
+          setv q_organization_name "$2"
+          shift
+          ;;
+        --page)
+          need "$1" "$2"
+          setn page "$2"
+          shift
+          ;;
+        --per-page)
+          need "$1" "$2"
+          setn per_page "$2"
+          shift
+          ;;
         *) die "companies: unknown option $1" ;;
       esac
       shift

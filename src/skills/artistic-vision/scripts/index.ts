@@ -22,6 +22,7 @@ import { registerKey } from "./key";
 import { registerDiff } from "./diff";
 import { registerBatch } from "./batch";
 import { registerModels } from "./models";
+import { registerMask } from "./mask";
 
 // Sharp-powered (local, no API)
 import { registerInfo } from "./info";
@@ -32,6 +33,7 @@ import { registerPalette } from "./palette";
 import { registerOptimize } from "./optimize";
 import { registerSheet } from "./sheet";
 import { registerConvert } from "./convert";
+import { registerMaskUi } from "./mask-ui";
 
 const program = new Command()
   .name("art")
@@ -51,6 +53,7 @@ registerKey(program);
 registerDiff(program);
 registerBatch(program);
 registerModels(program);
+registerMask(program);
 
 // Sharp-powered (local, no API)
 registerInfo(program);
@@ -61,5 +64,9 @@ registerPalette(program);
 registerOptimize(program);
 registerSheet(program);
 registerConvert(program);
+registerMaskUi(program);
 
-program.parse();
+program.parseAsync().catch((error: Error) => {
+  console.error(`art: ${error.message}`);
+  process.exitCode = 1;
+});

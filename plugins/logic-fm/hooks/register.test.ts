@@ -327,12 +327,19 @@ test("a running job's stream is parsed only while someone looks at it", async ($
     session
       .appended()
       .filter((r) => r.agentId === RUNNER.agentId)
-      .map((r) => r.message as { type: string; name?: string; content: { text: string }[] });
+      .map(({ message }) => {
+        const block = message.content[0];
+        return {
+          type: message.type,
+          name: "name" in message ? message.name : undefined,
+          text: block && "text" in block && typeof block.text === "string" ? block.text : "",
+        };
+      });
   expect(notices()).toHaveLength(1);
   expect(notices()[0]?.type).toBe("system");
   expect(notices()[0]?.name).toBe("logic-fm.worker");
-  expect(notices()[0]?.content[0]?.text).toContain("said: Reading the plan.");
-  expect(notices()[0]?.content[0]?.text).toContain("running: cargo test");
+  expect(notices()[0]?.text).toContain("said: Reading the plan.");
+  expect(notices()[0]?.text).toContain("running: cargo test");
 
   // Only new lines are read, from the saved offset; a quiet tick adds nothing.
   w.files.set(stream, CODEX_LINES.join("\n") + "\n");
@@ -341,7 +348,7 @@ test("a running job's stream is parsed only while someone looks at it", async ($
   await clock.advance(1_000);
   await clock.settle();
   expect(notices()).toHaveLength(2);
-  const second = notices()[1]?.content[0]?.text ?? "";
+  const second = notices()[1]?.text ?? "";
   expect(second).toContain("said: Tests pass.");
   expect(second).not.toContain("Reading the plan.");
   const offsets = w.reads.filter((r) => r.as === "bytes").map((r) => r.offset);

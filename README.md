@@ -84,7 +84,7 @@ Agents start Codex and agy only through `logic-codex` and `logic-agy` (in `plugi
 ## Verify
 
 ```bash
-bun run verify       # install.sh --check, Claude Code plugin state and init event, skill links
+bun run verify       # check the installation (in a disposable profile from a linked worktree)
 bun run verify:ask   # the same, plus one model query each to claude, codex, and agy
 ```
 

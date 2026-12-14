@@ -1,8 +1,12 @@
 // Runs logic-wt through a symlink (as install.sh links it) in a throwaway repo.
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join, normalize } from "node:path";
+import { shellCommand } from "./bash";
+
+// As in wt.test.ts, each worktree scenario runs several real Git and shell processes.
+if (process.platform === "win32") setDefaultTimeout(120_000);
 
 const SCRIPT = join(import.meta.dir, "../plugins/logic-fm/bin/logic-wt");
 
@@ -15,7 +19,7 @@ function sh(cmd: string[], cwd = repo) {
     cwd,
     env: {
       ...process.env,
-      PATH: `${bin}:${process.env.PATH}`,
+      PATH: [bin, process.env.PATH].join(delimiter),
       GIT_AUTHOR_NAME: "t",
       GIT_AUTHOR_EMAIL: "t@t",
       GIT_COMMITTER_NAME: "t",
@@ -24,7 +28,7 @@ function sh(cmd: string[], cwd = repo) {
   });
   return { code: r.exitCode, out: r.stdout.toString().trim(), err: r.stderr.toString() };
 }
-const wt = (...args: string[]) => sh(["logic-wt", ...args]);
+const wt = (...args: string[]) => sh(shellCommand("logic-wt", ...args));
 const git = (...args: string[]) => sh(["git", ...args]).out;
 
 function commit(dir: string, file: string, text: string) {
@@ -53,7 +57,7 @@ test("no arguments prints usage through a symlink", () => {
 
 test("defaults: create, list, land by fast-forward, remove", () => {
   const p = wt("create", "one").out;
-  expect(p).toBe(join(root, "repo-worktrees", "one"));
+  expect(normalize(p)).toBe(join(root, "repo-worktrees", "one"));
   expect(sh(["git", "branch", "--show-current"], p).out).toBe("wave/one");
   commit(p, "b", "2\n");
   expect(wt("list").out.split("\t").slice(0, 4)).toEqual(["one", "wave/one", "clean", "1"]);
@@ -72,7 +76,7 @@ test("config sets root and prefix; land rebases onto a moved base", () => {
   );
   writeFileSync(join(repo, ".git/info/exclude"), ".agents/\n");
   const p = wt("create", "two").out;
-  expect(p).toBe(join(root, "wts", "two"));
+  expect(normalize(p)).toBe(join(root, "wts", "two"));
   commit(p, "c", "3\n");
   commit(repo, "d", "4\n");
   expect(wt("land", "two").code).toBe(0);

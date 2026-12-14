@@ -733,20 +733,29 @@ export async function build(
   return [];
 }
 
-/** True when the file at rel (under dir) is executable. Windows asks git, which keeps the bit. */
-async function isExecutable(dir: string, rel: string): Promise<boolean> {
-  if (platform() === "win32") {
-    const p = Bun.spawnSync(["git", "-C", dir, "ls-files", "-s", "--", rel]);
-    const mode = p.stdout.toString().split(/\s/)[0];
-    if (mode === "100755") return true;
-    if (mode === "100644") return false;
-    // Not tracked (the --check build in a temp dir). Windows stat never reports an exec bit,
-    // so use the repo's rule instead: a file is executable exactly when it starts with "#!".
-    const head = await readFile(join(dir, rel)).catch(() => null);
-    return head !== null && head[0] === 0x23 && head[1] === 0x21;
+/** A Windows checkout keeps executable modes in the Git index, not in stat. */
+function indexModes(dir: string) {
+  if (platform() !== "win32") return null;
+  const modes = new Map<string, boolean>();
+  const index = Bun.spawnSync(["git", "-C", dir, "ls-files", "-s", "-z", "--", "."]);
+  for (const entry of index.stdout.toString().split("\0")) {
+    const tab = entry.indexOf("\t");
+    if (entry.startsWith("100644 ") || entry.startsWith("100755 ")) {
+      modes.set(entry.slice(tab + 1), entry.startsWith("100755 "));
+    }
   }
-  const s = await stat(join(dir, rel));
-  return (s.mode & 0o111) !== 0;
+  return modes;
+}
+
+async function isExecutable(
+  dir: string,
+  rel: string,
+  data: Buffer,
+  modes: Map<string, boolean> | null
+) {
+  // Untracked build output on Windows follows the repository's shebang convention.
+  if (modes) return modes.get(rel) ?? (data[0] === 0x23 && data[1] === 0x21);
+  return ((await stat(join(dir, rel))).mode & 0o111) !== 0;
 }
 
 /**
@@ -759,6 +768,8 @@ export async function diffCommittedTrees(
   kits: readonly Kit[] = KITS
 ): Promise<string[]> {
   const diffs: string[] = [];
+  const builtModes = indexModes(builtDir);
+  const committedModes = indexModes(committedDir);
   for (const sub of committedDirs(kits)) {
     const a = join(builtDir, sub);
     const b = join(committedDir, sub);
@@ -774,8 +785,8 @@ export async function diffCommittedTrees(
       else if (!x.equals(y)) diffs.push(`${path} (differs; run bun run build)`);
       else {
         const [ex, ey] = await Promise.all([
-          isExecutable(builtDir, path),
-          isExecutable(committedDir, path),
+          isExecutable(builtDir, path, x, builtModes),
+          isExecutable(committedDir, path, y, committedModes),
         ]);
         if (ex !== ey) {
           diffs.push(`${path} (executable bit ${ey ? "set" : "missing"}; run bun run build)`);

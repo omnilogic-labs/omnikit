@@ -11,14 +11,13 @@ import { IMAGE_MODELS, imageShapeError, type ImageModel } from "./models";
 
 export { Background, type ImageConfig, type Part };
 
-export function getGoogleAI(apiVersion?: string): GoogleGenAI {
+export function getGoogleAI(apiVersion?: string, timeout?: number): GoogleGenAI {
   // GEMINI_API_KEY is the current name; GOOGLE_API_KEY kept as a fallback.
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-  if (!apiKey) {
-    console.error("Missing required environment variable: GEMINI_API_KEY");
-    process.exit(1);
-  }
-  return new GoogleGenAI(apiVersion ? { apiKey, httpOptions: { apiVersion } } : { apiKey });
+  if (!apiKey) throw new Error("Missing required environment variable: GEMINI_API_KEY");
+  return new GoogleGenAI(
+    apiVersion ? { apiKey, httpOptions: { apiVersion, timeout } } : { apiKey }
+  );
 }
 
 /**
@@ -83,10 +82,7 @@ export interface ImageShapeOpts {
  */
 export function buildImageConfig(opts: ImageShapeOpts, model: ImageModel): ImageConfig | undefined {
   const error = imageShapeError(model, opts);
-  if (error) {
-    console.error(error);
-    process.exit(1);
-  }
+  if (error) throw new Error(error);
   const config: ImageConfig = {};
   if (opts.aspect !== undefined) config.aspectRatio = opts.aspect;
   if (opts.size !== undefined) config.imageSize = opts.size;

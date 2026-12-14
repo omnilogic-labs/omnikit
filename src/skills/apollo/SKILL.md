@@ -12,14 +12,14 @@ description: >-
 
 Apollo charges by endpoint, not by tool. The rule: **search free, then enrich only the people the owner actually wants.**
 
-| Command | Cost |
-|---|---|
-| `apollo credits` | 0 |
-| `apollo people ...` (search) | 0, but no emails or phones, and last names are masked |
-| `apollo enrich --spend ...` | 1 lead credit per matched person; 0 when there is no match |
+| Command                                       | Cost                                                              |
+| --------------------------------------------- | ----------------------------------------------------------------- |
+| `apollo credits`                              | 0                                                                 |
+| `apollo people ...` (search)                  | 0, but no emails or phones, and last names are masked             |
+| `apollo enrich --spend ...`                   | 1 lead credit per matched person; 0 when there is no match        |
 | `apollo enrich --spend --phone --webhook URL` | up to 9 per person (8 more per mobile number). Avoid unless asked |
-| `apollo org --spend <domain>` | 1 per company |
-| `apollo companies --spend ...` | 1 per page of up to 100 |
+| `apollo org --spend <domain>`                 | 1 per company                                                     |
+| `apollo companies --spend ...`                | 1 per page of up to 100                                           |
 
 Every paid command refuses to run without `--spend`, prints the most it can cost, and afterwards reports what Apollo counted as used. Cached answers cost nothing, so a command whose answers are all cached runs without `--spend`. Before a paid run of more than about 25 credits, tell the owner the ceiling and get a yes. Never add `--phone` or `--personal-email` unless the owner asked for phones or personal emails.
 
@@ -59,6 +59,7 @@ A master API key covers every endpoint. A narrower key returns 403 on endpoints 
    ```
 
    Output is TSV: `id name title company has_email direct_phone cached`. Skip rows with `has_email false` before enriching: they will usually cost a credit and return no email. Rows with `cached true` are free to enrich again.
+
 3. Enrich the chosen ids (10 per API call, batched for you):
 
    ```bash
@@ -67,6 +68,7 @@ A master API key covers every endpoint. A narrower key returns 403 on endpoints 
    ```
 
    Output is TSV: `id name title company email email_status linkedin location`. Treat `email_status` other than `verified` as a guess.
+
 4. Enrich one person you already know about without searching:
 
    ```bash

@@ -4,7 +4,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { AddressError, resolve, type Target } from "./address";
-import { wakeCodex } from "./codex";
+import { WAKE_BUDGET_MS, wakeCodex } from "./codex";
 import { whoAmI, type Me } from "./identity";
 import { display, OWNER, paths } from "./paths";
 import { listAgents, prune, setAlias } from "./registry";
@@ -86,13 +86,23 @@ async function bodyOf(words: string[]): Promise<string> {
   return body;
 }
 
-async function sendTo(me: Me, targets: Target[], body: string, thread?: string): Promise<Rec[]> {
+async function sendTo(
+  me: Me,
+  targets: Target[],
+  body: string,
+  deadline: number,
+  thread?: string
+): Promise<Rec[]> {
   const recs = targets.map((t) => makeRecord(me.name, t.name, body, thread));
   append(recs);
   // An idle Codex session with its TUI open takes no turn, so no hook would
   // hand it the mail until someone types: queue the mail as its next prompt.
   await Promise.all(
-    targets.map((t, i) => (t.entry?.tool === "codex" ? wakeCodex(t.entry, recs[i]) : null))
+    targets.map((t, i) =>
+      t.entry?.tool === "codex" && Date.now() < deadline
+        ? wakeCodex(t.entry, recs[i], deadline - Date.now())
+        : null
+    )
   );
   return recs;
 }
@@ -153,12 +163,15 @@ async function run(argv: string[], o: Out): Promise<number> {
 
   if (cmd === "send" || cmd === "reply") {
     if (body.length === 0) throw new Usage(`${cmd} needs text, or - to read stdin`);
+    const text = await bodyOf(body);
+    // Process discovery is part of the wake budget. A slow local process
+    // table must not be followed by another full budget waiting for queue.
+    const deadline = Date.now() + WAKE_BUDGET_MS;
     const entries = prune();
     const me = whoAmI(opts.as, entries);
-    const text = await bodyOf(body);
     if (cmd === "send") {
       const r = resolve(pos[1], entries, me.name);
-      const recs = await sendTo(me, r.targets, text);
+      const recs = await sendTo(me, r.targets, text, deadline);
       reportSent(o, opts, recs, r.targets, r.label);
       return 0;
     }
@@ -171,7 +184,7 @@ async function run(argv: string[], o: Out): Promise<number> {
       live: orig.from === OWNER || !!entry?.live,
       entry,
     };
-    const recs = await sendTo(me, [target], text, orig.thread || orig.id);
+    const recs = await sendTo(me, [target], text, deadline, orig.thread || orig.id);
     reportSent(o, opts, recs, [target], display(orig.from));
     return 0;
   }

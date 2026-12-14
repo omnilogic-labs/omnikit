@@ -14,7 +14,7 @@
 // takes too long, the mark is undone and the hooks deliver it on the next turn.
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, posix } from "node:path";
 import { localHost } from "./paths";
 import { isAlive, procInfo } from "./proc";
 import type { Entry } from "./registry";
@@ -70,7 +70,7 @@ export function codexHome(env: NodeJS.ProcessEnv = process.env): string {
 }
 
 export const controlSocket = (home: string) =>
-  join(home, "app-server-control", "app-server-control.sock");
+  posix.join(home, "app-server-control", "app-server-control.sock");
 
 const base = (s: string) => basename(s).replace(/\.(exe|js|mjs|cjs)$/i, "");
 

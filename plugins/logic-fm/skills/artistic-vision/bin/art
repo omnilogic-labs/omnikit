@@ -84,6 +84,14 @@ missing_deps() {
 PLUGIN_ROOT="$(plugin_root)" || die "could not locate the plugin package.json above $BIN_DIR"
 SCRIPTS_DIR="$(cd "$SCRIPTS_DIR" && pwd)"
 
+# Native Windows Bun needs drive-letter paths, not Git Bash mount paths.
+BUN_ENTRY="$ENTRY"
+BUN_PLUGIN_ROOT="$PLUGIN_ROOT"
+if command -v cygpath > /dev/null 2>&1; then
+  BUN_ENTRY="$(cygpath -m "$ENTRY")"
+  BUN_PLUGIN_ROOT="$(cygpath -m "$PLUGIN_ROOT")"
+fi
+
 DEPS="$(declared_deps "$PLUGIN_ROOT/package.json")"
 MISSING="$(missing_deps $DEPS)"
 
@@ -107,17 +115,17 @@ if [ -n "$MISSING" ]; then
   if [ -n "$MISSING" ]; then
     echo "art: installing runtime dependencies into $PLUGIN_ROOT (first run only)" >&2
     echo "art: missing $(echo $MISSING | tr '\n' ' ')" >&2
-    if ! bun install --cwd "$PLUGIN_ROOT" 1>&2; then
+    if ! bun install --cwd "$BUN_PLUGIN_ROOT" 1>&2; then
       die "dependency install failed. Run it by hand and re-try:
-  bun install --cwd \"$PLUGIN_ROOT\""
+  bun install --cwd \"$BUN_PLUGIN_ROOT\""
     fi
     MISSING="$(missing_deps $DEPS)"
     [ -z "$MISSING" ] || die "still missing after install: $(echo $MISSING | tr '\n' ' ').
-  Run it by hand and re-try: bun install --cwd \"$PLUGIN_ROOT\""
+  Run it by hand and re-try: bun install --cwd \"$BUN_PLUGIN_ROOT\""
   fi
 
   rmdir "$LOCK" 2> /dev/null || true
   trap - EXIT
 fi
 
-exec bun "$ENTRY" "$@"
+exec bun "$BUN_ENTRY" "$@"

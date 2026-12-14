@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BASH, shellCommand } from "./bash";
 
 const SCRIPT = join(import.meta.dir, "../plugins/logic-fm/bin/logic-browser");
 const BATCH = ["batch", "--bail", "--omit-command"];
@@ -46,7 +47,8 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 function run(args: string[], extra: Record<string, string> = {}, shell: string[] = []) {
-  const r = Bun.spawnSync([...shell, join(root, "bin/logic-browser"), ...args], {
+  const command = [...shell, join(root, "bin/logic-browser"), ...args];
+  const r = Bun.spawnSync(shellCommand(...command), {
     cwd: root,
     env: { ...process.env, FAKE_LOG: log, TMPDIR: root, ...extra },
   });
@@ -62,35 +64,31 @@ function run(args: string[], extra: Record<string, string> = {}, shell: string[]
   };
 }
 
-test("fill-env sends the key's value on stdin, never as an argument or in the output", () => {
-  const cases: [string, string, string][] = [
-    ['ADMIN_PASSWORD="s3cret pass"\n', "ADMIN_PASSWORD", "s3cret pass"],
-    ["ADMIN_PASSWORD='it\"s=ok\\now'\n", "ADMIN_PASSWORD", 'it"s=ok\\now'],
-    ["ADMIN_EMAIL=admin@example.com   # the seeded admin\n", "ADMIN_EMAIL", "admin@example.com"],
-    ['export  TOKEN = "a b"  # note\r\n', "TOKEN", "a b"],
-    ["PW=first\nOTHER=x\nPW=--last#1\n", "PW", "--last#1"],
-    ["PWX=wrong\n  PW=right", "PW", "right"],
-    ["URL=postgres://u:p@h/db?x=1&y='2'\r\n", "URL", "postgres://u:p@h/db?x=1&y='2'"],
-    ['PW="tab\there $HOME `id` é✓"\n', "PW", "tab\there $HOME `id` é✓"],
-  ];
-  for (const [file, key, value] of cases) {
-    rmSync(log, { force: true });
-    rmSync(log + ".stdin", { force: true });
-    writeFileSync(env, file);
-    const r = run(["fill-env", "@e6", env, key]);
-    expect({ file, code: r.code, argv: r.argv, sent: r.sent }).toEqual({
-      file,
-      code: 0,
-      argv: ["--headed", "false", ...BATCH],
-      sent: [["fill", "@e6", value]],
-    });
-    expect(r.out + r.err).not.toContain(value);
-  }
+const envCases: [string, string, string][] = [
+  ['ADMIN_PASSWORD="s3cret pass"\n', "ADMIN_PASSWORD", "s3cret pass"],
+  ["ADMIN_PASSWORD='it\"s=ok\\now'\n", "ADMIN_PASSWORD", 'it"s=ok\\now'],
+  ["ADMIN_EMAIL=admin@example.com   # the seeded admin\n", "ADMIN_EMAIL", "admin@example.com"],
+  ['export  TOKEN = "a b"  # note\r\n', "TOKEN", "a b"],
+  ["PW=first\nOTHER=x\nPW=--last#1\n", "PW", "--last#1"],
+  ["PWX=wrong\n  PW=right", "PW", "right"],
+  ["URL=postgres://u:p@h/db?x=1&y='2'\r\n", "URL", "postgres://u:p@h/db?x=1&y='2'"],
+  ['PW="tab\there $HOME `id` é✓"\n', "PW", "tab\there $HOME `id` é✓"],
+];
+test.each(envCases)("fill-env case %# sends the value only on stdin", (file, key, value) => {
+  writeFileSync(env, file);
+  const r = run(["fill-env", "@e6", env, key]);
+  expect({ file, code: r.code, argv: r.argv, sent: r.sent }).toEqual({
+    file,
+    code: 0,
+    argv: ["--headed", "false", ...BATCH],
+    sent: [["fill", "@e6", value]],
+  });
+  expect(r.out + r.err).not.toContain(value);
 });
 
 test("fill-env keeps the value out of a shell trace", () => {
   writeFileSync(env, 'PW="tr4ce-canary"\n');
-  const traced = run(["fill-env", "@e6", env, "PW"], {}, ["bash", "-x"]);
+  const traced = run(["fill-env", "@e6", env, "PW"], {}, [BASH, "-x"]);
   expect(traced.sent).toEqual([["fill", "@e6", "tr4ce-canary"]]);
   // The shell did trace, up to the point where fill-env switches it off.
   expect(traced.err.startsWith("+ ")).toBe(true);

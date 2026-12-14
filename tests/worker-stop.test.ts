@@ -13,11 +13,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { BASH } from "./bash";
 
 const WINDOWS = process.platform === "win32";
-const BASH = WINDOWS
-  ? join(process.env.ProgramFiles ?? "C:/Program Files", "Git/bin/bash.exe")
-  : "bash";
 const PLUGIN = join(import.meta.dir, "../plugins/logic-fm");
 const RUN = join(PLUGIN, "hooks/run-worker.sh");
 const WATCH = join(PLUGIN, "hooks/watch-worker.sh");
@@ -45,7 +43,6 @@ let job: string;
 let cwd: string;
 let session: string | undefined;
 let runner: ReturnType<typeof launch> | undefined;
-
 function launch(path = native(job), env: Record<string, string> = {}) {
   return Bun.spawn([BASH, RUN, path], {
     env: {
@@ -85,6 +82,7 @@ beforeEach(() => {
     const child = Bun.spawn([process.execPath, "-e", \`
       process.on("SIGTERM", () => {});
       const { appendFileSync } = require("node:fs");
+      appendFileSync(process.env.HEARTBEAT, String(process.pid) + ".");
       setInterval(() => appendFileSync(process.env.HEARTBEAT, "."), 30);
     \`], { stdout: "ignore", stderr: "ignore" });
     console.log(JSON.stringify({ step_update: { step_index: 4, step_type: "agent_response", text_delta: "Last progress" } }));
@@ -109,7 +107,7 @@ afterEach(async () => {
 
 async function start(path?: string) {
   runner = launch(path);
-  await until(() => existsSync(join(root, "heartbeat")));
+  await until(() => (statSync(join(root, "heartbeat"), { throwIfNoEntry: false })?.size ?? 0) > 0);
   return runner;
 }
 
@@ -118,11 +116,18 @@ function signal(name: string) {
   command(BASH, "-c", 'kill -s "$1" "$2"', "_", name, pid);
 }
 
-async function stopped() {
-  const beat = join(root, "heartbeat");
-  const size = statSync(beat).size;
-  await Bun.sleep(250);
-  expect(statSync(beat).size).toBe(size);
+function stopped() {
+  const pid = Number(readFileSync(join(root, "heartbeat"), "utf8").split(".")[0]);
+  expect(pid).toBeGreaterThan(1);
+  if (WINDOWS) {
+    expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: "ESRCH" }));
+  } else {
+    // An orphan may remain as a zombie until init reaps it. It has already exited.
+    const status = Bun.spawnSync(["ps", "-p", String(pid), "-o", "stat="]);
+    expect(status.stderr.toString()).toBe("");
+    expect([0, 1]).toContain(status.exitCode);
+    expect(status.stdout.toString().trim()).toMatch(/^(Z.*)?$/);
+  }
 }
 
 test.each([
@@ -137,7 +142,7 @@ test.each([
     await p.exited;
     expect(readFileSync(join(job, "exit"), "utf8").trim()).toBe(String(code));
     expect((await new Response(p.stdout).text()).trim()).toBe(`(no final message; exit ${code})`);
-    await stopped();
+    stopped();
   }
 );
 
@@ -170,31 +175,35 @@ function checkout() {
 }
 
 for (const form of WINDOWS ? ["id", "drive", "slash"] : ["id", "directory"]) {
-  test(`stop by ${form} terminates the job and reports its dirty worktree`, async () => {
-    const head = checkout();
-    let arg = native(job);
-    if (form === "id") {
-      session = command(
-        BASH,
-        "-c",
-        'mkdir -p /tmp/logic-fm/workers && cd "$(mktemp -d /tmp/logic-fm/workers/stop-test.XXXXXXXX)" && { pwd -W 2>/dev/null || pwd; }'
+  test(
+    `stop by ${form} terminates the job and reports its dirty worktree`,
+    async () => {
+      const head = checkout();
+      let arg = native(job);
+      if (form === "id") {
+        session = command(
+          BASH,
+          "-c",
+          'mkdir -p /tmp/logic-fm/workers && cd "$(mktemp -d /tmp/logic-fm/workers/stop-test.XXXXXXXX)" && { pwd -W 2>/dev/null || pwd; }'
+        );
+        arg = id();
+        job = join(session, arg);
+        prepare();
+      } else if (form === "slash") {
+        arg = slash(job);
+        writeFileSync(join(job, "params"), `agy\n${slash(cwd)}\n20\n`);
+      }
+      const p = await start(form === "slash" ? slash(job) : native(job));
+      const result = command(BASH, STOP, arg);
+      expect(result).toContain(
+        `HEAD: ${head} base\nPushed: no, HEAD is on no remote branch\nUncommitted paths: 1\nDONE exit 143`
       );
-      arg = id();
-      job = join(session, arg);
-      prepare();
-    } else if (form === "slash") {
-      arg = slash(job);
-      writeFileSync(join(job, "params"), `agy\n${slash(cwd)}\n20\n`);
-    }
-    const p = await start(form === "slash" ? slash(job) : native(job));
-    const result = command(BASH, STOP, arg);
-    expect(result).toContain(
-      `HEAD: ${head} base\nPushed: no, HEAD is on no remote branch\nUncommitted paths: 1\nDONE exit 143`
-    );
-    expect(command(BASH, STOP, arg)).toBe(result);
-    await p.exited;
-    await stopped();
-  });
+      expect(command(BASH, STOP, arg)).toBe(result);
+      await p.exited;
+      stopped();
+    },
+    WINDOWS ? 30_000 : undefined
+  ); // Two complete stop reports each inspect the checkout.
 }
 
 test("Watch detects a killed runner and stop cleans up its orphaned group", async () => {
@@ -210,8 +219,8 @@ test("Watch detects a killed runner and stop cleans up its orphaned group", asyn
     `HEAD: ${head} base\nPushed: no, HEAD is on no remote branch\nUncommitted paths: 1\nSTALE: runner is gone`
   );
   expect(command(BASH, STOP, native(job))).toContain("DONE exit 143");
-  await stopped();
-});
+  stopped();
+}, 30_000); // Two Watch reports, a stop with checkout diagnostics, and observed child exit.
 
 test("stop preserves a naturally finished job", async () => {
   writeFileSync(join(job, "params"), `fake\n${native(cwd)}\n10\n`);
@@ -249,7 +258,7 @@ test("concurrent stop calls agree on the terminal status", async () => {
     expect(await new Response(call.stdout).text()).toContain("DONE exit 143");
   }
   await p.exited;
-  await stopped();
+  stopped();
 });
 
 test("stopping during group publication cannot leave an unrecorded worker running", async () => {
@@ -338,7 +347,9 @@ test("stop reports a branch's pushed commits, not only its uncommitted paths", a
   writeFileSync(join(job, "params"), `fake\n${native(cwd)}\n20\n`);
   writeFileSync(join(job, "task.txt"), "steps=30");
   runner = launch();
-  await until(() => statSync(join(job, "stream.jsonl"), { throwIfNoEntry: false })?.size !== 0);
+  await until(
+    () => (statSync(join(job, "stream.jsonl"), { throwIfNoEntry: false })?.size ?? 0) > 0
+  );
   git(cwd, "commit", "--allow-empty", "-qm", "the task's work");
   git(cwd, "push", "-qu", "origin", "task");
   const sha = git(cwd, "rev-parse", "HEAD");

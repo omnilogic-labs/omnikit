@@ -1,0 +1,15 @@
+#!/bin/bash
+set -e
+# Attach a second AWK rule to the real usage parser. NR counts every input
+# record and END records one total per actual invocation.
+for arg; do
+  case "$arg" in
+    */worker-usage.awk) exec "$WATCH_AWK" -f "$WATCH_PROBES/records.awk" "$@" ;;
+  esac
+done
+
+"$WATCH_AWK" "$@"
+if [[ $1 == -v && $2 == bytes=* ]]; then
+  if [ -f "$WATCH_JOB/exit-after-page" ]; then mv "$WATCH_JOB/exit-after-page" "$WATCH_JOB/exit"; fi
+  if [ -f "$WATCH_JOB/expire-after-page" ]; then kill -USR1 "$WATCH_PID"; fi
+fi

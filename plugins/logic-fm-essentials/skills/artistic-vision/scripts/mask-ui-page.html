@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="mask-ui-token" content="__MASK_UI_TOKEN__" />
+    <title>art mask-ui</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-badge">art mask-ui</span>
+          <span id="image-title" class="image-title">Loading image...</span>
+          <span id="image-dims" class="meta-pill"></span>
+          <span id="image-warn" class="warn-pill" hidden></span>
+        </div>
+
+        <div class="tool-group" role="toolbar" aria-label="Drawing tools">
+          <button
+            type="button"
+            class="tool-btn is-active"
+            data-tool="brush"
+            aria-pressed="true"
+            title="Brush (B). Hold Alt to erase."
+          >
+            <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+              <path
+                d="M14.5 2.5a2.1 2.1 0 0 1 3 3l-7.8 7.8-3.8.9.9-3.8 7.7-7.9zM4.5 14.5c1.1 0 2 .9 2 2 0 1.3-1.4 2-3.5 2 .7-.8.7-1.4.7-2 0-1.1.3-2 .8-2z"
+                fill="currentColor"
+              />
+            </svg>
+            <span>Brush</span>
+            <kbd>B</kbd>
+          </button>
+
+          <button
+            type="button"
+            class="tool-btn"
+            data-tool="erase"
+            aria-pressed="false"
+            title="Erase (E)"
+          >
+            <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+              <path
+                d="M11.6 3.4a2 2 0 0 1 2.8 0l2.2 2.2a2 2 0 0 1 0 2.8l-6.6 6.6H16v2H4.8l-1.9-1.9a2 2 0 0 1 0-2.8l8.7-8.9zM5.2 13.7l1.3 1.3h1.6l3.3-3.3-3.9-3.9-2.3 2.3a.5.5 0 0 0 0 .7l0 2.9z"
+                fill="currentColor"
+              />
+            </svg>
+            <span>Erase</span>
+            <kbd>E</kbd>
+          </button>
+
+          <button
+            type="button"
+            class="tool-btn"
+            data-tool="box"
+            aria-pressed="false"
+            title="Box select (R). Hold Alt to erase box."
+          >
+            <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+              <rect
+                x="3"
+                y="4"
+                width="14"
+                height="12"
+                rx="1.5"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-dasharray="3 2"
+              />
+            </svg>
+            <span>Box</span>
+            <kbd>R</kbd>
+          </button>
+
+          <button
+            type="button"
+            class="tool-btn"
+            data-tool="lasso"
+            aria-pressed="false"
+            title="Lasso select (L). Hold Alt to erase lasso."
+          >
+            <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+              <path
+                d="M4.5 9.5c0-3.3 2.8-5.5 6.2-5.5 3.1 0 5.3 1.8 5.3 4.4 0 2.7-2.4 4.8-5.7 4.8-1.5 0-2.8-.4-3.7-1.1l-1.5 2.4a1.5 1.5 0 1 1-1.3-.8l1.6-2.5c-.6-.5-.9-1.1-.9-1.7z"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+              />
+            </svg>
+            <span>Lasso</span>
+            <kbd>L</kbd>
+          </button>
+
+          <span class="tool-sep" aria-hidden="true"></span>
+
+          <button type="button" id="btn-undo" class="icon-btn" disabled title="Undo (Ctrl+Z)">
+            Undo
+          </button>
+          <button type="button" id="btn-redo" class="icon-btn" disabled title="Redo (Ctrl+Y)">
+            Redo
+          </button>
+          <button type="button" id="btn-invert" class="icon-btn" title="Invert active mask (I)">
+            Invert
+          </button>
+          <button type="button" id="btn-clear" class="icon-btn" title="Clear active mask">
+            Clear
+          </button>
+        </div>
+
+        <div class="view-group" aria-label="View controls">
+          <button
+            type="button"
+            id="btn-toggle-overlay"
+            class="icon-btn is-active"
+            aria-pressed="true"
+            title="Toggle mask overlay (V)"
+          >
+            Overlay
+          </button>
+          <button type="button" id="btn-zoom-out" class="icon-btn" title="Zoom out (-)">-</button>
+          <span id="zoom-readout" class="zoom-readout">100%</span>
+          <button type="button" id="btn-zoom-in" class="icon-btn" title="Zoom in (+)">+</button>
+          <button type="button" id="btn-zoom-fit" class="icon-btn" title="Fit to view (0)">
+            Fit
+          </button>
+          <button type="button" id="btn-zoom-100" class="icon-btn" title="Actual pixels (1)">
+            1:1
+          </button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section class="stage-wrap" id="stage-wrap" aria-label="Mask canvas workspace">
+          <div class="stage-inner" id="stage-inner">
+            <canvas id="stage-canvas" aria-label="Image mask painting canvas"></canvas>
+          </div>
+          <div class="stage-hint" id="stage-hint">
+            Drag to paint. Hold <kbd>Alt</kbd> to erase. Hold <kbd>Space</kbd> + drag to pan. Scroll
+            to zoom.
+          </div>
+        </section>
+
+        <aside class="sidebar" aria-label="Mask settings and edit instructions">
+          <div class="sidebar-scroll">
+            <section class="panel-section">
+              <h2 class="section-title">Brush &amp; Mask</h2>
+
+              <div class="control-row">
+                <div class="control-label">
+                  <label for="brush-size">Brush size</label>
+                  <span id="brush-size-val" class="mono-val">40 px</span>
+                </div>
+                <input type="range" id="brush-size" min="2" max="250" step="1" value="40" />
+                <p class="control-note">Use <kbd>[</kbd> and <kbd>]</kbd> to adjust brush size.</p>
+              </div>
+
+              <div class="control-row">
+                <div class="control-label">
+                  <label for="edge-expand">Feather / edge expand</label>
+                  <span id="edge-expand-val" class="mono-val">0 px</span>
+                </div>
+                <input type="range" id="edge-expand" min="0" max="40" step="1" value="0" />
+                <p class="control-note">
+                  Expands the active mask boundary outward before writing the binary PNG.
+                </p>
+              </div>
+
+              <div class="control-row">
+                <div class="control-label">
+                  <label for="overlay-opacity">Overlay opacity</label>
+                  <span id="overlay-opacity-val" class="mono-val">48%</span>
+                </div>
+                <input type="range" id="overlay-opacity" min="10" max="90" step="1" value="48" />
+              </div>
+            </section>
+
+            <section class="panel-section">
+              <div class="section-head">
+                <h2 class="section-title">Regions &amp; Instructions</h2>
+                <button type="button" id="btn-add-region" class="small-btn">+ Add region</button>
+              </div>
+
+              <div id="initial-mask-banner" class="info-banner" hidden></div>
+              <div id="regions-list" class="regions-list"></div>
+            </section>
+          </div>
+
+          <footer class="sidebar-footer">
+            <div id="form-error" class="form-error" role="alert" hidden></div>
+            <div id="output-preview" class="output-preview"></div>
+            <div class="footer-actions">
+              <button type="button" id="btn-cancel" class="secondary-btn">Cancel</button>
+              <button type="button" id="btn-submit" class="primary-btn">
+                Submit Mask &amp; Prompt
+              </button>
+            </div>
+          </footer>
+        </aside>
+      </main>
+    </div>
+
+    <div id="done-banner" class="done-overlay" role="dialog" aria-modal="true" hidden>
+      <div class="done-card">
+        <div id="done-badge" class="done-badge">Saved</div>
+        <h1 id="done-title">Mask and edit request saved</h1>
+        <p id="done-subtitle" class="done-subtitle">
+          You can close this browser tab and return to your terminal.
+        </p>
+        <pre id="done-details" class="done-details"></pre>
+      </div>
+    </div>
+
+    <script src="/app.js"></script>
+  </body>
+</html>
