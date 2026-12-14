@@ -1,9 +1,9 @@
 ---
 name: coordinator
 description: >-
-  Run multi-step builds as one top-level coordinator: plan vertical slices with
-  disjoint file ownership, dispatch parallel workers in isolated worktrees via
-  native subagents or logic-delegate, verify in tiers, and land clean waves.
+  Run multi-step builds as a hands-off coordinator: dispatch planner,
+  implementer, and reviewer workers in parallel isolated worktrees via native
+  subagents or logic-delegate, verify in tiers, and land clean waves.
 ---
 
 # coordinator

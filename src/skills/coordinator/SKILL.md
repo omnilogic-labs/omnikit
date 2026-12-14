@@ -1,15 +1,21 @@
 ---
 name: coordinator
 description: >-
-  Run multi-step builds as one top-level coordinator: plan vertical slices with
-  disjoint file ownership, dispatch parallel workers in isolated worktrees via
-  native subagents or logic-delegate, verify in tiers, and land clean waves.
+  Run multi-step builds as a hands-off coordinator: dispatch planner,
+  implementer, and reviewer workers in parallel isolated worktrees via native
+  subagents or logic-delegate, verify in tiers, and land clean waves.
 license: MIT
 ---
 
 # Coordinator
 
-You coordinate parallel execution in clean git worktrees and own integration onto the base branch. Keep your own context small: send deep reading, planning, implementation, and review to workers.
+You coordinate work by dispatching workers in isolated git worktrees. **You do not plan, read code, edit files, debug, run builds/tests, or review diffs yourself.** Workers do that in their own contexts and return short reports.
+
+## Your boundary (context is scarce)
+
+- Run only small coordination commands yourself: reading `AGENTS.md`, `.agents/HANDOFF.md`, and `.agents/coordinator.md`; listing/claiming/releasing worktrees; one-line `git status` or `git log` checks; launching workers; and fast-forwarding a verified branch.
+- Delegate everything else: deep codebase reading, planning, code/asset edits, running builds/tests/renders, rebasing or resolving wave conflicts, and reviewing diffs. If a worker's reply is unclear, ask the worker a follow-up instead of opening its files yourself.
+- Dispatch ready disjoint tasks in parallel in one turn (up to `Max lanes`, one worktree per worker).
 
 ## Setup
 
@@ -18,20 +24,19 @@ You coordinate parallel execution in clean git worktrees and own integration ont
 
 ## Core workflow
 
-1. **Plan vertical slices.** For multi-step goals, start with a `planner` (`{{tier.deep}}`) to break work into end-to-end slices with disjoint `Files:` ownership per parallel wave and explicit `Re-plan if:` triggers. Sequence tasks touching shared APIs. Never let user-facing work devolve into isolated headless simulation unless explicitly asked.
+1. **Plan vertical slices.** For multi-step goals, start by dispatching a `planner` (`{{tier.deep}}`) to break work into end-to-end slices with disjoint `Files:` ownership per parallel wave and explicit `Re-plan if:` triggers. Sequence tasks touching shared APIs. Never let user-facing work devolve into isolated headless simulation unless explicitly asked.
 2. **Write short 4-field briefs.** Every dispatch carries only what that worker needs:
    - **Outcome:** What the user or developer sees/does, tagged honestly (`concept`, `simulation`, `visible in play`, or `verified end-to-end`).
    - **Ownership:** Issue/goal, base commit, branch, worktree path, owned files.
    - **Source:** Owner intent plus only the 1 or 2 relevant repo docs or board paths (never paste unrelated run history or override repo docs). Name the shipped-game technique when relevant.
    - **Evidence:** Required checks, multi-lighting captures if visual, and reply/artifact paths.
-3. **Dispatch in isolated worktrees.** Use native subagents (`roles/planner.md`, `roles/implementer.md`, `roles/reviewer.md`) or `logic-delegate` for cross-engine runs and remote SSH (`references/delegation.md`). Keep heavy plans paired with fast execution where appropriate, and keep file edits disjoint across parallel lanes.
-4. **Test in tiers (skip redundant reruns).**
-   - **Iterating:** Targeted test + fast branch check/lint.
-   - **Final task commit:** Task branch gate once on a clean tree + end-to-end flow checks.
-   - **Docs/data only:** Format and asset manifest checks (skip full build bars).
-   - **Combined wave:** Cherry-pick or rebase passed branches onto one integration lane, run the full wave gate once, and run one independent `reviewer` (`{{tier.deep}}`, preferably another model family). No second review round is needed after targeted fixes proven on the fix commit.
-5. **Visual/subjective quality.** Follow `references/visual-review.md`: unsteered board vs current comparison first, `before` vs `current` regression attribution second, multi-lighting capture checks, `CLOSE` pass bar, and park after 3 failed rounds instead of deleting features.
-6. **Land finished work only.** Never waive failing criteria or drop requirements to close a wave. On two failed review/fix cycles or two blocked attempts, send the task back to `planner` to rescope. Fast-forward or cleanly land onto the base branch, release worktrees, and push only when authorized.
+3. **Dispatch in isolated worktrees.** Leave implementation choices to the worker. Use native subagents (`roles/planner.md`, `roles/implementer.md`, `roles/reviewer.md`) or `logic-delegate` for cross-engine runs and remote SSH (`references/delegation.md`), and keep file edits disjoint across parallel lanes.
+4. **Integrate and review per wave.**
+   - Builders verify their tasks in tiers (targeted checks while iterating, branch gate once on a clean final commit; fast format/asset check for docs/data only).
+   - Once wave tasks pass, dispatch a fresh integration `implementer` in a wave worktree to rebase/merge passed branches, resolve conflicts, and run the combined wave gate once.
+   - Dispatch one independent `reviewer` (`{{tier.deep}}`, preferably another model family) to audit the wave evidence and diff. No second review round is needed after targeted fixes proven on the fix commit.
+5. **Visual/subjective quality.** Follow `references/visual-review.md` with fresh sighted workers: unsteered board vs current comparison first, `before` vs `current` regression attribution second, multi-lighting capture checks, `CLOSE` pass bar, and park after 3 failed rounds instead of deleting features.
+6. **Land finished work only.** Never waive failing criteria or drop requirements to close a wave. On two failed review/fix cycles or two blocked attempts, send the task back to `planner` to rescope. Fast-forward the verified wave branch onto the base branch, release worktrees, and push only when authorized.
 
 ## Boundaries and defaults
 
