@@ -47,7 +47,7 @@ describe("vars", () => {
   test("tier, effort, tool, host and agents.dir resolve per host", () => {
     expect(ok("{{tier.deep}} {{tier.fast}}", "claude")).toBe("opus sonnet");
     expect(ok("{{tier.deep}} {{effort.deep}} {{effort.fast}}", "codex")).toBe(
-      "gpt-6.2-astra high medium"
+      "gpt-6.3-astra high medium"
     );
     expect(ok("{{tier.deep}} {{effort.deep}} {{effort.fast}}", "claude")).toBe(
       "opus medium medium"
@@ -60,7 +60,7 @@ describe("vars", () => {
     expect(ok("{{tool.agent}} {{tool.message}} {{tool.selfType}} {{runner.model}}", "agy")).toBe(
       "invoke_subagent send_message self flash_lite"
     );
-    expect(ok("{{review.model}} {{review.effort}}", "codex")).toBe("gpt-6.2-astra xhigh");
+    expect(ok("{{review.model}} {{review.effort}}", "codex")).toBe("gpt-6.3-astra xhigh");
     expect(ok("{{review.model}}", "agy")).toBe("gemini-4-neon-xhigh");
     expect(ok("{{host.name}} {{agents.dir}}", "agy")).toBe("agy ../../agents");
     expect(ok("{{ tier.deep }}", "claude")).toBe("opus");
@@ -497,7 +497,7 @@ describe("TOML", () => {
     expect(toml).toEqual({
       name: "q",
       description: 'Says "hi" \\ there',
-      model: "gpt-6.2-astra",
+      model: "gpt-6.3-astra",
       model_reasoning_effort: "high",
       developer_instructions: 'Body "x" \\ y\n',
     });

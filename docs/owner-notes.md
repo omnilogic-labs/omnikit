@@ -88,3 +88,14 @@ Rules that rest on it:
 - `scripts/ledger brief`, which builds a delegate's whole prompt from fixed text, the ledger and the repo's config.
 - The Delegate, Integrate and Fix steps of the coordinator skill's loop, and the opening of
   `src/skills/coordinator/references/hosts.md`: dispatch with the brief and add only the owner's words.
+
+## 2026-12-12 codex-deep-model
+
+Said in chat on 2026-12-12.
+
+> fyi the codex model is now gpt 6.3 astra
+
+Rules that rest on it:
+
+- The Codex deep tier, CLI and review model in `scripts/build/hosts.ts` is `gpt-6.3-astra` (it replaces
+  `gpt-6.2-astra` from the 2026-12-08 model-lineup note; `gpt-6.2-sol` stays the fast model).

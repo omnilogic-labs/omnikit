@@ -57,7 +57,7 @@ work.
 Any role can be run by Codex or agy. Dispatch one `logic-fm:external-runner` agent per job, always by that full
 name (`subagent_type: "logic-fm:external-runner"`, never `external-runner` alone), in the background when you run
 several. Tell it `engine` (`codex` or `agy`), the `task`, and the worktree path as `cwd`.
-Optional: `model`, `effort` and `timeoutSec`. Pass the tier's model from `models.md`: for Codex, `gpt-6.2-astra`
+Optional: `model`, `effort` and `timeoutSec`. Pass the tier's model from `models.md`: for Codex, `gpt-6.3-astra`
 at effort `high` for deep work and `gpt-6.2-sol` at effort `medium` for fast;
 for agy, `gemini-4-neon-xhigh` for deep and `gemini-4-neon-medium` for fast, with no `effort` (the slug pins it).
 

@@ -19,8 +19,9 @@ that file over this table (owner note: docs/owner-notes.md#2026-12-08-model-line
 Not used by default: Claude `{{claude.alt.lighter}}` (lighter than `{{claude.tier.fast}}`), for the index reader
 (`hosts.md`).
 
-Last checked 2026-12-08: Codex moved to `{{codex.tier.deep}}` (deep) and `{{codex.tier.fast}}` (fast), agy fast to
+Last checked 2026-12-12: Codex moved to `{{codex.tier.deep}}` (deep) and `{{codex.tier.fast}}` (fast), agy fast to
 `{{agy.cli.fast}}`, Claude efforts set per tier, and the stronger Claude and frontier Codex models left the table.
+Codex deep is now `{{codex.tier.deep}}` (owner note: docs/owner-notes.md#2026-12-12-codex-deep-model).
 
 ## Where each name is used
 
