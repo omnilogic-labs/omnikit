@@ -4,11 +4,12 @@ set -e
 # Columns: name, description chars, body lines, dash count,
 #          non-portable frontmatter keys, Claude-syntax hits.
 # Rows cover every generated SKILL.md, named <host>/<skill>: claude (the
-# plugin), codex and agy (dist/, built into a temp dir when missing), and the
-# portable root skills/ tree: portable/<skill> for each dispatcher SKILL.md and
-# portable/<skill>/<host> for each platforms/<host>.md (whole file is the body).
-# The Claude-syntax check applies to codex and agy output only; "-" means
-# not checked.
+# plugin), codex, agy, and copilot (dist/, built into a temp dir when missing),
+# and the portable root skills/ tree: portable/<skill> for each dispatcher
+# SKILL.md and portable/<skill>/<host> for each platforms/<host>.md (whole file
+# is the body).
+# The Claude-syntax check applies to codex, agy, and copilot output only; "-"
+# means not checked.
 # Last line: always_loaded_tokens N (frontmatter chars of the plugin's skills
 # and agents, plus CLAUDE.md and AGENTS.md, divided by 4).
 # Usage: skill-stats.sh [--strict [skill]]
@@ -31,10 +32,10 @@ frontmatter() { awk '/^---$/{f++; next} f==1' "$1"; }
 body() { awk 'f>=2; /^---$/{f++}' "$1"; }
 count_dashes() { grep -o -e "$(printf '\342\200\224')" -e "$(printf '\342\200\223')" "$1" | wc -l | tr -d ' '; }
 
-# The codex and agy trees are machine-local. Use dist/ when it is there,
+# The codex, agy, and copilot trees are machine-local. Use dist/ when it is there,
 # otherwise build into a temp dir so the stats never depend on an install.
 DIST="$REPO/dist"
-if [ ! -d "$DIST/codex/skills" ] || [ ! -d "$DIST/agy/skills" ]; then
+if [ ! -d "$DIST/codex/skills" ] || [ ! -d "$DIST/agy/skills" ] || [ ! -d "$DIST/copilot/skills" ]; then
   TMP="$(mktemp -d)"
   trap 'rm -rf "$TMP"' EXIT
   echo "dist/ not built; building into a temp dir" >&2
@@ -107,6 +108,7 @@ printf 'name\tdesc_chars\tbody_lines\tdashes\tnonportable_keys\tclaude_syntax\n'
 host_rows claude "$PLUGIN/skills" false
 host_rows codex "$DIST/codex/skills" true
 host_rows agy "$DIST/agy/skills" true
+host_rows copilot "$DIST/copilot/skills" true
 host_rows portable "$REPO/skills" false
 for dir in "$REPO"/skills/*/; do
   name="$(basename "$dir")"

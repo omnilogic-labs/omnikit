@@ -1,5 +1,5 @@
 #!/bin/bash
-# Verify that Claude Code, Codex, and agy see the logic-fm skills.
+# Verify that Claude Code, Codex, agy, and Copilot CLI see the logic-fm skills.
 #
 #   bash scripts/verify-install.sh          deterministic checks only
 #   bash scripts/verify-install.sh --ask    also ask each tool's model
@@ -9,14 +9,15 @@
 # install.sh --check, the Claude Code marketplace and plugin list, its cached
 # plugin copy against the clone (claude-plugin-cache), the skills,
 # agents, and plugin in Claude Code's system/init event,
-# the skill and agent links Codex and agy read (into dist/codex, dist/agy),
+# the skill and agent links Codex, agy, and Copilot read (into dist/codex,
+# dist/agy, dist/copilot), copilot skill list when copilot is on PATH,
 # logic-browser on PATH, and for the full kit logic-wt and logic-delegate on PATH.
 #
 # --kit <name> checks an install made with install.sh --kit <name>: the
 # logic-fm-<name> plugin, and only that kit's skills and agents.
 #
-# --ask runs one prompt per tool (claude, codex, agy) and checks that each
-# answer names every skill. It costs a few model calls and up to a few minutes.
+# --ask runs one prompt per tool (claude, codex, agy, copilot) and checks that
+# each answer names every skill. It costs a few model calls and up to a few minutes.
 #
 # Status goes to stderr. stdout gets one TSV line per check
 # (pass|fail|skip, check name, detail) and a final "summary" line.
@@ -153,10 +154,17 @@ fi
 # carries every source skill and agent.
 catalog="$SRC"
 [ -z "$KIT" ] || catalog="$PLUGIN_DIR"
+COPILOT_DIR="${COPILOT_HOME:-$HOME/.copilot}"
+if [ -n "${COPILOT_HOME:-}" ] && has cygpath; then
+  COPILOT_DIR="$(cygpath -u "$COPILOT_HOME")"
+fi
+COPILOT_SKILLS_DIR="$COPILOT_DIR/skills"
+COPILOT_AGENTS_DIR="$COPILOT_DIR/agents"
 SKILLS=()
 AGENTS=()
 CODEX_AGENTS=()
 AGY_AGENTS=()
+COPILOT_AGENTS=()
 for dir in "$catalog/skills"/*; do
   [ -d "$dir" ] && SKILLS+=("${dir##*/}")
 done
@@ -169,6 +177,7 @@ for file in "$catalog/agents"/*.md; do
   hosts="$(awk '/^---$/{f++; next} f==1 && /^hosts:/' "$SRC/agents/$name.md")"
   if [ -z "$hosts" ] || grep -qw codex <<< "$hosts"; then CODEX_AGENTS+=("$name"); fi
   if [ -z "$hosts" ] || grep -qw agy <<< "$hosts"; then AGY_AGENTS+=("$name"); fi
+  if [ -z "$hosts" ] || grep -qw copilot <<< "$hosts"; then COPILOT_AGENTS+=("$name"); fi
 done
 
 SCRATCH="$(mktemp -d)"
@@ -331,7 +340,7 @@ check_claude_cache() {
 }
 
 # check_links <check> <dir> <tree>: <dir> holds one link per skill, each into
-# the generated <tree> (dist/codex or dist/agy), and no SKILL.md below a
+# the generated <tree> (dist/codex, dist/agy, or dist/copilot), and no SKILL.md below a
 # skill's top level.
 check_links() {
   local check="$1" dir="$2" tree="$3" name bad=() nested
@@ -395,6 +404,45 @@ check_codex_agy() {
     check_agent_links agy-agent-links "$AGY_AGENTS_DIR" "$DIST/agy" .md "${AGY_AGENTS[@]}"
   else
     result skip agy-links "agy not on PATH"
+  fi
+}
+
+check_copilot() {
+  say ""
+  say "GitHub Copilot CLI skill and agent links"
+  if ! has copilot && [ ! -d "$COPILOT_SKILLS_DIR" ] && [ ! -d "$COPILOT_AGENTS_DIR" ]; then
+    result skip copilot-links "copilot not on PATH"
+    return 0
+  fi
+  check_links copilot-links "$COPILOT_SKILLS_DIR" "$DIST/copilot"
+  check_agent_links copilot-agent-links "$COPILOT_AGENTS_DIR" "$DIST/copilot" .agent.md "${COPILOT_AGENTS[@]}"
+
+  if ! has copilot; then
+    result skip copilot-skills "copilot not on PATH"
+    return 0
+  fi
+  local copilot_home_env="" rc=0 failed missing
+  if [ -n "${COPILOT_HOME:-}" ]; then
+    copilot_home_env="$COPILOT_HOME"
+    if has cygpath; then copilot_home_env="$(cygpath -w "$COPILOT_HOME")"; fi
+  fi
+  if [ -n "$copilot_home_env" ]; then
+    COPILOT_HOME="$copilot_home_env" copilot skill list < /dev/null > "$SCRATCH/copilot-skills.txt" 2>&1 || rc=$?
+  else
+    copilot skill list < /dev/null > "$SCRATCH/copilot-skills.txt" 2>&1 || rc=$?
+  fi
+  if [ "$rc" -ne 0 ]; then
+    result fail copilot-skills "copilot skill list exited $rc: $(tr '\r\n' ' ' < "$SCRATCH/copilot-skills.txt")"
+    return 0
+  fi
+  failed="$(grep -ic 'failed to load' "$SCRATCH/copilot-skills.txt" || true)"
+  missing="$(missing_from "$SCRATCH/copilot-skills.txt" "" "${SKILLS[@]}")"
+  if [ "$failed" -gt 0 ]; then
+    result fail copilot-skills "$failed 'failed to load' line(s): $(grep -i 'failed to load' "$SCRATCH/copilot-skills.txt" | tr '\r\n' ' ')"
+  elif [ -n "$missing" ]; then
+    result fail copilot-skills "missing $missing"
+  else
+    result pass copilot-skills "${#SKILLS[@]} skills listed by copilot skill list"
   fi
 }
 
@@ -487,6 +535,7 @@ check_ask() {
   ask ask-claude claude claude -p "$QUESTION" --output-format json --no-session-persistence
   ask ask-codex codex codex exec --dangerously-bypass-approvals-and-sandbox "$QUESTION"
   ask ask-agy agy agy --dangerously-skip-permissions --mode accept-edits --settings '{"enableTerminalSandbox":false}' -p "$QUESTION"
+  ask ask-copilot copilot copilot -p "$QUESTION" -s --stream off
 }
 
 say "Omnikit install verification"
@@ -497,6 +546,7 @@ check_build
 check_install
 check_claude
 check_codex_agy
+check_copilot
 check_commands
 $ASK && check_ask
 
