@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
 
-export type Engine = "claude" | "codex" | "agy";
+export type Engine = "claude" | "codex" | "agy" | "copilot";
 export type Mode = "plan-execute" | "direct" | "plan-only";
 
 export interface EngineDefaults {
@@ -41,7 +41,7 @@ export interface ParsedArgs {
   help: boolean;
 }
 
-const VALID_ENGINES = new Set<string>(["claude", "codex", "agy"]);
+const VALID_ENGINES = new Set<string>(["claude", "codex", "agy", "copilot"]);
 const VALID_MODES = new Set<string>(["plan-execute", "direct", "plan-only"]);
 
 export function loadDefaults(
@@ -52,12 +52,12 @@ export function loadDefaults(
 
 export function usageText(): string {
   return [
-    "Usage: logic-delegate --engine <claude|codex|agy> [options]",
+    "Usage: logic-delegate --engine <claude|codex|agy|copilot> [options]",
     "",
     "Run a headless worker task or heavy-plan -> light-execute pipeline in a worktree.",
     "",
     "Required:",
-    "  --engine <name>         claude, codex, or agy",
+    "  --engine <name>         claude, codex, agy, or copilot",
     "  --brief <text>          inline brief text (or --brief-file / --brief-stdin)",
     "",
     "Options:",
@@ -172,6 +172,8 @@ function parseModelAndEffort(raw: string): { model: string; effort?: string } | 
  *   Codex planner: <model> [(<effort>)]
  *   Codex executor: <model> [(<effort>)]
  *   Agy model: <model>   (or Agy planner / Agy executor)
+ *   Copilot planner: <model> [(<effort>)]
+ *   Copilot executor: <model> [(<effort>)]
  */
 export function parseCoordinatorModels(configText: string): Partial<Record<Engine, ModelOverride>> {
   const out: Partial<Record<Engine, ModelOverride>> = {};
@@ -210,6 +212,9 @@ export function parseCoordinatorModels(configText: string): Partial<Record<Engin
     } else if (key === "agy planner") setField("agy", "planner", parsed);
     else if (key === "agy executor" || key === "agy implementer")
       setField("agy", "executor", parsed);
+    else if (key === "copilot planner") setField("copilot", "planner", parsed);
+    else if (key === "copilot executor" || key === "copilot implementer")
+      setField("copilot", "executor", parsed);
   }
   return out;
 }
@@ -267,6 +272,12 @@ export function buildPlanCmd(
     cmd.push("-s", "read-only", "-o", planPath, prompt);
     return cmd;
   }
+  if (engine === "copilot") {
+    const cmd = [exe, "-C", worktree, "--model", model];
+    if (effort) cmd.push("--reasoning-effort", effort);
+    cmd.push("--mode", "plan", "--trust-folder", "--no-ask-user", "-s", "--stream", "off");
+    return cmd;
+  }
   const cmd = [exe, "--model", model, "--mode", "plan"];
   if (effort) cmd.push("--effort", effort);
   cmd.push("-p", prompt);
@@ -295,6 +306,12 @@ export function buildExecCmd(
       "--dangerously-bypass-hook-trust",
       prompt
     );
+    return cmd;
+  }
+  if (engine === "copilot") {
+    const cmd = [exe, "-C", worktree, "--model", model];
+    if (effort) cmd.push("--reasoning-effort", effort);
+    cmd.push("--allow-all", "--trust-folder", "--no-ask-user", "-s", "--stream", "off");
     return cmd;
   }
   const cmd = [
@@ -403,17 +420,21 @@ async function runPhase(
   logPath: string,
   timeoutSec: number,
   dryRun: boolean,
-  env: Record<string, string>
+  env: Record<string, string>,
+  stdinText?: string
 ): Promise<{ code: number; output: string }> {
   if (dryRun) {
     console.log(`[dry-run] cwd=${cwd} log=${logPath}`);
     console.log(`[dry-run] cmd=${cmd.map(shellQuote).join(" ")}`);
+    if (stdinText !== undefined) {
+      console.log(`[dry-run] stdin=${stdinText.length} chars`);
+    }
     return { code: 0, output: "" };
   }
   const proc = Bun.spawn(cmd, {
     cwd,
     env,
-    stdin: "ignore",
+    stdin: stdinText !== undefined ? new Response(stdinText) : "ignore",
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -516,6 +537,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   let finalOut = "";
 
   if (cfg.mode === "plan-execute" || cfg.mode === "plan-only") {
+    const planPrompt = makePlanPrompt(briefPath, briefText);
     const planCmd = buildPlanCmd(
       exe,
       args.engine,
@@ -523,9 +545,17 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
       cfg.plannerModel,
       cfg.plannerEffort,
       planPath,
-      makePlanPrompt(briefPath, briefText)
+      planPrompt
     );
-    const planRes = await runPhase(planCmd, worktree, planLog, args.timeout, args.dryRun, env);
+    const planRes = await runPhase(
+      planCmd,
+      worktree,
+      planLog,
+      args.timeout,
+      args.dryRun,
+      env,
+      args.engine === "copilot" ? planPrompt : undefined
+    );
     code = planRes.code;
     finalOut = planRes.output;
     if (!args.dryRun && args.engine !== "codex") {
@@ -545,15 +575,24 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     }
 
     const planText = args.dryRun ? "(dry-run placeholder plan)" : readFileSync(planPath, "utf8");
+    const execPrompt = makeExecPrompt(briefPath, planPath, planText);
     const execCmd = buildExecCmd(
       exe,
       args.engine,
       worktree,
       cfg.executorModel,
       cfg.executorEffort,
-      makeExecPrompt(briefPath, planPath, planText)
+      execPrompt
     );
-    const execRes = await runPhase(execCmd, worktree, execLog, args.timeout, args.dryRun, env);
+    const execRes = await runPhase(
+      execCmd,
+      worktree,
+      execLog,
+      args.timeout,
+      args.dryRun,
+      env,
+      args.engine === "copilot" ? execPrompt : undefined
+    );
     code = execRes.code;
     finalOut = execRes.output;
   } else {
@@ -565,7 +604,15 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
       cfg.plannerEffort,
       briefText
     );
-    const res = await runPhase(directCmd, worktree, execLog, args.timeout, args.dryRun, env);
+    const res = await runPhase(
+      directCmd,
+      worktree,
+      execLog,
+      args.timeout,
+      args.dryRun,
+      env,
+      args.engine === "copilot" ? briefText : undefined
+    );
     code = res.code;
     finalOut = res.output;
   }

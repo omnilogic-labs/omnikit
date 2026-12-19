@@ -196,4 +196,217 @@ describe("logic-delegate argument and config parsing", () => {
     expect(out).toContain("--dangerously-skip-permissions");
     expect(out).toContain("exit=0");
   });
+
+  test("parses copilot engine flag, loads defaults, and resolves coordinator overrides", () => {
+    const parsed = parseArgs([
+      "--engine",
+      "copilot",
+      "--worktree",
+      "/tmp/cp",
+      "--mode",
+      "plan-only",
+      "--brief",
+      "plan it",
+    ]);
+    expect(parsed.engine).toBe("copilot");
+    expect(parsed.mode).toBe("plan-only");
+
+    const defaults = loadDefaults();
+    expect(defaults.copilot.mode).toBe("plan-execute");
+    expect(defaults.copilot.plannerModel.length).toBeGreaterThan(0);
+    expect(defaults.copilot.executorModel.length).toBeGreaterThan(0);
+
+    const baseCfg = resolveEngineConfig(
+      parseArgs(["--engine", "copilot", "--brief", "task"]),
+      defaults
+    );
+    expect(baseCfg).toEqual(defaults.copilot);
+
+    const ovExec = parseCoordinatorModels(
+      [
+        "- **Copilot planner:** `planner-a` (`xhigh`)",
+        "- Copilot executor: executor-b (effort medium)",
+      ].join("\n")
+    );
+    expect(ovExec.copilot).toEqual({
+      plannerModel: "planner-a",
+      plannerEffort: "xhigh",
+      executorModel: "executor-b",
+      executorEffort: "medium",
+    });
+
+    const ovImpl = parseCoordinatorModels("- Copilot implementer: impl-c (low)\n");
+    expect(ovImpl.copilot).toEqual({
+      executorModel: "impl-c",
+      executorEffort: "low",
+    });
+
+    const resolved = resolveEngineConfig(
+      parseArgs(["--engine", "copilot", "--brief", "task", "--executor-effort", "high"]),
+      defaults,
+      ovExec
+    );
+    expect(resolved.plannerModel).toBe("planner-a");
+    expect(resolved.plannerEffort).toBe("xhigh");
+    expect(resolved.executorModel).toBe("executor-b");
+    expect(resolved.executorEffort).toBe("high");
+  });
+
+  test("builds plan and exec commands for copilot with and without effort (no -p argv)", () => {
+    const planWithEffort = buildPlanCmd(
+      "copilot",
+      "copilot",
+      "/w",
+      "pm",
+      "xhigh",
+      "/w/plan.md",
+      "p"
+    );
+    expect(planWithEffort).toEqual([
+      "copilot",
+      "-C",
+      "/w",
+      "--model",
+      "pm",
+      "--reasoning-effort",
+      "xhigh",
+      "--mode",
+      "plan",
+      "--trust-folder",
+      "--no-ask-user",
+      "-s",
+      "--stream",
+      "off",
+    ]);
+    expect(planWithEffort).not.toContain("-p");
+
+    const planNoEffort = buildPlanCmd("copilot", "copilot", "/w", "pm", "", "/w/plan.md", "p");
+    expect(planNoEffort).toEqual([
+      "copilot",
+      "-C",
+      "/w",
+      "--model",
+      "pm",
+      "--mode",
+      "plan",
+      "--trust-folder",
+      "--no-ask-user",
+      "-s",
+      "--stream",
+      "off",
+    ]);
+    expect(planNoEffort).not.toContain("-p");
+
+    const execWithEffort = buildExecCmd("copilot", "copilot", "/w", "em", "high", "p");
+    expect(execWithEffort).toEqual([
+      "copilot",
+      "-C",
+      "/w",
+      "--model",
+      "em",
+      "--reasoning-effort",
+      "high",
+      "--allow-all",
+      "--trust-folder",
+      "--no-ask-user",
+      "-s",
+      "--stream",
+      "off",
+    ]);
+    expect(execWithEffort).not.toContain("-p");
+
+    const execNoEffort = buildExecCmd("copilot", "copilot", "/w", "em", "", "p");
+    expect(execNoEffort).toEqual([
+      "copilot",
+      "-C",
+      "/w",
+      "--model",
+      "em",
+      "--allow-all",
+      "--trust-folder",
+      "--no-ask-user",
+      "-s",
+      "--stream",
+      "off",
+    ]);
+    expect(execNoEffort).not.toContain("-p");
+  });
+
+  test("builds batch-mode SSH command for copilot", () => {
+    const args = parseArgs([
+      "--engine",
+      "copilot",
+      "--mode",
+      "direct",
+      "--worktree",
+      "/home/dev/repo/wt 1",
+      "--ssh",
+      "dev@example.com",
+      "--brief",
+      "ignored",
+      "--dry-run",
+    ]);
+    const cmd = buildSshCmd(args);
+    expect(cmd[0]).toBe("ssh");
+    expect(cmd[1]).toBe("-o");
+    expect(cmd[2]).toBe("BatchMode=yes");
+    expect(cmd[3]).toBe("dev@example.com");
+    expect(cmd[4]).toContain("exec logic-delegate --engine copilot --worktree");
+    expect(cmd[4]).toContain("'/home/dev/repo/wt 1'");
+    expect(cmd[4]).toContain("--mode direct");
+    expect(cmd[4]).toContain("--brief-stdin");
+    expect(cmd[4]).toContain("--dry-run");
+  });
+
+  test("CLI --dry-run runs copilot through bin/logic-delegate in all modes", () => {
+    const dir = tmpDir();
+    const run = (mode?: string) =>
+      Bun.spawnSync(
+        [
+          BASH,
+          DELEGATE_BIN,
+          "--engine",
+          "copilot",
+          "--worktree",
+          dir,
+          ...(mode ? ["--mode", mode] : []),
+          "--brief",
+          "do work",
+          "--dry-run",
+        ],
+        { stdout: "pipe", stderr: "pipe" }
+      );
+
+    const planExec = run("plan-execute");
+    expect(planExec.exitCode).toBe(0);
+    const peOut = planExec.stdout.toString();
+    expect(peOut).toContain("--mode plan");
+    expect(peOut).toContain("--allow-all");
+    expect(peOut).toContain("--trust-folder");
+    expect(peOut).toContain("--no-ask-user");
+    expect(peOut).toContain("--stream off");
+    expect(peOut).not.toContain(" -p ");
+    expect(peOut).toContain("[dry-run] stdin=");
+    expect(peOut).toContain("exit=0");
+
+    const planOnly = run("plan-only");
+    expect(planOnly.exitCode).toBe(0);
+    const poOut = planOnly.stdout.toString();
+    expect(poOut).toContain("--mode plan");
+    expect(poOut).not.toContain("--allow-all");
+    expect(poOut).not.toContain(" -p ");
+    expect(poOut).toContain("[dry-run] stdin=");
+    expect(poOut).toContain("executor=none");
+    expect(poOut).toContain("exit=0");
+
+    const direct = run("direct");
+    expect(direct.exitCode).toBe(0);
+    const dOut = direct.stdout.toString();
+    expect(dOut).toContain("--allow-all");
+    expect(dOut).not.toContain("--mode plan");
+    expect(dOut).not.toContain(" -p ");
+    expect(dOut).toContain("[dry-run] stdin=");
+    expect(dOut).toContain("executor=same");
+    expect(dOut).toContain("exit=0");
+  });
 });
