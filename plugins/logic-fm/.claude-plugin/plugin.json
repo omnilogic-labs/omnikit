@@ -2,7 +2,7 @@
   "name": "logic-fm",
   "displayName": "logic.fm",
   "version": "3.0.0",
-  "description": "logic.fm skills, agents, and cross-agent delegation for Claude Code, Codex, and Antigravity.",
+  "description": "logic.fm skills, agents, and cross-agent delegation for Claude Code, Codex, Antigravity, and GitHub Copilot CLI (copilot).",
   "author": {
     "name": "Omnilogic Labs",
     "url": "https://github.com/omnilogic-labs"
