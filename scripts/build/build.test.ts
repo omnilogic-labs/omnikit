@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -933,5 +933,12 @@ describe("kits", () => {
   test("only this repo's src builds the kit table", () => {
     expect(kitsFor(SRC)).toBe(KITS);
     expect(kitsFor(join(FIX, "src"))).toEqual([]);
+  });
+
+  test("kitsFor resolves symlinks and junctions to this repo's src", async () => {
+    const dir = await tmp();
+    const linkPath = join(dir, "src-link");
+    await symlink(SRC, linkPath, process.platform === "win32" ? "junction" : "dir");
+    expect(kitsFor(linkPath)).toBe(KITS);
   });
 });

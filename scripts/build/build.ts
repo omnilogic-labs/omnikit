@@ -14,7 +14,7 @@
 // in kits.ts gets its own Claude plugin tree, plugins/<plugin>/{skills,agents,bin}, committed and
 // checked like the whole plugin.
 
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { platform, tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
@@ -587,8 +587,17 @@ async function portableRoles(
  * The kits a build of src makes: the kit table names this repo's own src/, so a build of any
  * other source tree (a test fixture) makes none unless it passes its own.
  */
+function canonicalPath(p: string): string {
+  const abs = resolve(p);
+  try {
+    return realpathSync.native(abs);
+  } catch {
+    return abs;
+  }
+}
+
 export function kitsFor(src: string): readonly Kit[] {
-  return resolve(src) === join(REPO_ROOT, "src") ? KITS : [];
+  return canonicalPath(src) === canonicalPath(join(REPO_ROOT, "src")) ? KITS : [];
 }
 
 /**
