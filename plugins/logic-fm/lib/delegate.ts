@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
 
-export type Engine = "claude" | "codex" | "agy";
+export type Engine = "claude" | "codex" | "agy" | "copilot";
 export type Mode = "plan-execute" | "direct" | "plan-only";
 
 export interface EngineDefaults {
@@ -41,7 +41,7 @@ export interface ParsedArgs {
   help: boolean;
 }
 
-const VALID_ENGINES = new Set<string>(["claude", "codex", "agy"]);
+const VALID_ENGINES = new Set<string>(["claude", "codex", "agy", "copilot"]);
 const VALID_MODES = new Set<string>(["plan-execute", "direct", "plan-only"]);
 
 export function loadDefaults(
@@ -52,12 +52,12 @@ export function loadDefaults(
 
 export function usageText(): string {
   return [
-    "Usage: logic-delegate --engine <claude|codex|agy> [options]",
+    "Usage: logic-delegate --engine <claude|codex|agy|copilot> [options]",
     "",
     "Run a headless worker task or heavy-plan -> light-execute pipeline in a worktree.",
     "",
     "Required:",
-    "  --engine <name>         claude, codex, or agy",
+    "  --engine <name>         claude, codex, agy, or copilot",
     "  --brief <text>          inline brief text (or --brief-file / --brief-stdin)",
     "",
     "Options:",
@@ -172,6 +172,8 @@ function parseModelAndEffort(raw: string): { model: string; effort?: string } | 
  *   Codex planner: <model> [(<effort>)]
  *   Codex executor: <model> [(<effort>)]
  *   Agy model: <model>   (or Agy planner / Agy executor)
+ *   Copilot planner: <model> [(<effort>)]
+ *   Copilot executor: <model> [(<effort>)]
  */
 export function parseCoordinatorModels(configText: string): Partial<Record<Engine, ModelOverride>> {
   const out: Partial<Record<Engine, ModelOverride>> = {};
@@ -210,6 +212,9 @@ export function parseCoordinatorModels(configText: string): Partial<Record<Engin
     } else if (key === "agy planner") setField("agy", "planner", parsed);
     else if (key === "agy executor" || key === "agy implementer")
       setField("agy", "executor", parsed);
+    else if (key === "copilot planner") setField("copilot", "planner", parsed);
+    else if (key === "copilot executor" || key === "copilot implementer")
+      setField("copilot", "executor", parsed);
   }
   return out;
 }
@@ -267,6 +272,22 @@ export function buildPlanCmd(
     cmd.push("-s", "read-only", "-o", planPath, prompt);
     return cmd;
   }
+  if (engine === "copilot") {
+    const cmd = [exe, "-C", worktree, "--model", model];
+    if (effort) cmd.push("--reasoning-effort", effort);
+    cmd.push(
+      "--mode",
+      "plan",
+      "--trust-folder",
+      "--no-ask-user",
+      "-s",
+      "--stream",
+      "off",
+      "-p",
+      prompt
+    );
+    return cmd;
+  }
   const cmd = [exe, "--model", model, "--mode", "plan"];
   if (effort) cmd.push("--effort", effort);
   cmd.push("-p", prompt);
@@ -293,6 +314,21 @@ export function buildExecCmd(
     cmd.push(
       "--dangerously-bypass-approvals-and-sandbox",
       "--dangerously-bypass-hook-trust",
+      prompt
+    );
+    return cmd;
+  }
+  if (engine === "copilot") {
+    const cmd = [exe, "-C", worktree, "--model", model];
+    if (effort) cmd.push("--reasoning-effort", effort);
+    cmd.push(
+      "--allow-all",
+      "--trust-folder",
+      "--no-ask-user",
+      "-s",
+      "--stream",
+      "off",
+      "-p",
       prompt
     );
     return cmd;
