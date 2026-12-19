@@ -33,6 +33,11 @@ Dispatch it with `{{tool.agent}}`, `agent_type: "browser-buddy"` and the brief a
 Dispatch it with `{{tool.agent}}`: `TypeName: "browser-buddy"`, a short `Role` title, and the brief as the `Prompt`. If you have no `{{tool.agent}}` (an agy subagent cannot start another) or it answers "not found", drive the CLI yourself.
 
 <!-- @endif -->
+<!-- @if copilot -->
+
+Dispatch it with `{{tool.agent}}`: `agent_type: "browser-buddy"`, `mode: "sync"`, and the brief as the prompt. If you have no `{{tool.agent}}` or the agent is not installed, drive the CLI yourself.
+
+<!-- @endif -->
 
 ### Writing a brief
 
@@ -58,7 +63,7 @@ Report: pass or fail per flow, errors with URLs, screenshot paths.
 
 <!-- @if kit:full -->
 
-Run `./setup-browser-buddy.sh` once from the omnikit repo root (installs dependencies and Chrome). Claude Code puts `logic-browser` on PATH from the plugin's `bin/`; for Codex and agy, `bash install.sh` links it into `~/.local/bin`. On Linux, if Chrome fails to launch, run `logic-browser install --with-deps`. When anything looks wrong (`Unknown command`, `Failed to connect`, stale daemon), run `logic-browser doctor` first (`--offline --quick` for a fast check).
+Run `./setup-browser-buddy.sh` once from the omnikit repo root (installs dependencies and Chrome). Claude Code puts `logic-browser` on PATH from the plugin's `bin/`; for Codex, agy, and GitHub Copilot CLI, `bash install.sh` links it into `~/.local/bin`. On Linux, if Chrome fails to launch, run `logic-browser install --with-deps`. When anything looks wrong (`Unknown command`, `Failed to connect`, stale daemon), run `logic-browser doctor` first (`--offline --quick` for a fast check).
 
 <!-- @endif -->
 <!-- @if kit:essentials -->

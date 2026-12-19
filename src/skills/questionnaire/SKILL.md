@@ -1,6 +1,10 @@
 ---
 name: questionnaire
-description: Build a decision questionnaire page from JSON: 1 to 3 sentences of background per question, what happened, options with consequences, an "I don't know" default, the outcome with no reply, image viewer and rated comparison grids, and a paste-back block. Use only for what a default cannot settle.
+description: >-
+  Build a decision questionnaire page from JSON: 1 to 3 sentences of background
+  per question, what happened, options with consequences, an "I don't know"
+  default, the outcome with no reply, image viewer and rated comparison grids,
+  and a paste-back block. Use only for what a default cannot settle.
 ---
 
 # questionnaire
@@ -48,7 +52,7 @@ Then show the page to the owner:
   same path again.
 
 <!-- @endif -->
-<!-- @if codex,agy -->
+<!-- @if codex,agy,copilot -->
 
 - Give the owner the printed `page` path to open in a browser. The images sit beside it in `images/`, so keep the
   out dir together.

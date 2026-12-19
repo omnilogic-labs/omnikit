@@ -57,6 +57,13 @@ prompt below as `Prompt`. Leave `Workspace` at `inherit` and name the worktree p
 
 <!-- @endif -->
 
+<!-- @if copilot -->
+
+On GitHub Copilot CLI: `{{tool.agent}}` with `agent_type: "bughunter"`, `model: "{{tier.fast}}"`,
+`reasoning_effort: "{{effort.fast}}"`, `mode: "background"`, and the prompt below; read results with `read_agent`.
+
+<!-- @endif -->
+
 Each prompt names only these:
 
 ```

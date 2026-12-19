@@ -19,5 +19,12 @@
     "plannerEffort": "",
     "executorModel": "gemini-4-neon-medium",
     "executorEffort": ""
+  },
+  "copilot": {
+    "mode": "plan-execute",
+    "plannerModel": "gpt-5.3-codex",
+    "plannerEffort": "xhigh",
+    "executorModel": "claude-sonnet-5.5",
+    "executorEffort": "high"
   }
 }

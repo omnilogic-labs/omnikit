@@ -90,6 +90,13 @@ above as `Prompt`.
 
 <!-- @endif -->
 
+<!-- @if copilot -->
+
+On GitHub Copilot CLI: `{{tool.agent}}` with `agent_type: "general-purpose"`, `model: "{{tier.deep}}"`,
+`reasoning_effort: "{{effort.deep}}"`, `mode: "sync"`, and the prompt above.
+
+<!-- @endif -->
+
 If you cannot dispatch an agent, run the host's CLI on the deep model from the worktree instead (for example
 `logic-delegate --engine codex --mode plan-only --worktree <worktree> --brief "<prompt>"`), and say so in your report.
 

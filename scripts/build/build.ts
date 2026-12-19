@@ -319,6 +319,29 @@ export function emitAgent(
     return out;
   }
 
+  if (host.agentFormat === "copilot-md") {
+    const keep = fm.blocks.filter(
+      (b) => !SOURCE_ONLY_KEYS.has(b.key) && b.key !== "effort" && b.key !== "tools"
+    );
+    const effortRaw = fm.blocks.find((b) => b.key === "effort")?.lines.join("");
+    const parsedEffort = effortRaw
+      ? (Bun.YAML.parse(effortRaw) as { effort?: unknown })?.effort
+      : undefined;
+    const sourceEffort =
+      typeof parsedEffort === "string" && parsedEffort.trim() ? parsedEffort.trim() : undefined;
+    const effort = sourceEffort ?? host.effort?.[meta.tier];
+    const blocks = [
+      ...keep,
+      { key: "model", lines: [`model: ${model}\n`] },
+      ...(effort ? [{ key: "reasoning-effort", lines: [`reasoning-effort: ${effort}\n`] }] : []),
+    ];
+    const tools = agentTools(host, meta.capabilities);
+    if (tools)
+      blocks.push({ key: "tools", lines: ["tools:\n", ...tools.map((t) => `  - ${t}\n`)] });
+    out.set(`${base}.agent.md`, { data: joinFrontmatter({ ...fm, blocks }), mode });
+    return out;
+  }
+
   // agy: markdown with name, description (as written in the source), a pro|flash|inherit model
   // and the tool allowlist for the agent's capabilities (agy gives an agent no tools by default).
   const keep = fm.blocks.filter(
@@ -683,6 +706,13 @@ function buildDefaults(out: Outputs) {
       plannerEffort: "",
       executorModel: HOSTS.agy.cli.fast,
       executorEffort: "",
+    },
+    copilot: {
+      mode: "plan-execute",
+      plannerModel: HOSTS.copilot.cli.deep,
+      plannerEffort: HOSTS.copilot.effort!.deep,
+      executorModel: HOSTS.copilot.cli.fast,
+      executorEffort: HOSTS.copilot.effort!.fast,
     },
   };
   out.set(`${GENERATED_DIR}/defaults.json`, {

@@ -7,7 +7,7 @@ description: >-
   file path or state file, what counts as done, and what to report.
 tier: fast
 capabilities: [read, edit, shell]
-models: { claude: haiku }
+models: { claude: haiku, copilot: "{{copilot.alt.lighter}}" }
 effort: medium
 tools: Bash, Read, Write, Glob, Grep
 skills:

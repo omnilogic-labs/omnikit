@@ -15,7 +15,7 @@ Deep work runs on `{{tier.deep}}` and fast work on `{{tier.fast}}`. Role files l
 Dispatch with the `{{tool.agent}}` tool and `{{tool.agentType}}`.
 
 <!-- @endif -->
-<!-- @if codex,agy -->
+<!-- @if codex,agy,copilot -->
 
 Dispatch with `{{tool.agent}}`.
 

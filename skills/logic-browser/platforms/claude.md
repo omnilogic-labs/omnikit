@@ -32,7 +32,7 @@ Report: pass or fail per flow, errors with URLs, screenshot paths.
 
 ## Setup
 
-Run `./setup-browser-buddy.sh` once from the omnikit repo root (installs dependencies and Chrome). Claude Code puts `logic-browser` on PATH from the plugin's `bin/`; for Codex and agy, `bash install.sh` links it into `~/.local/bin`. On Linux, if Chrome fails to launch, run `logic-browser install --with-deps`. When anything looks wrong (`Unknown command`, `Failed to connect`, stale daemon), run `logic-browser doctor` first (`--offline --quick` for a fast check).
+Run `./setup-browser-buddy.sh` once from the omnikit repo root (installs dependencies and Chrome). Claude Code puts `logic-browser` on PATH from the plugin's `bin/`; for Codex, agy, and GitHub Copilot CLI, `bash install.sh` links it into `~/.local/bin`. On Linux, if Chrome fails to launch, run `logic-browser install --with-deps`. When anything looks wrong (`Unknown command`, `Failed to connect`, stale daemon), run `logic-browser doctor` first (`--offline --quick` for a fast check).
 
 ## Core loop
 
