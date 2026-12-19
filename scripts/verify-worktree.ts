@@ -47,6 +47,7 @@ if (import.meta.main) {
       XDG_STATE_HOME: join(home, ".local", "state"),
       CLAUDE_CONFIG_DIR: join(home, ".claude"),
       CODEX_HOME: join(home, ".codex"),
+      COPILOT_HOME: join(home, ".copilot"),
       TMPDIR: temp,
       TEMP: temp,
       TMP: temp,

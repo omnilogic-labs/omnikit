@@ -12,6 +12,8 @@
 #   agy           (Antigravity CLI) gets the same from dist/agy, in
 #                 ~/.gemini/config/skills and ~/.gemini/config/agents. It does
 #                 not read ~/.agents/skills.
+#   Copilot       (GitHub Copilot CLI) gets the same from dist/copilot, in
+#                 ~/.copilot/skills and ~/.copilot/agents/*.agent.md.
 #
 # Each install links its plugin's commands from bin/ into ~/.local/bin (the full
 # kit: logic-wt, logic-browser, logic-delegate; a kit: those it carries).
@@ -69,6 +71,7 @@ KIT=""
 DO_CLAUDE=false
 DO_AGENTS=false
 DO_AGY=false
+DO_COPILOT=false
 TARGETED=false
 DEPS=true
 BROWSER=false
@@ -97,13 +100,15 @@ Targets (default: every tool found on PATH):
   --agy             Antigravity CLI: link each skill into
                     ~/.gemini/config/skills and each agent into
                     ~/.gemini/config/agents
+  --copilot         GitHub Copilot CLI: link each skill into ~/.copilot/skills
+                    and each agent into ~/.copilot/agents/*.agent.md
 
 Kit (default: everything):
   --kit <name>      install one kit instead of everything: the
                     logic-fm-<name> plugin for Claude Code, and only that
-                    kit's skills and agents for Codex and agy. Installing a kit
-                    removes the whole plugin, and installing without --kit
-                    removes any kit. Kits: essentials
+                    kit's skills and agents for Codex, agy, and Copilot.
+                    Installing a kit removes the whole plugin, and installing
+                    without --kit removes any kit. Kits: essentials
 
 Options:
   --check           report missing, stale, and legacy links, a stale build
@@ -128,6 +133,7 @@ while [ $# -gt 0 ]; do
     --claude) DO_CLAUDE=true && TARGETED=true ;;
     --agents | --codex) DO_AGENTS=true && TARGETED=true ;;
     --agy) DO_AGY=true && TARGETED=true ;;
+    --copilot) DO_COPILOT=true && TARGETED=true ;;
     --kit)
       if [ -z "${2:-}" ]; then
         say "error: --kit needs a name"
@@ -179,7 +185,11 @@ in_kit() {
   [ -n "$KIT_DIR" ] || return 0
   case "$1" in
     skills) [ -d "$KIT_DIR/skills/$2" ] ;;
-    agents) [ -f "$KIT_DIR/agents/${2%.*}.md" ] ;;
+    agents)
+      local base="${2%.agent.md}"
+      base="${base%.*}"
+      [ -f "$KIT_DIR/agents/$base.md" ]
+      ;;
   esac
 }
 
@@ -196,6 +206,13 @@ case "$(uname -s)" in
     export CYGWIN="winsymlinks:nativestrict${CYGWIN:+ $CYGWIN}"
     ;;
 esac
+
+COPILOT_DIR="${COPILOT_HOME:-$HOME/.copilot}"
+if [ -n "${COPILOT_HOME:-}" ] && $IS_WINDOWS && has cygpath; then
+  COPILOT_DIR="$(cygpath -u "$COPILOT_HOME")"
+fi
+COPILOT_SKILLS_DIR="$COPILOT_DIR/skills"
+COPILOT_AGENTS_DIR="$COPILOT_DIR/agents"
 
 # detect_os: the OS the dist/ trees are rendered for.
 detect_os() {
@@ -250,6 +267,7 @@ if ! $TARGETED; then
   has claude && DO_CLAUDE=true
   if has codex || [ -d "$AGENTS_SKILLS_DIR" ]; then DO_AGENTS=true; fi
   if has agy || [ -d "$AGY_SKILLS_DIR" ]; then DO_AGY=true; fi
+  if has copilot || [ -d "$COPILOT_SKILLS_DIR" ] || [ -d "$COPILOT_AGENTS_DIR" ]; then DO_COPILOT=true; fi
 fi
 
 # --check never writes, so it also never runs an external command.
@@ -416,7 +434,7 @@ build_dist() {
     if ! out="$(cd "$REPO_ROOT" && bun run --silent build:check 2> /dev/null)"; then
       problem stale-build "${out//$'\n'/; }"
     fi
-    for host in codex agy; do
+    for host in codex agy copilot; do
       os_file="$DIST/$host/.os"
       if [ ! -f "$os_file" ]; then
         problem missing-build "$DIST/$host"
@@ -607,6 +625,14 @@ install_agy() {
   remove_legacy_omsg_hooks agy "$AGY_HOOKS"
 }
 
+# GitHub Copilot CLI scans ~/.copilot/skills and ~/.copilot/agents/*.agent.md.
+install_copilot() {
+  say ""
+  say "GitHub Copilot CLI ($COPILOT_SKILLS_DIR, $COPILOT_AGENTS_DIR)"
+  link_all "$COPILOT_SKILLS_DIR" "$DIST/copilot/skills" '*' skills
+  link_all "$COPILOT_AGENTS_DIR" "$DIST/copilot/agents" '*.agent.md' agents
+}
+
 # Clean up any legacy omsg entries left in Codex's or agy's hooks.json from
 # earlier installs, preserving all other user hooks.
 LEGACY_OMSG_HOOKS_JS='
@@ -745,7 +771,7 @@ remove_old_names() {
     say "  prune    $entry (old command name)"
     n_prune=$((n_prune + 1))
   done
-  for dir in "$AGENTS_SKILLS_DIR" "$CODEX_SKILLS_DIR" "$AGY_SKILLS_DIR" "$CLAUDE_DIR/skills"; do
+  for dir in "$AGENTS_SKILLS_DIR" "$CODEX_SKILLS_DIR" "$AGY_SKILLS_DIR" "$COPILOT_SKILLS_DIR" "$CLAUDE_DIR/skills"; do
     for name in $OLD_SKILLS; do
       entry="$dir/$name"
       if [ -L "$entry" ]; then
@@ -844,7 +870,8 @@ skipped() {
 if $DO_CLAUDE; then install_claude; else skipped "Claude Code" claude; fi
 if $DO_AGENTS; then install_agents; else skipped "Codex" codex; fi
 if $DO_AGY; then install_agy; else skipped "Antigravity CLI" agy; fi
-if $DO_CLAUDE || $DO_AGENTS || $DO_AGY; then install_bin; fi
+if $DO_COPILOT; then install_copilot; else skipped "GitHub Copilot CLI" copilot; fi
+if $DO_CLAUDE || $DO_AGENTS || $DO_AGY || $DO_COPILOT; then install_bin; fi
 remove_gemini_cli_legacy
 remove_old_names
 
@@ -858,9 +885,9 @@ if $CHECK; then
   exit 0
 fi
 
-if ! $DO_CLAUDE && ! $DO_AGENTS && ! $DO_AGY; then
+if ! $DO_CLAUDE && ! $DO_AGENTS && ! $DO_AGY && ! $DO_COPILOT; then
   say ""
-  say "No supported agent tools found on PATH (claude, codex, agy)."
+  say "No supported agent tools found on PATH (claude, codex, agy, copilot)."
   say "Install one and re-run, or force a target: bash install.sh --agents"
 fi
 
@@ -897,6 +924,6 @@ if $DO_CLAUDE && ! $DRY_RUN; then
   say "the same as the clone:"
   say "  $CLAUDE_DIR/plugins/cache/$MARKETPLACE/$PLUGIN"
   say "Open sessions keep what they loaded. Run /reload-plugins in open Claude"
-  say "Code sessions (or restart them), and restart open Codex and agy sessions,"
-  say "to pick up changes."
+  say "Code sessions (or restart them), and restart open Codex, agy, and Copilot"
+  say "CLI sessions, to pick up changes."
 fi

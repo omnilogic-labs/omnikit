@@ -5,8 +5,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   appendFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -55,10 +57,11 @@ function suite(kit: string) {
       PATH: process.env.PATH ?? "",
       HOME: home,
       CLAUDE_CONFIG_DIR: join(home, ".claude"),
+      COPILOT_HOME: join(home, ".copilot"),
       TMPDIR: tmpdir(),
       ...(process.platform === "win32" ? { MSYS2_ARG_CONV_EXCL: "*", MSYS_NO_PATHCONV: "1" } : {}),
     };
-    const first = install("--no-deps", "--agents", "--agy");
+    const first = install("--no-deps", "--agents", "--agy", "--copilot");
     expect(first.code).toBe(0);
     cache = cachePath();
     // Edit a file in the plugin tree without bumping the version.
@@ -110,6 +113,30 @@ function suite(kit: string) {
       },
     });
     expect(existsSync(agyHooks)).toBe(false);
+  }, 60_000);
+
+  test("links Copilot skills and .agent.md files for the kit and passes --check", () => {
+    const catalog = kit ? join(clone, "plugins", plugin) : join(clone, "src");
+    const expectedSkills = readdirSync(join(catalog, "skills"), { withFileTypes: true })
+      .filter((d) => d.isDirectory())
+      .map((d) => d.name)
+      .sort();
+    const expectedAgents = readdirSync(join(catalog, "agents"))
+      .filter((f) => f.endsWith(".md"))
+      .map((f) => f.replace(/\.md$/, ".agent.md"))
+      .sort();
+    const skillsDir = join(env.COPILOT_HOME, "skills");
+    const agentsDir = join(env.COPILOT_HOME, "agents");
+    expect(readdirSync(skillsDir).sort()).toEqual(expectedSkills);
+    for (const s of expectedSkills) {
+      expect(lstatSync(join(skillsDir, s)).isSymbolicLink()).toBe(true);
+    }
+    expect(readdirSync(agentsDir).sort()).toEqual(expectedAgents);
+    for (const a of expectedAgents) {
+      expect(lstatSync(join(agentsDir, a)).isSymbolicLink()).toBe(true);
+    }
+    const check = run([BASH, "install.sh", "--copilot", ...kitArgs, "--check"], clone, env);
+    expect(check.code).toBe(0);
   }, 60_000);
 
   test("--check reports the stale cache and exits 1", () => {
