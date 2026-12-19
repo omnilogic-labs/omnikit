@@ -3,7 +3,7 @@
 // The tiers and efforts are the kit's defaults; a repo names other models in its own
 // .agents/coordinator.md (owner note: docs/owner-notes.md#2026-12-08-model-lineup). Codex deep model updated 2026-12-12 (docs/owner-notes.md#2026-12-12-codex-deep-model).
 
-export type HostName = "claude" | "codex" | "agy";
+export type HostName = "claude" | "codex" | "agy" | "copilot";
 export type Tier = "deep" | "fast";
 
 /** What an agent may do. Each host maps these to its own tool names. */
@@ -41,7 +41,7 @@ export interface Host {
   /** Output root for this host's skills/ and agents/, relative to the build out dir. */
   root: string;
   /** Agent file format this host gets. */
-  agentFormat: "claude-md" | "codex-toml" | "agy-md";
+  agentFormat: "claude-md" | "codex-toml" | "agy-md" | "copilot-md";
   /**
    * Top-level SKILL.md frontmatter keys this host keeps. null keeps every key.
    * host-facts may tighten this when a host rejects unknown keys.
@@ -103,6 +103,28 @@ export const HOSTS: Record<HostName, Host> = {
     baseTools: ["send_message", "manage_task", "schedule"],
     root: "dist/agy",
     agentFormat: "agy-md",
+    skillFrontmatterKeys: null,
+  },
+  copilot: {
+    name: "copilot",
+    label: "GitHub Copilot CLI",
+    // Models verified on GitHub Copilot CLI v1.0.129 on Copilot Pro.
+    tier: { deep: "gpt-5.3-codex", fast: "claude-sonnet-5.5" },
+    effort: { deep: "xhigh", fast: "high" },
+    cli: { deep: "gpt-5.3-codex", fast: "claude-sonnet-5.5" },
+    review: { model: "gpt-5.3-codex", effort: "xhigh" },
+    alt: { lighter: "claude-haiku-5.5" },
+    tool: { agent: "task" },
+    toolsets: {
+      read: ["read", "search"],
+      edit: ["edit"],
+      shell: ["shell"],
+      web: ["web"],
+    },
+    // Explicit tools: without "agent" hides the task subagent tool in Copilot CLI.
+    baseTools: ["agent"],
+    root: "dist/copilot",
+    agentFormat: "copilot-md",
     skillFrontmatterKeys: null,
   },
 };

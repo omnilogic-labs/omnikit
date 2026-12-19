@@ -58,8 +58,15 @@ describe("vars", () => {
     expect(ok("{{tool.agent}} {{tool.message}} {{tool.selfType}} {{runner.model}}", "agy")).toBe(
       "invoke_subagent send_message self flash_lite"
     );
+    expect(
+      ok(
+        "{{tier.deep}} {{tier.fast}} {{effort.deep}} {{effort.fast}} {{tool.agent}} {{alt.lighter}}",
+        "copilot"
+      )
+    ).toBe("gpt-5.3-codex claude-sonnet-5.5 xhigh high task claude-haiku-5.5");
     expect(ok("{{review.model}} {{review.effort}}", "codex")).toBe("gpt-6.3-astra xhigh");
     expect(ok("{{review.model}}", "agy")).toBe("gemini-4-neon-xhigh");
+    expect(ok("{{review.model}} {{review.effort}}", "copilot")).toBe("gpt-5.3-codex xhigh");
     expect(ok("{{host.name}} {{agents.dir}}", "agy")).toBe("agy ../../agents");
     expect(ok("{{ tier.deep }}", "claude")).toBe("opus");
   });
@@ -67,8 +74,11 @@ describe("vars", () => {
   test("cross-host vars resolve the same on every host", () => {
     for (const h of HOST_NAMES) {
       expect(
-        ok("{{claude.tier.deep}}|{{codex.tier.fast}}|{{codex.effort.deep}}|{{agy.cli.deep}}", h)
-      ).toBe("opus|gpt-6.2-sol|xhigh|gemini-4-neon-xhigh");
+        ok(
+          "{{claude.tier.deep}}|{{codex.tier.fast}}|{{codex.effort.deep}}|{{agy.cli.deep}}|{{copilot.cli.fast}}|{{copilot.alt.lighter}}",
+          h
+        )
+      ).toBe("opus|gpt-6.2-sol|xhigh|gemini-4-neon-xhigh|claude-sonnet-5.5|claude-haiku-5.5");
     }
   });
 });
@@ -272,7 +282,7 @@ describe("--os", () => {
       expect(await build(join(FIX, "src"), out, os)).toEqual([]);
       const claude = await readFile(join(out, "plugins/logic-fm", fixtureOs), "utf8");
       expect(claude).toContain("On Windows (Git Bash):\n\nRun the helper from Git Bash");
-      for (const h of ["codex", "agy"]) {
+      for (const h of ["codex", "agy", "copilot"]) {
         const dist = await readFile(join(out, "dist", h, fixtureOs), "utf8");
         expect(await readFile(join(out, "dist", h, ".os"), "utf8")).toBe(`${os}\n`);
         if (os === "linux") expect(dist).not.toContain(body);
@@ -320,7 +330,7 @@ describe("--os", () => {
   });
 
   const recordOs = async (out: string, os: string | null) => {
-    for (const h of ["codex", "agy"]) {
+    for (const h of ["codex", "agy", "copilot"]) {
       await mkdir(join(out, "dist", h), { recursive: true });
       if (os !== null) await writeFile(join(out, "dist", h, ".os"), `${os}\n`);
     }
@@ -389,13 +399,14 @@ describe("--os", () => {
     let p = cli(out, [], { OMNIKIT_OS: undefined });
     expect(p.exitCode).toBe(0);
     expect(p.stderr.toString()).toContain("dist OS: windows (recorded in dist/*/.os)");
-    for (const h of ["codex", "agy"]) expect(await distOs(out, h)).toBe("windows\n");
+    for (const h of ["codex", "agy", "copilot"]) expect(await distOs(out, h)).toBe("windows\n");
     await claudeAnyOs(out);
 
     p = cli(out, [], { OMNIKIT_OS: "macos" });
     expect(p.exitCode).toBe(0);
     expect(p.stderr.toString()).toContain("dist OS: macos (OMNIKIT_OS)");
     expect(await distOs(out, "agy")).toBe("macos\n");
+    expect(await distOs(out, "copilot")).toBe("macos\n");
     await claudeAnyOs(out);
 
     p = cli(out, ["--os", "linux"], { OMNIKIT_OS: "macos" });
@@ -520,6 +531,7 @@ describe("agents", () => {
 
     expect(get("dist/codex/agents/helper.toml")).toBeUndefined();
     expect(get("dist/agy/agents/helper.md")).toBeUndefined();
+    expect(get("dist/copilot/agents/helper.agent.md")).toBeUndefined();
 
     const agyBuilder = get("dist/agy/agents/builder.md")!;
     expect(agyBuilder).toContain("model: inherit\n");
@@ -536,6 +548,35 @@ describe("agents", () => {
     expect(agyPlanner).toContain("  - search_web\n");
     expect(agyPlanner).not.toContain("`Agent`");
     expect(get("dist/codex/agents/builder.toml")).toContain('model = "gpt-6.2-sol"');
+
+    const copilotBuilder = get("dist/copilot/agents/builder.agent.md")!;
+    expect(copilotBuilder).toContain("model: claude-sonnet-5.5\n");
+    expect(copilotBuilder).toContain("reasoning-effort: medium\n");
+    expect(copilotBuilder).not.toContain("\neffort:");
+    expect(copilotBuilder).not.toContain("capabilities:");
+    expect(copilotBuilder).toContain("tools:\n  - read\n  - search\n  - shell\n  - agent\n");
+    const copilotPlanner = get("dist/copilot/agents/planner.agent.md")!;
+    expect(copilotPlanner).toContain("model: gpt-5.3-codex\n");
+    expect(copilotPlanner).toContain("reasoning-effort: xhigh\n");
+    expect(copilotPlanner).toContain("  - edit\n");
+    expect(copilotPlanner).toContain("  - web\n");
+    expect(copilotPlanner).toContain("  - agent\n");
+  });
+
+  test("Copilot agent files preserve skills, use reasoning-effort, and include base tool agent", () => {
+    const errors: RenderError[] = [];
+    const src =
+      "---\nname: x\ndescription: d\ntier: fast\ncapabilities: [read, shell]\nmodels: { copilot: claude-haiku-5.5 }\neffort: medium\ntools: Bash, Read\nskills:\n  - logic-browser\n---\n\nb\n";
+    const md = emitAgent("x", src, "x.md", HOSTS.copilot, errors).get(
+      "dist/copilot/agents/x.agent.md"
+    )!.data as string;
+    expect(errors).toEqual([]);
+    expect(md).toContain("model: claude-haiku-5.5\n");
+    expect(md).toContain("reasoning-effort: medium\n");
+    expect(md).not.toContain("\neffort:");
+    expect(md).not.toContain("tools: Bash, Read");
+    expect(md).toContain("skills:\n  - logic-browser\n");
+    expect(md).toContain("tools:\n  - read\n  - search\n  - shell\n  - agent\n");
   });
 
   test("Claude agent files carry the tier effort after model:", async () => {
@@ -610,6 +651,7 @@ describe("build and check", () => {
       "plugins/logic-fm/agents/planner.md",
       "dist/codex/agents/planner.toml",
       "dist/agy/agents/planner.md",
+      "dist/copilot/agents/planner.agent.md",
     ]) {
       expect((await stat(join(out, p))).isFile()).toBe(true);
     }
@@ -681,6 +723,7 @@ describe("portable root skills/", () => {
     );
     expect(g("skills/demo/platforms/codex.md")).toContain("Dispatch with `spawn_agent`.");
     expect(g("skills/demo/platforms/agy.md")).toContain("Dispatch with `invoke_subagent`.");
+    expect(g("skills/demo/platforms/copilot.md")).toContain("Dispatch with `task`.");
   });
 
   test("a reference with a host block lands under platforms/<host>/", async () => {
@@ -689,6 +732,7 @@ describe("portable root skills/", () => {
     expect(g("skills/demo/platforms/claude/references/hosts.md")).toContain("`Agent`");
     expect(g("skills/demo/platforms/codex/references/hosts.md")).toContain("`spawn_agent`");
     expect(g("skills/demo/platforms/agy/references/hosts.md")).toContain("`invoke_subagent`");
+    expect(g("skills/demo/platforms/copilot/references/hosts.md")).toContain("`task`");
   });
 
   test("a reference without one lands once, rendered any-OS", async () => {
@@ -747,11 +791,12 @@ describe("repository build", () => {
     for (const role of ROLE_PROMPTS) {
       for (const h of HOST_NAMES) {
         const root = HOSTS[h].root;
+        const ext = HOSTS[h].agentFormat === "copilot-md" ? ".agent.md" : ".md";
         const got = text(out.get(`${root}/skills/${ROLE_SKILL}/roles/${role}.md`)?.data);
-        const agent = text(out.get(`${root}/agents/${role}.md`)?.data);
+        const agent = text(out.get(`${root}/agents/${role}${ext}`)?.data);
         expect(got).toBeDefined();
         expect(got!.startsWith("---")).toBe(false);
-        // Claude and agy agent files carry frontmatter; Codex's .md is the bare body copy.
+        // Claude, agy and copilot agent files carry frontmatter; Codex's .md is the bare body copy.
         expect(got).toBe(bodyOf(agent!));
       }
       const once = out.get(`skills/${ROLE_SKILL}/roles/${role}.md`);
@@ -794,6 +839,13 @@ describe("repository build", () => {
         plannerEffort: "",
         executorModel: HOSTS.agy.cli.fast,
         executorEffort: "",
+      },
+      copilot: {
+        mode: "plan-execute",
+        plannerModel: HOSTS.copilot.cli.deep,
+        plannerEffort: HOSTS.copilot.effort!.deep,
+        executorModel: HOSTS.copilot.cli.fast,
+        executorEffort: HOSTS.copilot.effort!.fast,
       },
     });
   });

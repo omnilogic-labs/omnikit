@@ -4,7 +4,7 @@ Use this workflow for visual, rendering, and subjective tasks so frames are judg
 
 ## Step 1: Unsteered comparison (first look)
 
-Hand a fresh sighted model (`{{claude.cli.deep}}`, `{{codex.review.model}}`, or `{{agy.review.model}}`) **only** the concept reference and the current output side by side. Include no `before` image, defect checklist, or coordinator hypotheses.
+Hand a fresh sighted model (`{{claude.cli.deep}}`, `{{codex.review.model}}`, `{{agy.review.model}}`, or `{{copilot.review.model}}`) **only** the concept reference and the current output side by side. Include no `before` image, defect checklist, or coordinator hypotheses.
 
 Ask these three open questions verbatim:
 

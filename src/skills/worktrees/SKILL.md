@@ -22,7 +22,7 @@ Use `logic-wt`, not Claude Code's `isolation: "worktree"` or `EnterWorktree`: th
 of the workflow cannot find or land them.
 
 <!-- @endif -->
-<!-- @if codex,agy -->
+<!-- @if codex,agy,copilot -->
 
 Use `logic-wt`, not the host's own worktree mode: it puts worktrees where the rest of the workflow cannot find or
 land them.

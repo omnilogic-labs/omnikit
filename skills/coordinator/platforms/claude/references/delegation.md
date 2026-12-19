@@ -12,13 +12,14 @@ Keep coordinator briefs short (4 fields: Outcome, Ownership, Source, Evidence). 
 
 ## Cross-agent delegation (`logic-delegate`)
 
-`logic-delegate` runs headless Claude, Codex, or Antigravity workers inside any worktree and cleans up logs inside `.git/logic-delegate/` so the working tree stays clean. Default Plan -> Execute tiers come from `hosts.ts` unless overridden in `.agents/coordinator.md` or CLI flags:
+`logic-delegate` runs headless Claude, Codex, Antigravity, or GitHub Copilot CLI workers inside any worktree and cleans up logs inside `.git/logic-delegate/` so the working tree stays clean. Default Plan -> Execute tiers come from `hosts.ts` unless overridden in `.agents/coordinator.md` or CLI flags:
 
-| Engine   | Default mode   | Planner (read-only)       | Executor (writes + checks) |
-| -------- | -------------- | ------------------------- | -------------------------- |
-| `claude` | `plan-execute` | `opus` (`high`)           | `sonnet` (`high`)          |
-| `codex`  | `plan-execute` | `gpt-6.3-astra` (`xhigh`) | `gpt-6.2-sol` (`high`)     |
-| `agy`    | `direct`       | `gemini-4-neon-xhigh`     | same session               |
+| Engine    | Default mode   | Planner (read-only)       | Executor (writes + checks)   |
+| --------- | -------------- | ------------------------- | ---------------------------- |
+| `claude`  | `plan-execute` | `opus` (`high`)           | `sonnet` (`high`)            |
+| `codex`   | `plan-execute` | `gpt-6.3-astra` (`xhigh`) | `gpt-6.2-sol` (`high`)       |
+| `agy`     | `direct`       | `gemini-4-neon-xhigh`     | same session                 |
+| `copilot` | `plan-execute` | `gpt-5.3-codex` (`xhigh`) | `claude-sonnet-5.5` (`high`) |
 
 Examples:
 
@@ -26,6 +27,7 @@ Examples:
 # Two-phase heavy-plan -> light-execute inside a claimed worktree
 logic-delegate --engine claude --worktree /path/to/lane --brief-file brief.md
 logic-delegate --engine codex --worktree /path/to/lane --brief-file brief.md
+logic-delegate --engine copilot --worktree /path/to/lane --brief-file brief.md
 
 # Single-loop direct execution (visual/3D iteration or sighted review)
 logic-delegate --engine agy --mode direct --worktree /path/to/lane --brief-file brief.md

@@ -4,7 +4,7 @@ Use this workflow for visual, rendering, and subjective tasks so frames are judg
 
 ## Step 1: Unsteered comparison (first look)
 
-Hand a fresh sighted model (`opus`, `gpt-6.3-astra`, or `gemini-4-neon-xhigh`) **only** the concept reference and the current output side by side. Include no `before` image, defect checklist, or coordinator hypotheses.
+Hand a fresh sighted model (`opus`, `gpt-6.3-astra`, `gemini-4-neon-xhigh`, or `gpt-5.3-codex`) **only** the concept reference and the current output side by side. Include no `before` image, defect checklist, or coordinator hypotheses.
 
 Ask these three open questions verbatim:
 
