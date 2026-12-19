@@ -1,6 +1,6 @@
 # Omnikit
 
-A hookless Claude Code plugin marketplace that also installs its skills, agents, and `logic-delegate` CLI for Codex and Antigravity (`agy`). By [Omnilogic Labs](https://github.com/omnilogic-labs).
+A hookless Claude Code plugin marketplace that also installs its skills, agents, and `logic-delegate` CLI for Codex, Antigravity (`agy`), and GitHub Copilot CLI (`copilot`). By [Omnilogic Labs](https://github.com/omnilogic-labs).
 
 ## Skills
 
@@ -39,24 +39,26 @@ bash install.sh --dry-run
 bash install.sh
 ```
 
-| Tool            | How it installs                                                                                     |
-| --------------- | --------------------------------------------------------------------------------------------------- |
-| Claude Code     | `logic-fm@omnikit` plugin from this clone's `omnikit` marketplace                                   |
-| Codex CLI       | skill links in `~/.agents/skills`, agent links in `~/.codex/agents`, into `dist/codex`              |
-| Antigravity CLI | skill links in `~/.gemini/config/skills`, agent links in `~/.gemini/config/agents`, into `dist/agy` |
+| Tool               | How it installs                                                                                     |
+| ------------------ | --------------------------------------------------------------------------------------------------- |
+| Claude Code        | `logic-fm@omnikit` plugin from this clone's `omnikit` marketplace                                   |
+| Codex CLI          | skill links in `~/.agents/skills`, agent links in `~/.codex/agents`, into `dist/codex`              |
+| Antigravity CLI    | skill links in `~/.gemini/config/skills`, agent links in `~/.gemini/config/agents`, into `dist/agy` |
+| GitHub Copilot CLI | skill links in `~/.copilot/skills`, agent links in `~/.copilot/agents`, into `dist/copilot`         |
 
 Commands linked into `~/.local/bin`: `logic-wt`, `logic-browser`, and `logic-delegate` (plus `logic-delegate.cmd` on Windows).
 
-Flags: `--claude`, `--agents`/`--codex`, `--agy`, `--kit essentials`, `--browser` (install Chrome for `logic-browser`), `--force`, `--check`, `--dry-run`. Run `install.sh` from the main checkout, never a worktree. On Windows, run from **Git Bash** with Developer Mode enabled (for real symlinks) and `bun` + `jq` on `PATH`.
+Flags: `--claude`, `--agents`/`--codex`, `--agy`, `--copilot`, `--kit essentials`, `--browser` (install Chrome for `logic-browser`), `--force`, `--check`, `--dry-run`. Run `install.sh` from the main checkout, never a worktree. On Windows, run from **Git Bash** with Developer Mode enabled (for real symlinks) and `bun` + `jq` on `PATH`.
 
 ## Cross-agent delegation (`logic-delegate`)
 
-`logic-delegate` is a repo-agnostic CLI for running headless tasks or heavy-plan -> light-execute loops across Claude, Codex, and Antigravity inside any worktree (or remotely over `--ssh`), saving brief/plan/logs inside `.git/logic-delegate/` so working trees stay clean:
+`logic-delegate` is a repo-agnostic CLI for running headless tasks or heavy-plan -> light-execute loops across Claude, Codex, Antigravity, and GitHub Copilot CLI inside any worktree (or remotely over `--ssh`), saving brief/plan/logs inside `.git/logic-delegate/` so working trees stay clean:
 
 ```bash
 # Plan read-only on deep tier, then execute on fast tier inside a worktree
 logic-delegate --engine claude --worktree /path/to/lane --brief-file brief.md
 logic-delegate --engine codex --worktree /path/to/lane --brief-file brief.md
+logic-delegate --engine copilot --worktree /path/to/lane --brief-file brief.md
 
 # Single-loop direct execution (for visual checks or Antigravity sessions)
 logic-delegate --engine agy --mode direct --worktree /path/to/lane --brief-file brief.md
@@ -71,7 +73,7 @@ Repositories can override default planner/executor models per engine in `.agents
 
 ```bash
 bun run verify       # check installation and loaded plugin/links (disposable profile in worktrees)
-bun run verify:ask   # also send one prompt to claude, codex, and agy
+bun run verify:ask   # also send one prompt to claude, codex, agy, and copilot
 ```
 
 ## Development

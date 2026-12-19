@@ -1,6 +1,6 @@
 # Omnikit
 
-Cross-platform agent skills by Omnilogic Labs, for Claude Code, Codex, and Antigravity (agy).
+Cross-platform agent skills by Omnilogic Labs, for Claude Code, Codex, Antigravity (agy), and GitHub Copilot CLI (copilot).
 
 ## Layout
 
