@@ -252,8 +252,17 @@ describe("logic-delegate argument and config parsing", () => {
     expect(resolved.executorEffort).toBe("high");
   });
 
-  test("builds plan and exec commands for copilot with and without effort", () => {
-    expect(buildPlanCmd("copilot", "copilot", "/w", "pm", "xhigh", "/w/plan.md", "p")).toEqual([
+  test("builds plan and exec commands for copilot with and without effort (no -p argv)", () => {
+    const planWithEffort = buildPlanCmd(
+      "copilot",
+      "copilot",
+      "/w",
+      "pm",
+      "xhigh",
+      "/w/plan.md",
+      "p"
+    );
+    expect(planWithEffort).toEqual([
       "copilot",
       "-C",
       "/w",
@@ -268,10 +277,11 @@ describe("logic-delegate argument and config parsing", () => {
       "-s",
       "--stream",
       "off",
-      "-p",
-      "p",
     ]);
-    expect(buildPlanCmd("copilot", "copilot", "/w", "pm", "", "/w/plan.md", "p")).toEqual([
+    expect(planWithEffort).not.toContain("-p");
+
+    const planNoEffort = buildPlanCmd("copilot", "copilot", "/w", "pm", "", "/w/plan.md", "p");
+    expect(planNoEffort).toEqual([
       "copilot",
       "-C",
       "/w",
@@ -284,10 +294,11 @@ describe("logic-delegate argument and config parsing", () => {
       "-s",
       "--stream",
       "off",
-      "-p",
-      "p",
     ]);
-    expect(buildExecCmd("copilot", "copilot", "/w", "em", "high", "p")).toEqual([
+    expect(planNoEffort).not.toContain("-p");
+
+    const execWithEffort = buildExecCmd("copilot", "copilot", "/w", "em", "high", "p");
+    expect(execWithEffort).toEqual([
       "copilot",
       "-C",
       "/w",
@@ -301,10 +312,11 @@ describe("logic-delegate argument and config parsing", () => {
       "-s",
       "--stream",
       "off",
-      "-p",
-      "p",
     ]);
-    expect(buildExecCmd("copilot", "copilot", "/w", "em", "", "p")).toEqual([
+    expect(execWithEffort).not.toContain("-p");
+
+    const execNoEffort = buildExecCmd("copilot", "copilot", "/w", "em", "", "p");
+    expect(execNoEffort).toEqual([
       "copilot",
       "-C",
       "/w",
@@ -316,9 +328,8 @@ describe("logic-delegate argument and config parsing", () => {
       "-s",
       "--stream",
       "off",
-      "-p",
-      "p",
     ]);
+    expect(execNoEffort).not.toContain("-p");
   });
 
   test("builds batch-mode SSH command for copilot", () => {
@@ -374,6 +385,8 @@ describe("logic-delegate argument and config parsing", () => {
     expect(peOut).toContain("--trust-folder");
     expect(peOut).toContain("--no-ask-user");
     expect(peOut).toContain("--stream off");
+    expect(peOut).not.toContain(" -p ");
+    expect(peOut).toContain("[dry-run] stdin=");
     expect(peOut).toContain("exit=0");
 
     const planOnly = run("plan-only");
@@ -381,6 +394,8 @@ describe("logic-delegate argument and config parsing", () => {
     const poOut = planOnly.stdout.toString();
     expect(poOut).toContain("--mode plan");
     expect(poOut).not.toContain("--allow-all");
+    expect(poOut).not.toContain(" -p ");
+    expect(poOut).toContain("[dry-run] stdin=");
     expect(poOut).toContain("executor=none");
     expect(poOut).toContain("exit=0");
 
@@ -389,6 +404,8 @@ describe("logic-delegate argument and config parsing", () => {
     const dOut = direct.stdout.toString();
     expect(dOut).toContain("--allow-all");
     expect(dOut).not.toContain("--mode plan");
+    expect(dOut).not.toContain(" -p ");
+    expect(dOut).toContain("[dry-run] stdin=");
     expect(dOut).toContain("executor=same");
     expect(dOut).toContain("exit=0");
   });
