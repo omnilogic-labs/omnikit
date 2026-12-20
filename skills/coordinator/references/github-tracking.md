@@ -31,7 +31,41 @@ gh issue list --state open --limit 100 --json number,title,labels,milestone
 gh project item-list <number> --owner <owner> --format json
 ```
 
-Pass `--repo <owner>/<repo>` when running outside the target checkout or when `Issue tracker` in `.agents/coordinator.md` points to another repository.
+Pass `--repo <owner>/<repo>` to `gh issue` commands when running outside the target checkout or when `Issue tracker` in `.agents/coordinator.md` points to another repository.
+
+## Issue write commands
+
+Create, update, comment on, and close issues directly with `gh issue`:
+
+```bash
+gh issue create --title "<title>" --body "<body>" --label "priority:p1,kind:feature" --milestone "<milestone>"
+gh issue edit <N> --add-label "status:parked" --remove-label "owner"
+gh issue comment <N> --body "<note or evidence paths>"
+gh issue close <N> --reason completed --comment "Landed in <sha>."
+```
+
+`gh issue create` prints the new `<issue-url>` for adding the issue to a Project v2 board.
+
+## Project board writes
+
+Discover the `<project-id>` (`id`), field IDs, and single-select option IDs (for `Status`, `Priority`, or `Route`) once per board:
+
+```bash
+gh project view <number> --owner <owner> --format json
+gh project field-list <number> --owner <owner> --format json
+```
+
+Add an issue to the board (returns the board `<item-id>`):
+
+```bash
+gh project item-add <number> --owner <owner> --url <issue-url> --format json
+```
+
+Update a single-select field (such as `Status`, `Priority`, or `Route`) on a board item using `<item-id>` from `item-add` or `item-list` (one field per call):
+
+```bash
+gh project item-edit --project-id <project-id> --id <item-id> --field-id <field-id> --single-select-option-id <option-id>
+```
 
 ## Board columns and fields
 
@@ -64,15 +98,15 @@ Avoid per-wave or per-state label sprawl (`wave:*`, `state:*`, `tier:*`, `round:
 
 ## Lifecycle updates
 
-- **Setup:** Inspect the Project board (if configured) and open issues alongside `git log`, open branches, and worktree status before dispatching new work.
-- **Dispatch:** Move the issue's board `Status` to `In Progress` and reference `#N` in the worker brief's `Ownership:` field.
-- **Ready branches and review:** Move verified, pushed task branches awaiting integration to `Ready to Land`. Move waves currently under audit to `In Review`.
-- **Landing:** Close landed issues with the landing commit SHA and set board `Status` to `Done`:
+- **Setup:** Inspect the Project board (if configured) and open issues alongside `git log`, open branches, and worktree status before dispatching new work. When creating a new tracked slice, create the issue with `gh issue create`, add it with `gh project item-add`, and set initial `Status` (`Todo` or `Backlog`) via `gh project item-edit`.
+- **Dispatch:** Move the issue's board `Status` to `In Progress` with `gh project item-edit` and reference `#N` in the worker brief's `Ownership:` field.
+- **Ready branches and review:** Move verified, pushed task branches awaiting integration to `Ready to Land` with `gh project item-edit`. Move waves currently under audit to `In Review`.
+- **Landing:** Close landed issues with the landing commit SHA and set board `Status` to `Done` with `gh project item-edit`:
   ```bash
   gh issue close <N> --reason completed --comment "Landed in <sha>."
   ```
-- **Coalescing and superseded work:** Close duplicate or superseded issues with `--reason "not planned"`, citing the successor `#M` or commit SHA. Never delete issue history.
+- **Coalescing and superseded work:** Close duplicate or superseded issues with `--reason "not planned"`, citing the successor `#M` or commit SHA, and move the board item to `Done`. Never delete issue history.
   ```bash
   gh issue close <N> --reason "not planned" --comment "Superseded by #<M> (<sha>)."
   ```
-- **Parking and owner notes:** Move blocked or round-capped visual items to `Parked` (optionally add `status:parked`) with evidence or archive paths in a comment. Record task-scoped owner feedback as a comment on that issue; never promote one-off task feedback into standing repo rules.
+- **Parking and owner notes:** Move blocked or round-capped visual items to `Parked` via `gh project item-edit` (optionally add `status:parked` with `gh issue edit`) and record evidence or archive paths with `gh issue comment`. Record task-scoped owner feedback as a comment on that issue; never promote one-off task feedback into standing repo rules.
