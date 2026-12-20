@@ -6,6 +6,8 @@ A repository may keep optional coordinator settings in `.agents/coordinator.md` 
 - Base branch: main
 - Worktree tool: ./x wt
 - Max lanes: 4
+- Issue tracker: github
+- Project board: my-org#1
 - Task check: ./x check --branch
 - Wave check: ./x bar
 - Docs check: ./x fmt --check && ./x assets verify
@@ -23,6 +25,8 @@ A repository may keep optional coordinator settings in `.agents/coordinator.md` 
 | Provision        | Command `logic-wt create` runs inside each new worktree.               | none                                             |
 | Teardown         | Command `logic-wt remove` runs before removing a worktree.             | none                                             |
 | Max lanes        | Maximum concurrent build lanes.                                        | `4`                                              |
+| Issue tracker    | GitHub repo (`owner/repo`) or `github` for issue tracking.             | Repo `origin` on GitHub                          |
+| Project board    | GitHub Project v2 URL or `<owner>#<number>`.                           | None (issues and milestones only)                |
 | Task check       | Fast check run per task (lint, types, targeted tests).                 | Targeted tests affected                          |
 | Wave check       | Full integration gate run once on the combined wave branch.            | Repo full test/e2e command                       |
 | Docs check       | Fast check for docs/data-only commits.                                 | Format/lint check                                |

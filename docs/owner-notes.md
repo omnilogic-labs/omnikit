@@ -107,3 +107,14 @@ Rules that rest on it:
 
 - Removal of `omsg`, `scripts/ledger`, and Claude hooks (`hooks/`, `external_worker`, `external-runner`, watch/sweep/guard layers), documented in `docs/redesign-messaging.md`.
 - Portable `logic-delegate` CLI (`plugins/logic-fm/bin/logic-delegate`, `plugins/logic-fm/lib/delegate.ts`), slimmed `coordinator` skill (`src/skills/coordinator/`), `implementer` agent (`src/agents/implementer.md`), and high-effort defaults in `scripts/build/hosts.ts`.
+
+## 2026-12-20 github-issue-tracking
+
+Said in chat on 2026-12-20.
+
+> i would like to move issue tracking to github, i believe that the /coordinator skill already explains how to do this? this repository, for whatever reason, tracks them in the repostory, remove any documentatiion to that effect and let the underlying skill be referenced if possible
+
+Rules that rest on it:
+
+- Approved adding lightweight `gh` issue and Project v2 board tracking to OmniKit's `/coordinator` skill.
+- Affected files: `src/skills/coordinator/SKILL.md`, `src/skills/coordinator/references/github-tracking.md`, `src/skills/coordinator/references/config.md`, and `src/skills/coordinator/references/migration.md`.

@@ -18,7 +18,7 @@ Cross-platform agent skills by Omnilogic Labs, for Claude Code, Codex, Antigravi
 - `apollo`: Apollo.io people and company search and enrichment, credit-aware
 - `artistic-vision`: Gemini image generation and editing, Sharp local processing
 - `bughunt`: dispatch `bughunter` agents in isolated worktrees to find, fix, and retest web bugs
-- `coordinator`: lightweight coordinator workflow using vertical slices, 4-field briefs, tiered testing, and `logic-delegate` or native subagents
+- `coordinator`: lightweight coordinator workflow using vertical slices, 4-field briefs, GitHub Issues/Project board tracking, tiered testing, and `logic-delegate` or native subagents
 - `logic-browser`: drive Vercel's `agent-browser` CLI through `bin/logic-browser`
 - `onepassword`: read secrets through the `op` CLI
 - `plain-writing`: write prose a reader understands on the first pass

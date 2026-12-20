@@ -3,7 +3,8 @@ name: coordinator
 description: >-
   Run multi-step builds as a hands-off coordinator: dispatch planner,
   implementer, and reviewer workers in parallel isolated worktrees via native
-  subagents or logic-delegate, verify in tiers, and land clean waves.
+  subagents or logic-delegate, track work on GitHub Issues and Projects, verify
+  in tiers, and land clean waves.
 ---
 
 # coordinator
