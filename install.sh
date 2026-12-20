@@ -16,7 +16,7 @@
 #                 ~/.copilot/skills and ~/.copilot/agents/*.agent.md.
 #
 # Each install links its plugin's commands from bin/ into ~/.local/bin (the full
-# kit: logic-wt, logic-browser, logic-delegate; a kit: those it carries).
+# kit: logic-wt, logic-browser, logic-delegate, logic-board; a kit: those it carries).
 # logic-delegate runs headless Claude, Codex, or agy tasks locally or over SSH.
 # logic-browser wraps upstream's agent-browser under its own name, so it never
 # clashes with another agent-browser on PATH. An existing ~/.local/bin entry that
@@ -53,7 +53,7 @@ AGY_HOOKS="$HOME/.gemini/config/hooks.json"
 BIN_DIR="$HOME/.local/bin"
 # The commands linked into BIN_DIR from the chosen plugin's bin/, when it has
 # them, as <link name>:<file in bin/>.
-PATH_BIN="logic-wt:logic-wt logic-browser:logic-browser logic-delegate:logic-delegate"
+PATH_BIN="logic-wt:logic-wt logic-browser:logic-browser logic-delegate:logic-delegate logic-board:logic-board"
 # Names this plugin used before. Claude Code plugins under the old names are
 # uninstalled, ~/.local/bin links of ours under an old command name are removed,
 # and an old skill folder of ours (a link into this repo, or a copy that names
@@ -231,7 +231,7 @@ detect_os() {
 }
 OS="$(detect_os)"
 if [ "$OS" = windows ]; then
-  PATH_BIN="$PATH_BIN logic-delegate.cmd:logic-delegate.cmd"
+  PATH_BIN="$PATH_BIN logic-delegate.cmd:logic-delegate.cmd logic-board.cmd:logic-board.cmd"
 fi
 case "$OS" in
   linux | wsl | macos | windows) ;;

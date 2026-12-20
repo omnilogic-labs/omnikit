@@ -11,7 +11,7 @@
 # agents, and plugin in Claude Code's system/init event,
 # the skill and agent links Codex, agy, and Copilot read (into dist/codex,
 # dist/agy, dist/copilot), copilot skill list when copilot is on PATH,
-# logic-browser on PATH, and for the full kit logic-wt and logic-delegate on PATH.
+# logic-browser on PATH, and for the full kit logic-wt, logic-delegate, and logic-board on PATH.
 #
 # --kit <name> checks an install made with install.sh --kit <name>: the
 # logic-fm-<name> plugin, and only that kit's skills and agents.
@@ -479,7 +479,7 @@ check_on_path() {
   fi
 }
 
-# logic-wt and logic-delegate (full kit only) and logic-browser (every kit that
+# logic-wt, logic-delegate, and logic-board (full kit only) and logic-browser (every kit that
 # carries it) are on PATH as links into the installed plugin's bin/.
 check_commands() {
   say ""
@@ -487,9 +487,11 @@ check_commands() {
   if [ -n "$KIT" ]; then
     result skip logic-wt-path "kits do not carry logic-wt"
     result skip logic-delegate-path "kits do not carry logic-delegate"
+    result skip logic-board-path "kits do not carry logic-board"
   else
     check_on_path logic-wt
     check_on_path logic-delegate
+    check_on_path logic-board
   fi
   if [ -f "$PLUGIN_DIR/bin/logic-browser" ]; then
     check_on_path logic-browser

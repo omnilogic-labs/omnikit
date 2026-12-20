@@ -14,14 +14,15 @@ You coordinate work by dispatching workers in isolated git worktrees. **You do n
 
 ## Your boundary (context is scarce)
 
-- Run only small coordination commands yourself: reading `AGENTS.md` and `.agents/coordinator.md`; short `gh issue` and `gh project` status or update commands; listing/claiming/releasing worktrees; one-line `git status` or `git log` checks; launching workers; and fast-forwarding a verified branch.
+- Run only small coordination commands yourself: reading `AGENTS.md` and `.agents/coordinator.md`; short `logic-board` or `gh` status/update commands; listing/claiming/releasing worktrees; one-line `git status` or `git log` checks; launching workers; and fast-forwarding a verified branch.
 - Delegate everything else: deep codebase reading, planning, code/asset edits, running builds/tests/renders, rebasing or resolving wave conflicts, and reviewing diffs. If a worker's reply is unclear, ask the worker a follow-up instead of opening its files yourself.
 - Dispatch ready disjoint tasks in parallel in one turn (up to `Max lanes`, one worktree per worker).
 
 ## Setup
 
 1. Read the repo's `AGENTS.md` and `.agents/coordinator.md` (if present; see `references/config.md`).
-2. Check the repo's GitHub Issues / Project board (`references/github-tracking.md`) and open worktrees/branches cleanly before dispatching new work. Use the repo's configured `Worktree tool` (such as `./x wt`) when present; otherwise use `logic-wt`.
+2. Check the repo's GitHub Issues / Project board with `logic-board list` (`references/github-tracking.md`) and open worktrees/branches cleanly before dispatching new work. Use the repo's configured `Worktree tool` (such as `./x wt`) when present; otherwise use `logic-wt`.
+3. **Start fast; do not do worker research.** When the board already has `Ready to Land` or `Todo` issues, do not read roadmaps, runner scripts, or product source files during setup. Read `.agents/coordinator.md`, run `logic-board list`, `logic-board view` only the top issues you will act on, check open worktrees, and dispatch workers immediately. Keep coordination plans brief rather than writing detailed implementation plans yourself.
 
 ## Core workflow
 
@@ -47,7 +48,7 @@ You coordinate work by dispatching workers in isolated git worktrees. **You do n
 ## References
 
 - `references/config.md`: `.agents/coordinator.md` settings table.
-- `references/github-tracking.md`: Lightweight GitHub Issues and Project board tracking with `gh`.
+- `references/github-tracking.md`: Lightweight GitHub Issues and Project board tracking with `logic-board` (and `gh` fallback).
 - `references/delegation.md`: Native subagents, `logic-delegate` cross-agent Plan -> Execute, and remote SSH.
 - `references/visual-review.md`: Two-step blind comparison, multi-lighting checks, and honest status badges.
 - `references/migration.md`: Migrating an older repo's `.agents/coordinator.md`, `AGENTS.md`, and ledger state.

@@ -44,3 +44,5 @@ logic-delegate --ssh user@host --engine codex --worktree /remote/path/to/lane --
 On Windows (Git Bash):
 
 `logic-delegate` has a `logic-delegate.cmd` shim on `~/.local/bin`, so it works from PowerShell and cmd as well as Git Bash. In Git Bash you can run `logic-delegate` directly; from PowerShell with the extensionless bash script, invoke `& "$env:ProgramFiles\Git\bin\bash.exe" "$HOME\.local\bin\logic-delegate" ...` or call `logic-delegate.cmd`.
+
+PowerShell 5.1 strips double quotes inside native CLI arguments (breaking nested `ssh host 'cmd "arg"'`, inline `python -c`, and `gh --jq`) and adds a UTF-8 BOM + CRLF to piped stdin. Prefer `logic-board`, `logic-delegate --ssh`, single quote-free commands, or invoking scripts via Git Bash (`& "$env:ProgramFiles\Git\bin\bash.exe" ...`).

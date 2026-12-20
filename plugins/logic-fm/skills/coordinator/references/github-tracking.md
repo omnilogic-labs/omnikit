@@ -1,6 +1,6 @@
 # Lightweight GitHub Issues and Project board tracking
 
-Use plain `gh` CLI commands against GitHub Issues and a GitHub Project v2 board instead of retired `scripts/ledger` tooling or local repo task files (such as `.agents/HANDOFF.md`).
+Use `logic-board` (or the raw `gh` fallback below) against GitHub Issues and a GitHub Project v2 board instead of retired `scripts/ledger` tooling or local repo task files (such as `.agents/HANDOFF.md`).
 
 ## Why GitHub over local task files
 
@@ -22,50 +22,65 @@ gh auth refresh -s project
 
 Issues and milestones work without the `project` scope; only Project v2 board commands require it.
 
-## Cheap read commands
+## Preferred CLI: `logic-board`
 
-Fetch open issues and board state with small JSON projections:
+`logic-board` reads `Issue tracker` and `Project board` automatically from `.agents/coordinator.md` (falling back to the git `origin` remote and issues-only mode when no Project board is configured). It prints compact, grouped output without dumping issue bodies, handles UTF-8 BOMs and shell quoting safely on Windows, macOS, and Linux, and supports prefix matching for single-select fields (such as `P0` for `P0 (Land First)`).
 
 ```bash
-gh issue list --state open --limit 100 --json number,title,labels,milestone
-gh project item-list <number> --owner <owner> --format json
+# Compact grouped board view (excludes Done by default)
+logic-board list
+logic-board list --active
+logic-board list --status "Ready to Land" --priority P0
+logic-board list --priority P1 --route Astra
+logic-board list --counts
+
+# Read full details for specific issues
+logic-board view 403 404
+logic-board view 403 --comments
+
+# Inspect board fields and single-select options
+logic-board fields
+
+# Update one or more issues in one call (auto-adds to board if missing)
+logic-board set 403 404 --status "In Progress"
+logic-board set 405 --status "Ready to Land" --priority P0 --route Neon
+logic-board set 407 --add-label "status:parked" --status Parked
+logic-board set 403 --status "In Review" --dry-run
+
+# Create an issue, add it to the board, and set initial fields
+logic-board create --title "<title>" --body "<short body>" --label "priority:p1,kind:feature" --status Todo --priority P1
+
+# Comment on an issue (or pipe multiline text with --body-stdin)
+logic-board comment 403 --body "<note or evidence paths>"
+
+# Close one or more issues and move board Status to Done
+logic-board close 403 404 --reason completed --comment "Landed in <sha>."
+logic-board close 409 --reason "not planned" --comment "Superseded by #410 (<sha>)."
+```
+
+On Windows (Git Bash):
+
+`logic-board` has a `logic-board.cmd` shim in `~/.local/bin`, so it works directly from PowerShell and cmd as well as Git Bash.
+
+## Raw `gh` fallback
+
+If `logic-board` is not installed, use plain tabular `gh` commands instead of raw `--format json` dumps (`gh project item-list --format json` embeds every issue's full body and quickly overflows tool output):
+
+```bash
+# Compact tabular reads (raise --limit when there are more than 30 items)
+gh issue list --state open --limit 100
+gh project item-list <number> --owner <owner> --limit 100 --field Status --field Priority --field Route
+gh issue view <N>
+
+# Writes by field name and URL (no GraphQL node-ID lookups required)
+gh issue create --title "<title>" --body "<body>" --label "priority:p1,kind:feature"
+gh issue comment <N> --body "<note or evidence paths>"
+gh issue close <N> --reason completed --comment "Landed in <sha>."
+gh project item-add <number> --owner <owner> --url <issue-url>
+gh project item-edit <number> --owner <owner> --url <issue-url> --field "Status" --value "In Progress"
 ```
 
 Pass `--repo <owner>/<repo>` to `gh issue` commands when running outside the target checkout or when `Issue tracker` in `.agents/coordinator.md` points to another repository.
-
-## Issue write commands
-
-Create, update, comment on, and close issues directly with `gh issue`:
-
-```bash
-gh issue create --title "<title>" --body "<body>" --label "priority:p1,kind:feature" --milestone "<milestone>"
-gh issue edit <N> --add-label "status:parked" --remove-label "owner"
-gh issue comment <N> --body "<note or evidence paths>"
-gh issue close <N> --reason completed --comment "Landed in <sha>."
-```
-
-`gh issue create` prints the new `<issue-url>` for adding the issue to a Project v2 board.
-
-## Project board writes
-
-Discover the `<project-id>` (`id`), field IDs, and single-select option IDs (for `Status`, `Priority`, or `Route`) once per board:
-
-```bash
-gh project view <number> --owner <owner> --format json
-gh project field-list <number> --owner <owner> --format json
-```
-
-Add an issue to the board (returns the board `<item-id>`):
-
-```bash
-gh project item-add <number> --owner <owner> --url <issue-url> --format json
-```
-
-Update a single-select field (such as `Status`, `Priority`, or `Route`) on a board item using `<item-id>` from `item-add` or `item-list` (one field per call):
-
-```bash
-gh project item-edit --project-id <project-id> --id <item-id> --field-id <field-id> --single-select-option-id <option-id>
-```
 
 ## Board columns and fields
 
@@ -98,15 +113,10 @@ Avoid per-wave or per-state label sprawl (`wave:*`, `state:*`, `tier:*`, `round:
 
 ## Lifecycle updates
 
-- **Setup:** Inspect the Project board (if configured) and open issues alongside `git log`, open branches, and worktree status before dispatching new work. When creating a new tracked slice, create the issue with `gh issue create`, add it with `gh project item-add`, and set initial `Status` (`Todo` or `Backlog`) via `gh project item-edit`.
-- **Dispatch:** Move the issue's board `Status` to `In Progress` with `gh project item-edit` and reference `#N` in the worker brief's `Ownership:` field.
-- **Ready branches and review:** Move verified, pushed task branches awaiting integration to `Ready to Land` with `gh project item-edit`. Move waves currently under audit to `In Review`.
-- **Landing:** Close landed issues with the landing commit SHA and set board `Status` to `Done` with `gh project item-edit`:
-  ```bash
-  gh issue close <N> --reason completed --comment "Landed in <sha>."
-  ```
-- **Coalescing and superseded work:** Close duplicate or superseded issues with `--reason "not planned"`, citing the successor `#M` or commit SHA, and move the board item to `Done`. Never delete issue history.
-  ```bash
-  gh issue close <N> --reason "not planned" --comment "Superseded by #<M> (<sha>)."
-  ```
-- **Parking and owner notes:** Move blocked or round-capped visual items to `Parked` via `gh project item-edit` (optionally add `status:parked` with `gh issue edit`) and record evidence or archive paths with `gh issue comment`. Record task-scoped owner feedback as a comment on that issue; never promote one-off task feedback into standing repo rules.
+- **Setup:** Run `logic-board list` alongside `git log`, open branches, and worktree status before dispatching new work. Use `logic-board view <N...>` only for the specific issues you plan to act on.
+- **New slice:** Run `logic-board create --title ... --status Todo` (or `Backlog`).
+- **Dispatch:** Move dispatched issues with `logic-board set <N...> --status "In Progress"` and reference `#N` in the worker brief's `Ownership:` field.
+- **Ready branches and review:** Move verified, pushed task branches awaiting integration to `Ready to Land`. Move waves currently under audit to `In Review`.
+- **Landing:** Close landed issues with `logic-board close <N...> --reason completed --comment "Landed in <sha>."` (also moves board `Status` to `Done`).
+- **Coalescing and superseded work:** Close duplicate or superseded issues with `logic-board close <N> --reason "not planned" --comment "Superseded by #<M> (<sha>)."`. Never delete issue history.
+- **Parking and owner notes:** Move blocked or round-capped visual items with `logic-board set <N> --status Parked --add-label status:parked` and record evidence or archive paths with `logic-board comment <N> --body ...`. Record task-scoped owner feedback as a comment on that issue; never promote one-off task feedback into standing repo rules.

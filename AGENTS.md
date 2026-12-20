@@ -7,7 +7,7 @@ Cross-platform agent skills by Omnilogic Labs, for Claude Code, Codex, Antigravi
 - `src/skills/` and `src/agents/` are the source. Edit there, never the generated output: `plugins/logic-fm/{skills,agents,generated}`, `plugins/logic-fm-essentials/{skills,agents,bin}`, root `skills/`, and `dist/`.
 - `scripts/build/` is the compiler; `hosts.ts` is the one table of per-host models and tools, `os.ts` the OS table, `kits.ts` the kit table.
 - `bun run build` regenerates every tree; run it after any `src/` or `scripts/build/` change. Committed trees are always any-OS; `dist/` follows `OMNIKIT_OS`, else the OS in `dist/*/.os`, else the detected OS, and `--os` overrides. `bun run build:check` and `bun run verify` fail on stale output.
-- `plugins/logic-fm/` is the hookless whole plugin: generated `skills/`, `agents/`, and `generated/defaults.json`, plus `bin/` (`logic-wt`, `logic-browser`, `logic-delegate`, linked into `~/.local/bin`), `lib/`, and `evals/`.
+- `plugins/logic-fm/` is the hookless whole plugin: generated `skills/`, `agents/`, and `generated/defaults.json`, plus `bin/` (`logic-wt`, `logic-browser`, `logic-delegate`, `logic-board`, linked into `~/.local/bin`), `lib/`, and `evals/`.
 - `plugins/logic-fm-essentials/` is the smaller essentials kit (`plain-writing`, `artistic-vision`, `logic-browser`, and `browser-buddy`). `install.sh --kit essentials` installs it instead of the full plugin.
 - `skills/` is the committed portable copy for `npx skills` (a dispatcher plus `platforms/<host>.md`); `dist/` is gitignored, built per machine.
 - `.claude-plugin/marketplace.json` is the marketplace manifest listing both plugins.

@@ -46,7 +46,7 @@ bash install.sh
 | Antigravity CLI    | skill links in `~/.gemini/config/skills`, agent links in `~/.gemini/config/agents`, into `dist/agy` |
 | GitHub Copilot CLI | skill links in `~/.copilot/skills`, agent links in `~/.copilot/agents`, into `dist/copilot`         |
 
-Commands linked into `~/.local/bin`: `logic-wt`, `logic-browser`, and `logic-delegate` (plus `logic-delegate.cmd` on Windows).
+Commands linked into `~/.local/bin`: `logic-wt`, `logic-browser`, `logic-delegate`, and `logic-board` (plus `logic-delegate.cmd` and `logic-board.cmd` on Windows).
 
 Flags: `--claude`, `--agents`/`--codex`, `--agy`, `--copilot`, `--kit essentials`, `--browser` (install Chrome for `logic-browser`), `--force`, `--check`, `--dry-run`. Run `install.sh` from the main checkout, never a worktree. On Windows, run from **Git Bash** with Developer Mode enabled (for real symlinks) and `bun` + `jq` on `PATH`.
 

@@ -1,6 +1,6 @@
 # logic.fm plugin
 
-One hookless plugin carrying every logic.fm skill, agent, and CLI utility (`logic-wt`, `logic-browser`, `logic-delegate`).
+One hookless plugin carrying every logic.fm skill, agent, and CLI utility (`logic-wt`, `logic-browser`, `logic-delegate`, `logic-board`).
 
 `skills/`, `agents/`, and `generated/` here are generated from `src/` and `scripts/build/hosts.ts` by `bun run build`. Do not edit them; edit `src/` and rebuild.
 
@@ -24,6 +24,7 @@ One hookless plugin carrying every logic.fm skill, agent, and CLI utility (`logi
 - `bin/logic-delegate` (and `lib/delegate.ts`, plus `bin/logic-delegate.cmd` on Windows): repo-agnostic cross-agent runner supporting `--engine claude|codex|agy`, `--mode plan-execute|direct|plan-only`, `.agents/coordinator.md` model overrides, and `--ssh <user@host>` remote execution.
 - `bin/logic-browser`: bash shim wrapping `agent-browser` with flag validation and `fill-env`.
 - `bin/logic-wt`: bash worktree lifecycle helper reading `.agents/coordinator.md` when present.
+- `bin/logic-board` (and `lib/board.ts`, plus `bin/logic-board.cmd` on Windows): compact GitHub Issues and Project v2 board CLI reading `.agents/coordinator.md` automatically.
 
 ## Dependencies
 
