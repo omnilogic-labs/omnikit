@@ -18,13 +18,13 @@
     "url": "https://github.com/omnilogic-labs/omnikit"
   },
   "scripts": {
-    "link": "bash install.sh",
-    "link:check": "bash install.sh --check",
+    "link": "bun scripts/run-bash.ts install.sh",
+    "link:check": "bun scripts/run-bash.ts install.sh --check",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "budget": "bash scripts/skill-stats.sh",
-    "verify": "bash scripts/verify-install.sh",
-    "verify:ask": "bash scripts/verify-install.sh --ask",
+    "budget": "bun scripts/run-bash.ts scripts/skill-stats.sh",
+    "verify": "bun scripts/run-bash.ts scripts/verify-install.sh",
+    "verify:ask": "bun scripts/run-bash.ts scripts/verify-install.sh --ask",
     "build": "bun scripts/build/build.ts",
     "build:check": "bun scripts/build/build.ts --check",
     "test": "bun test scripts/build tests",

@@ -63,9 +63,14 @@ logic-delegate --engine copilot --worktree /path/to/lane --brief-file brief.md
 # Single-loop direct execution (for visual checks or Antigravity sessions)
 logic-delegate --engine agy --mode direct --worktree /path/to/lane --brief-file brief.md
 
+# Read-only cross-engine review
+logic-delegate --engine copilot --read-only --worktree /path/to/lane --brief-file review.md
+
 # Stream a local brief over batch-mode SSH to run on another workstation
 logic-delegate --ssh user@host --engine codex --worktree /remote/lane --brief-file brief.md
 ```
+
+`--read-only` runs direct mode without write permissions across all engines (avoiding Copilot's `--mode plan` plan-authoring stop during reviews).
 
 Repositories can override default planner/executor models per engine in `.agents/coordinator.md`, or flags (`--planner-model`, `--planner-effort`, `--executor-model`, `--executor-effort`) can override them per call.
 

@@ -30,9 +30,14 @@ logic-delegate --engine copilot --worktree /path/to/lane --brief-file brief.md
 # Single-loop direct execution (visual/3D iteration or sighted review)
 logic-delegate --engine agy --mode direct --worktree /path/to/lane --brief-file brief.md
 
+# Read-only cross-engine review (disallows edits without stopping in plan mode)
+logic-delegate --engine copilot --read-only --worktree /path/to/lane --brief-file review.md
+
 # Remote execution over batch-mode SSH when another workstation owns builds/GPU
 logic-delegate --ssh user@host --engine codex --worktree /remote/path/to/lane --brief-file brief.md
 ```
+
+`--read-only` runs direct mode without write permissions across all engines (avoiding Copilot's `--mode plan` plan-authoring stop during reviews).
 
 On Windows (Git Bash):
 

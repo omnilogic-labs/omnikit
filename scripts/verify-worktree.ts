@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import { resolveBash } from "./run-bash";
 
 // Keep git's tracked executable modes (NTFS does not store them), then overlay
 // the actual working files so verification also sees local edits and new files.
@@ -25,8 +26,18 @@ export function copyCheckout(source: string, destination: string) {
   }
 }
 
+export function parseVerifyWorktreeArgs(
+  argv: string[],
+  defaultBash: string
+): { bash: string; args: string[] } {
+  if (argv.length === 0 || argv[0].startsWith("-")) {
+    return { bash: defaultBash, args: argv };
+  }
+  return { bash: argv[0], args: argv.slice(1) };
+}
+
 if (import.meta.main) {
-  const [bash, ...args] = process.argv.slice(2);
+  const { bash, args } = parseVerifyWorktreeArgs(process.argv.slice(2), resolveBash());
   const root = realpathSync(mkdtempSync(join(tmpdir(), "omnikit-verify-")));
   try {
     const repo = join(root, "repo");

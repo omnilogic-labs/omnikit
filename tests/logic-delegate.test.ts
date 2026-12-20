@@ -409,4 +409,202 @@ describe("logic-delegate argument and config parsing", () => {
     expect(dOut).toContain("executor=same");
     expect(dOut).toContain("exit=0");
   });
+
+  test("parses --read-only, defaults mode to direct, and rejects non-direct modes", () => {
+    const parsed = parseArgs([
+      "--engine",
+      "copilot",
+      "--read-only",
+      "--worktree",
+      "/tmp/cp",
+      "--brief",
+      "review it",
+    ]);
+    expect(parsed.readOnly).toBe(true);
+    expect(parsed.mode).toBeUndefined();
+
+    const defaults = loadDefaults();
+    const resolved = resolveEngineConfig(parsed, defaults);
+    expect(resolved.mode).toBe("direct");
+
+    const explicitDirect = parseArgs([
+      "--engine",
+      "claude",
+      "--mode",
+      "direct",
+      "--read-only",
+      "--brief",
+      "review",
+    ]);
+    expect(explicitDirect.readOnly).toBe(true);
+    expect(resolveEngineConfig(explicitDirect, defaults).mode).toBe("direct");
+
+    expect(() =>
+      parseArgs(["--engine", "copilot", "--mode", "plan-execute", "--read-only", "--brief", "x"])
+    ).toThrow("--read-only requires --mode direct (or omit --mode)");
+    expect(() =>
+      parseArgs(["--engine", "claude", "--mode", "plan-only", "--read-only", "--brief", "x"])
+    ).toThrow("--read-only requires --mode direct (or omit --mode)");
+  });
+
+  test("buildExecCmd readOnly=true enforces read-only flags across all four engines", () => {
+    expect(buildExecCmd("claude", "claude", "/w", "pm", "high", "p", true)).toEqual([
+      "claude",
+      "-p",
+      "p",
+      "--model",
+      "pm",
+      "--effort",
+      "high",
+      "--permission-mode",
+      "plan",
+    ]);
+    expect(buildExecCmd("claude", "claude", "/w", "pm", "", "p", true)).toEqual([
+      "claude",
+      "-p",
+      "p",
+      "--model",
+      "pm",
+      "--permission-mode",
+      "plan",
+    ]);
+
+    expect(buildExecCmd("codex", "codex", "/w", "pm", "xhigh", "p", true)).toEqual([
+      "codex",
+      "exec",
+      "-C",
+      "/w",
+      "-m",
+      "pm",
+      "-c",
+      'model_reasoning_effort="xhigh"',
+      "-s",
+      "read-only",
+      "p",
+    ]);
+    expect(buildExecCmd("codex", "codex", "/w", "pm", "", "p", true)).toEqual([
+      "codex",
+      "exec",
+      "-C",
+      "/w",
+      "-m",
+      "pm",
+      "-s",
+      "read-only",
+      "p",
+    ]);
+
+    expect(buildExecCmd("agy", "agy", "/w", "pm", "high", "p", true)).toEqual([
+      "agy",
+      "--model",
+      "pm",
+      "--mode",
+      "plan",
+      "--effort",
+      "high",
+      "-p",
+      "p",
+    ]);
+    expect(buildExecCmd("agy", "agy", "/w", "pm", "", "p", true)).toEqual([
+      "agy",
+      "--model",
+      "pm",
+      "--mode",
+      "plan",
+      "-p",
+      "p",
+    ]);
+
+    const copilotReadOnly = buildExecCmd("copilot", "copilot", "/w", "pm", "high", "p", true);
+    expect(copilotReadOnly).toEqual([
+      "copilot",
+      "-C",
+      "/w",
+      "--model",
+      "pm",
+      "--reasoning-effort",
+      "high",
+      "--allow-tool=read",
+      "--allow-tool=shell(git status)",
+      "--allow-tool=shell(git diff)",
+      "--allow-tool=shell(git log)",
+      "--allow-tool=shell(git show)",
+      "--allow-tool=shell(git rev-parse)",
+      "--allow-tool=shell(git ls-files)",
+      "--allow-tool=shell(git grep)",
+      "--deny-tool=write",
+      "--trust-folder",
+      "--no-ask-user",
+      "-s",
+      "--stream",
+      "off",
+    ]);
+    expect(copilotReadOnly).not.toContain("--mode");
+    expect(copilotReadOnly).not.toContain("plan");
+    expect(copilotReadOnly).not.toContain("--allow-all");
+    expect(copilotReadOnly).toContain("--allow-tool=read");
+    expect(copilotReadOnly).toContain("--deny-tool=write");
+
+    const copilotReadOnlyNoEffort = buildExecCmd("copilot", "copilot", "/w", "pm", "", "p", true);
+    expect(copilotReadOnlyNoEffort).not.toContain("--reasoning-effort");
+    expect(copilotReadOnlyNoEffort).not.toContain("--allow-all");
+    expect(copilotReadOnlyNoEffort).not.toContain("--mode");
+    expect(copilotReadOnlyNoEffort).toContain("--deny-tool=write");
+  });
+
+  test("buildSshCmd forwards --read-only when set", () => {
+    const args = parseArgs([
+      "--engine",
+      "copilot",
+      "--read-only",
+      "--worktree",
+      "/home/dev/repo/wt",
+      "--ssh",
+      "dev@example.com",
+      "--brief",
+      "ignored",
+    ]);
+    const cmd = buildSshCmd(args);
+    expect(cmd[4]).toContain("--read-only");
+
+    const writeArgs = parseArgs([
+      "--engine",
+      "copilot",
+      "--worktree",
+      "/home/dev/repo/wt",
+      "--ssh",
+      "dev@example.com",
+      "--brief",
+      "ignored",
+    ]);
+    expect(buildSshCmd(writeArgs)[4]).not.toContain("--read-only");
+  });
+
+  test("CLI --dry-run runs copilot --read-only in direct read-only mode", () => {
+    const dir = tmpDir();
+    const res = Bun.spawnSync(
+      [
+        BASH,
+        DELEGATE_BIN,
+        "--engine",
+        "copilot",
+        "--read-only",
+        "--worktree",
+        dir,
+        "--brief",
+        "review diff",
+        "--dry-run",
+      ],
+      { stdout: "pipe", stderr: "pipe" }
+    );
+    expect(res.exitCode).toBe(0);
+    const out = res.stdout.toString();
+    expect(out).toContain("mode=direct");
+    expect(out).toContain("--allow-tool=read");
+    expect(out).toContain("--allow-tool=shell(git diff)");
+    expect(out).toContain("--deny-tool=write");
+    expect(out).not.toContain("--allow-all");
+    expect(out).not.toContain("--mode plan");
+    expect(out).toContain("exit=0");
+  });
 });

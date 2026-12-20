@@ -37,6 +37,7 @@ export interface ParsedArgs {
   outDir?: string;
   ssh?: string;
   remoteBin: string;
+  readOnly: boolean;
   dryRun: boolean;
   help: boolean;
 }
@@ -73,6 +74,7 @@ export function usageText(): string {
     "  --out-dir <dir>         directory for brief/plan/logs (default: inside .git)",
     "  --ssh <user@host>       run delegation remotely over batch-mode SSH",
     "  --remote-bin <path>     remote CLI name or path (default: logic-delegate)",
+    "  --read-only             run direct mode read-only (disallows file edits; useful for reviews)",
     "  --dry-run               print resolved commands without spawning engines",
     "  -h, --help              show this help",
   ].join("\n");
@@ -84,6 +86,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
     briefStdin: false,
     timeout: 3600,
     remoteBin: "logic-delegate",
+    readOnly: false,
     dryRun: false,
     help: false,
   };
@@ -98,9 +101,13 @@ export function parseArgs(argv: string[]): ParsedArgs {
     const a = argv[i];
     if (a === "-h" || a === "--help") {
       out.help = true;
+      if (out.readOnly && out.mode && out.mode !== "direct") {
+        throw new Error("--read-only requires --mode direct (or omit --mode)");
+      }
       return out as ParsedArgs;
     }
     if (a === "--dry-run") out.dryRun = true;
+    else if (a === "--read-only") out.readOnly = true;
     else if (a === "--brief-stdin") out.briefStdin = true;
     else if (a === "--engine") {
       let val: string;
@@ -151,6 +158,9 @@ export function parseArgs(argv: string[]): ParsedArgs {
   ].filter(Boolean).length;
   if (briefSources !== 1) {
     throw new Error("specify exactly one of --brief, --brief-file, or --brief-stdin");
+  }
+  if (out.readOnly && out.mode && out.mode !== "direct") {
+    throw new Error("--read-only requires --mode direct (or omit --mode)");
   }
   return out as ParsedArgs;
 }
@@ -227,7 +237,7 @@ export function resolveEngineConfig(
   const base = defaults[args.engine];
   const ov = repoOverrides[args.engine] ?? {};
   return {
-    mode: args.mode ?? base.mode,
+    mode: args.readOnly ? "direct" : (args.mode ?? base.mode),
     plannerModel: args.plannerModel ?? ov.plannerModel ?? base.plannerModel,
     plannerEffort: args.plannerEffort ?? ov.plannerEffort ?? base.plannerEffort,
     executorModel: args.executorModel ?? ov.executorModel ?? base.executorModel,
@@ -290,8 +300,49 @@ export function buildExecCmd(
   worktree: string,
   model: string,
   effort: string,
-  prompt: string
+  prompt: string,
+  readOnly = false
 ): string[] {
+  if (readOnly) {
+    if (engine === "claude") {
+      const cmd = [exe, "-p", prompt, "--model", model];
+      if (effort) cmd.push("--effort", effort);
+      cmd.push("--permission-mode", "plan");
+      return cmd;
+    }
+    if (engine === "codex") {
+      const cmd = [exe, "exec", "-C", worktree, "-m", model];
+      if (effort) cmd.push("-c", `model_reasoning_effort="${effort}"`);
+      cmd.push("-s", "read-only", prompt);
+      return cmd;
+    }
+    if (engine === "copilot") {
+      // Omit --mode plan and --allow-all so Copilot executes read-only reviews instead of stopping after writing a plan.
+      const cmd = [exe, "-C", worktree, "--model", model];
+      if (effort) cmd.push("--reasoning-effort", effort);
+      cmd.push(
+        "--allow-tool=read",
+        "--allow-tool=shell(git status)",
+        "--allow-tool=shell(git diff)",
+        "--allow-tool=shell(git log)",
+        "--allow-tool=shell(git show)",
+        "--allow-tool=shell(git rev-parse)",
+        "--allow-tool=shell(git ls-files)",
+        "--allow-tool=shell(git grep)",
+        "--deny-tool=write",
+        "--trust-folder",
+        "--no-ask-user",
+        "-s",
+        "--stream",
+        "off"
+      );
+      return cmd;
+    }
+    const cmd = [exe, "--model", model, "--mode", "plan"];
+    if (effort) cmd.push("--effort", effort);
+    cmd.push("-p", prompt);
+    return cmd;
+  }
   if (engine === "claude") {
     const cmd = [exe, "-p", prompt, "--model", model];
     if (effort) cmd.push("--effort", effort);
@@ -379,6 +430,7 @@ export function buildSshCmd(args: ParsedArgs): string[] {
   if (args.executorEffort !== undefined) remoteArgs.push("--executor-effort", args.executorEffort);
   if (args.timeout !== 3600) remoteArgs.push("--timeout", String(args.timeout));
   if (args.outDir) remoteArgs.push("--out-dir", args.outDir);
+  if (args.readOnly) remoteArgs.push("--read-only");
   if (args.dryRun) remoteArgs.push("--dry-run");
 
   const quoted = remoteArgs.map(shellQuote).join(" ");
@@ -602,7 +654,8 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
       worktree,
       cfg.plannerModel,
       cfg.plannerEffort,
-      briefText
+      briefText,
+      args.readOnly
     );
     const res = await runPhase(
       directCmd,
