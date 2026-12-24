@@ -1,8 +1,8 @@
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { install } from "./addon";
 import { read } from "./chirp";
-import { find, guide, load, type Settings, stateDir, toolEnv } from "./settings";
+import { told } from "./roles";
+import { find, load, type Settings, stateDir, toolEnv } from "./settings";
 
 const USAGE = `Usage: logic-tower [name] [claude options]
 
@@ -18,18 +18,10 @@ It runs in tmux, so it keeps going when you close the window. The same command b
 Puts Tower's add-on on your chirp board, or updates it, so that every agent posts under a name of its
 own. The login needs the fs scope.`;
 
-export function prompt(s: Settings): string {
-  const text = readFileSync(join(import.meta.dir, "tower.md"), "utf8")
-    .replaceAll("{owner}", s.owner)
-    .replaceAll("{min}", `${s.land.min}`)
-    .replaceAll("{max}", `${s.land.max}`);
-  return `${text}\n${guide(s).tower}`.trim();
-}
-
 export function command(s: Settings, options: string[]): string[] {
   const server = { command: process.execPath, args: [join(import.meta.dir, "server.ts")] };
   // The list of tools is the lock: there is no shell, no file access and no subagent to reach for.
-  const agent = { description: "Files tickets and sends agents to do them.", prompt: prompt(s), tools: ["mcp__tower__*"] };
+  const agent = { description: "Files tickets and sends agents to do them.", prompt: told(s, "tower"), tools: ["mcp__tower__*"] };
   return [
     "claude",
     // What it is called in Claude's lists of sessions, its app included.

@@ -6,19 +6,28 @@ import { describe, STATUS } from "./dispatch";
 import { all, alone, reap } from "./runs";
 import { load, output, type Settings, stateDir, toolEnv } from "./settings";
 
-/** Everything Tower reads stays in its context, so no answer is longer than this. */
-const CAP = 4000;
+/** Tower's own, or the ones for whoever looks after the tickets, which `logic-tickets` starts this with. */
+const role = process.argv[2] === "tickets" ? "tickets" : "tower";
+
+/** Everything Tower reads stays in its context, so no answer is longer than this. The other one's context goes with its answer. */
+const CAP = role === "tower" ? 4000 : 40_000;
 
 export function cut(text: string): string {
   if (text.length <= CAP) return text;
   return `${text.slice(0, CAP)}\n[cut: ${(text.length - CAP).toLocaleString("en")} more characters. Ask for less.]`;
 }
 
+/** Both read chirp. Only Tower speaks there. */
+const allowed = (s: Settings, name: string) => {
+  const tool = s.tools[name];
+  return tool && (tool.for === role || (role === "tower" ? !tool.for : name === "chirp")) ? tool : undefined;
+};
+
 const send = (message: object) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 
 const tools = (s: Settings) =>
   Object.entries(s.tools)
-    .filter(([, t]) => t)
+    .filter(([name]) => allowed(s, name))
     .map(([name, t]) => ({
       name,
       description: `${t?.about} Takes the command's arguments as a list, and --help explains them.`,
@@ -26,11 +35,12 @@ const tools = (s: Settings) =>
     }));
 
 async function use(s: Settings, path: string, name: string, args: unknown): Promise<string> {
-  const tool = s.tools[name];
+  const tool = allowed(s, name);
   if (!tool) throw new Error(`there is no ${name}`);
   if (!Array.isArray(args) || args.some((a) => typeof a !== "string")) throw new Error("args has to be a list of strings");
+  if (role === "tickets" && name === "chirp" && args[0] === "post") throw new Error("only Tower posts. Put it in your answer");
   const env = toolEnv(path, { CHIRP_AS: s.logins.tower, CHIRP_NAME: "tower" });
-  const { out, err, code } = await output([...tool.run, ...args], { cwd: s.repo, env });
+  const { out, err, code } = await output([...tool.run, ...args], { cwd: s.repo, env, timeout: 600_000 });
   const text = [out.trim(), err.trim()].filter(Boolean).join("\n");
   return cut(code === 0 ? text || "ok" : `${text}\n[failed with ${code}]`);
 }
@@ -109,7 +119,7 @@ if (import.meta.main) {
   createInterface({ input: process.stdin })
     .on("line", async (line) => {
       const m = JSON.parse(line);
-      if (m.method === "notifications/initialized") listen(s);
+      if (m.method === "notifications/initialized" && role === "tower") listen(s);
       if (m.id === undefined) return;
       if (m.method === "initialize") {
         const capabilities = { tools: {}, experimental: { "claude/channel": {} } };

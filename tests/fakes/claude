@@ -3,6 +3,27 @@
 import { writeFileSync } from "node:fs";
 
 const argv = process.argv.slice(2);
+const serving = argv[argv.indexOf("--mcp-config") + 1];
+if (argv.includes("--mcp-config")) {
+  // Looks after the tickets. It files the post it is given, and then tries to say so on the board.
+  const { command, args } = JSON.parse(serving).mcpServers.tower;
+  const server = Bun.spawn([command, ...args], { stdin: "pipe", stdout: "pipe", env: process.env });
+  const answers = server.stdout.getReader();
+  const ask = async (method: string, params: object = {}) => {
+    server.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method, params })}\n`);
+    server.stdin.flush();
+    return JSON.parse(new TextDecoder().decode((await answers.read()).value)).result;
+  };
+  const tool = async (name: string, ...args: string[]) => (await ask("tools/call", { name, arguments: { args } })).content[0].text;
+  const number = (await Bun.stdin.text()).match(/#(\d+)/)![1];
+  console.log(`tools: ${(await ask("tools/list")).tools.map((t: any) => t.name).sort().join(", ")}`);
+  console.log(argv[argv.indexOf("--system-prompt") + 1].split("\n").at(-1));
+  console.log(await tool("gh", "issue", "create"));
+  console.log((await tool("chirp", "show", number)).split("\n")[1]);
+  console.log(await tool("chirp", "post", "demo", "filed it"));
+  server.kill();
+  process.exit(0);
+}
 if (!argv.includes("stream-json")) {
   // Asked who should do a job. It takes the last on offer, whatever the job is.
   const offered = (await Bun.stdin.text()).match(/{"command": (.*), "why"/)?.[1].split(" or ") ?? [];

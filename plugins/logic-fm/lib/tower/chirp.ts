@@ -1,4 +1,7 @@
-import { call, join, where } from "./board";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join as path } from "node:path";
+import { bytes, call, join, where } from "./board";
 
 export interface Post {
   seq: number;
@@ -20,8 +23,11 @@ const USAGE = `Usage: chirp <command>
     --limit <n>           how many (default: 20)
     --short               first lines only
   show <number>           one post in full
+    --pictures            save its pictures on this machine and say where
   post [topic] <text>     post; a text of - is read from standard input
     --reply <number>      the post this answers; the topic is that post's
+
+A picture shows in the thread when the text has ![what it shows](path/to/file.png) in it.
 
 A topic is a path such as project/tickets/12. Without one, it's the thread you were started on
 ($CHIRP_THREAD). Every post has a number, shown as #123.
@@ -50,6 +56,38 @@ async function numbered(text = ""): Promise<Post> {
   return found;
 }
 
+const PICTURE = /!\[([^\]]*)\]\(([^)]+)\)/g;
+
+/** Puts the pictures a text names by their file on the board, and has the text point there. They go through a login with the fs scope, because a pass only posts. */
+async function withPictures(topic: string, text: string): Promise<string> {
+  let sent = text;
+  for (const [whole, shows, file] of text.matchAll(PICTURE)) {
+    if (/^(\/p\/|[a-z]+:)/.test(file)) continue;
+    if (!existsSync(file)) throw new Error(`there is no picture ${file}`);
+    const name = `${crypto.randomUUID().slice(0, 8)}-${basename(file).replace(/[^\w.-]+/g, "-")}`;
+    // A folder that can't be a topic's name isn't listed as one.
+    const at = `${topic}/_pictures/${name}`;
+    await bytes(login(), "PUT", `/api/fs/pages/${at}?baseVersion=null`, readFileSync(file)).catch((e) => {
+      throw new Error(`${file} couldn't be put on the board by ${login()}, which needs the fs scope for it: ${e.message}`);
+    });
+    sent = sent.replace(whole, () => `![${shows}](/p/${at})`);
+  }
+  return sent;
+}
+
+/** Saves the pictures in a post, and returns the files. */
+async function savePictures(body: string): Promise<string[]> {
+  const files = [];
+  for (const [, , at] of body.matchAll(PICTURE)) {
+    if (!at.startsWith("/p/") || at.includes("..")) continue;
+    const file = path(process.env.XDG_CACHE_HOME ?? path(homedir(), ".cache"), "chirp", at.slice(3));
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, await bytes(login(), "GET", at));
+    files.push(file);
+  }
+  return files;
+}
+
 export const firstLine = (body: string) => body.trim().split("\n")[0].slice(0, 300);
 
 /** The login that posted always shows, because the name beside it is only what the poster says it is. */
@@ -68,7 +106,7 @@ async function main(argv: string[]) {
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     if (a === "--help" || a === "-h") return console.log(USAGE);
-    if (a === "--short") flags.short = "1";
+    if (a === "--short" || a === "--pictures") flags[a.slice(2)] = "1";
     else if (["--as", "--label"].includes(a)) {
       if (!rest[i + 1]) throw new Error(`${a} needs a name`);
       flags[a.slice(2)] = rest[++i];
@@ -95,7 +133,9 @@ async function main(argv: string[]) {
     const { items } = await read({ topic, recursive: 1, limit: flags.limit ?? 20, ...range });
     console.log(items.map((p) => show(p, Boolean(flags.short))).join("\n") || "nothing there");
   } else if (command === "show") {
-    console.log(show(await numbered(words[0]), false));
+    const p = await numbered(words[0]);
+    console.log(show(p, false));
+    if (flags.pictures) console.log((await savePictures(p.body)).join("\n") || "it has no pictures");
   } else if (command === "post") {
     if (words.length > 2) throw new Error("the text has to be one argument, in quotes");
     const answers = flags.reply ? await numbered(flags.reply) : undefined;
@@ -106,7 +146,7 @@ async function main(argv: string[]) {
     if (answers && answers.topic !== topic) throw new Error(`#${answers.seq} is in ${answers.topic}, not ${topic}`);
     if (text === "-") text = await Bun.stdin.text();
     if (!text.trim()) throw new Error("the text is empty");
-    const p = await post(topic, text, process.env.CHIRP_NAME, answers?.seq);
+    const p = await post(topic, await withPictures(topic, text), process.env.CHIRP_NAME, answers?.seq);
     console.log(`posted #${p.seq} in ${topic}`);
   } else {
     console.log(USAGE);

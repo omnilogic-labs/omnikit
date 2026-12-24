@@ -60,6 +60,8 @@ function save(name: string, l: Login) {
   renameSync(tmp, loginFile(name));
 }
 
+const asSent = (body: unknown) => (body === undefined || typeof body === "string" || body instanceof Uint8Array ? body : JSON.stringify(body));
+
 async function request(board: string, method: string, at: string, opts: { body?: unknown; access?: string; key?: string; timeout?: number } = {}) {
   const headers: Record<string, string> = { ...extraHeaders(), "User-Agent": "chirp-cli" };
   if (opts.access) headers.Authorization = `Bearer ${opts.access}`;
@@ -68,19 +70,20 @@ async function request(board: string, method: string, at: string, opts: { body?:
   const res = await fetch(board + at, {
     method,
     headers,
-    body: opts.body === undefined || typeof opts.body === "string" ? opts.body : JSON.stringify(opts.body),
+    body: asSent(opts.body),
     // A login is for the board it was made on, and shouldn't follow a redirect somewhere else.
     redirect: "error",
     signal: AbortSignal.timeout(opts.timeout ?? 30_000),
   }).catch((e) => {
     throw new Error(`couldn't reach ${board}: ${e.message}`);
   });
-  const text = await res.text();
+  const bytes = await res.bytes();
+  const text = new TextDecoder().decode(bytes);
   let json: any;
   try {
     json = JSON.parse(text);
   } catch {}
-  return { status: res.status, text, json, error: json?.error?.message ?? `${board} answered ${res.status}` };
+  return { status: res.status, bytes, json, error: json?.error?.message ?? `${board} answered ${res.status}` };
 }
 
 /** Gets a new pair of tokens. Using an old pair twice ends the login, so only one process does this at a time. */
@@ -98,16 +101,15 @@ function renew(name: string, stale: string): Promise<Login> {
   });
 }
 
-/** Calls the board as one of this machine's logins, and returns the answer as it came. A text body goes as it is. */
-export async function raw(name: string, method: string, at: string, body?: unknown, timeout?: number): Promise<string> {
+/** Calls the board as one of this machine's logins, and returns the answer as it came. Text and bytes go as they are. */
+export async function bytes(name: string, method: string, at: string, body?: unknown, timeout?: number): Promise<Uint8Array> {
   const command = helper(name);
   if (command) {
     const cmd = [...command, method, at, ...(body === undefined ? [] : ["-"])];
-    const stdin = body === undefined || typeof body === "string" ? body : JSON.stringify(body);
-    const { out, err, code } = await output(cmd, { stdin, timeout });
+    const { out, bytes, err, code } = await output(cmd, { stdin: asSent(body), timeout });
     if (code !== 0) throw new Error((out.trim() || err.trim()).slice(0, 500) || `${command[0]} failed`);
     // A command ends what it prints with a newline of its own.
-    return out.replace(/\n$/, "");
+    return bytes.at(-1) === 10 ? bytes.subarray(0, -1) : bytes;
   }
   let l = load(name);
   const key = method === "GET" ? undefined : crypto.randomUUID();
@@ -117,8 +119,10 @@ export async function raw(name: string, method: string, at: string, body?: unkno
     res = await request(l.board, method, at, { body, access: l.access, key, timeout });
   }
   if (res.status >= 400) throw new Error(res.error);
-  return res.text;
+  return res.bytes;
 }
+
+export const raw = async (...args: Parameters<typeof bytes>) => new TextDecoder().decode(await bytes(...args));
 
 /** Calls the board as one of this machine's logins, or with the pass this process was started with. */
 export async function call<T>(name: string, method: string, at: string, body?: unknown): Promise<T> {

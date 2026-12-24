@@ -6,6 +6,8 @@ import { configureEnv } from "../delegate";
 export interface Tool {
   run: string[];
   about: string;
+  /** Who gets it, when that isn't Tower. */
+  for?: "tickets";
 }
 
 export interface Settings {
@@ -23,6 +25,8 @@ export interface Settings {
   land: { min: number; max: number };
   /** Prints a ticket. {ticket} is replaced. */
   ticket: string[];
+  /** Prints a ticket's title and address, as JSON, for its thread to show. */
+  about: string[];
   route: {
     /** Prints the ticket's own routing choice, if it has one. */
     field?: string[];
@@ -31,6 +35,8 @@ export interface Settings {
     /** Decides when that doesn't. Gets the question on stdin. */
     ask: string[];
   };
+  /** Starts whoever looks after the tickets, who gets each request on stdin. */
+  tickets: string[];
   /** Each chirp login, by CLI. */
   logins: Record<string, string>;
   tools: Record<string, Tool | null>;
@@ -42,13 +48,16 @@ const DEFAULTS = {
   land: { min: 3, max: 7 },
   // Outside a terminal, --comments prints the comments without the ticket itself.
   ticket: ["gh", "issue", "view", "{ticket}", "--json", "title,body,labels,comments"],
+  about: ["gh", "issue", "view", "{ticket}", "--json", "title,url"],
   route: {
     map: {},
     ask: ["claude", "-p", "--model", "sonnet", "--tools", "", "--strict-mcp-config", "--no-session-persistence"],
   },
+  tickets: ["claude", "-p", "--model", "sonnet", "--effort", "medium", "--no-session-persistence"],
   logins: { tower: "claude", claude: "claude", agy: "agy" },
   tools: {
-    gh: { run: ["gh"], about: "GitHub's CLI." },
+    tickets: { run: ["logic-tickets"], about: "Someone who files, changes and reads tickets for you, and answers in a line or two." },
+    gh: { run: ["gh"], about: "GitHub's CLI.", for: "tickets" },
     chirp: { run: ["chirp"], about: "The message board where agents and their owner talk." },
     wt: { run: ["logic-wt"], about: "Worktrees of this repo." },
     route: { run: ["logic-route"], about: "Picks the CLI, model and effort for a ticket." },
@@ -67,6 +76,7 @@ export function load(path: string): Settings {
     if (typeof s[key] !== "string" || !s[key]) throw new Error(`${path}: "${key}" is missing`);
   }
   const repo = realpathSync(s.repo.replace(/^~(?=\/|$)/, homedir()));
+  const changed = Object.fromEntries(Object.entries<Tool | null>(s.tools ?? {}).map(([name, t]) => [name, t && { ...DEFAULTS.tools[name], ...t }]));
   return {
     ...DEFAULTS,
     ...s,
@@ -76,24 +86,8 @@ export function load(path: string): Settings {
     land: { ...DEFAULTS.land, ...s.land },
     route: { ...DEFAULTS.route, ...s.route },
     logins: { ...DEFAULTS.logins, ...s.logins },
-    tools: { ...DEFAULTS.tools, ...s.tools },
+    tools: { ...DEFAULTS.tools, ...changed },
   };
-}
-
-/**
- * What the repo itself says, in .agents/tower.md: a part for every agent, a part on which model does what, and the rest for
- * Tower. It is read from the main checkout each time, so a change counts as soon as it is there.
- */
-export function guide(s: Settings): { tower: string; agents: string; models: string } {
-  const file = join(s.repo, ".agents", "tower.md");
-  const parts = existsSync(file) ? readFileSync(file, "utf8").split(/^(?=## )/m) : [];
-  const named = (part: string) => part.match(/^## +(agents|models) *$/im)?.[1].toLowerCase();
-  const text = (name?: string) =>
-    parts
-      .filter((p) => named(p) === name)
-      .map((p) => (name ? p.replace(/^.*\n?/, "") : p).trim())
-      .join("\n\n");
-  return { tower: text(), agents: text("agents"), models: text("models") || readFileSync(join(import.meta.dir, "models.md"), "utf8") };
 }
 
 /** The settings file to use: the one Tower passed down, a named one, or the one for this folder. */
@@ -140,8 +134,8 @@ export function toolEnv(settingsPath: string, extra: Record<string, string> = {}
   };
 }
 
-/** Runs one program without a shell and returns what it printed. */
-export async function output(cmd: string[], opts: { cwd?: string; env?: Record<string, string>; stdin?: string; timeout?: number } = {}) {
+/** Runs one program without a shell and returns what it printed, as text and as it was. */
+export async function output(cmd: string[], opts: { cwd?: string; env?: Record<string, string>; stdin?: string | Uint8Array; timeout?: number } = {}) {
   const env = opts.env ?? (process.env as Record<string, string>);
   const exe = cmd[0].includes("/") ? cmd[0] : (Bun.which(cmd[0], { PATH: env.PATH }) ?? cmd[0]);
   const proc = Bun.spawn([exe, ...cmd.slice(1)], {
@@ -152,12 +146,12 @@ export async function output(cmd: string[], opts: { cwd?: string; env?: Record<s
     stderr: "pipe",
     timeout: opts.timeout ?? 120_000,
   });
-  const [out, err, code] = await Promise.all([
-    new Response(proc.stdout).text(),
+  const [bytes, err, code] = await Promise.all([
+    new Response(proc.stdout).bytes(),
     new Response(proc.stderr).text(),
     proc.exited,
   ]);
-  return { out, err, code };
+  return { out: new TextDecoder().decode(bytes), bytes, err, code };
 }
 
 /** Runs something that only one process at a time may do. */

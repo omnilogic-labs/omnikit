@@ -1,6 +1,8 @@
 #!/usr/bin/env bun
 // Stands in for a board, as the command chirp is told to use. Posts are lines in $FAKE_BOARD, and a post's number is its line.
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+// Anything else it is given is kept as a file beside that.
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 
 const [, as, method, path, body] = process.argv.slice(2);
 const file = process.env.FAKE_BOARD!;
@@ -10,7 +12,15 @@ const load = () =>
     .filter(Boolean)
     .map((l, i) => ({ seq: i + 1, ...JSON.parse(l) }));
 
-if (method === "POST") {
+const other = path.startsWith("/api/messages") ? "" : `${file}.d${path.replace("/api/fs/pages/", "/p/").replace(/\?.*/, "")}`;
+if (method === "PUT") {
+  mkdirSync(dirname(other), { recursive: true });
+  writeFileSync(other, await Bun.stdin.bytes());
+  console.log("{}");
+} else if (other) {
+  if (!existsSync(other)) process.exit(1);
+  process.stdout.write(Buffer.concat([readFileSync(other), Buffer.from("\n")]));
+} else if (method === "POST") {
   const id = crypto.randomUUID();
   const given = JSON.parse(body === "-" ? await Bun.stdin.text() : body);
   appendFileSync(file, `${JSON.stringify({ id, agent: as, created_at: Date.now(), ...given })}\n`);

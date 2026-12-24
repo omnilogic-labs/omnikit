@@ -3,10 +3,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { landText, taskText } from "../plugins/logic-fm/lib/tower/dispatch";
-import { command, kept, prompt } from "../plugins/logic-fm/lib/tower/launch";
-import { commands, parseAnswer } from "../plugins/logic-fm/lib/tower/route";
+import { command, kept } from "../plugins/logic-fm/lib/tower/launch";
+import { commands, models, told } from "../plugins/logic-fm/lib/tower/roles";
+import { parseAnswer } from "../plugins/logic-fm/lib/tower/route";
 import type { Run } from "../plugins/logic-fm/lib/tower/runs";
-import { guide, load } from "../plugins/logic-fm/lib/tower/settings";
+import { load } from "../plugins/logic-fm/lib/tower/settings";
 
 const BIN = join(import.meta.dir, "../plugins/logic-fm/bin");
 const FAKES = join(import.meta.dir, "fakes");
@@ -30,9 +31,12 @@ const sh = (cwd: string, ...cmd: string[]) => {
   return r.stdout.toString().trim();
 };
 
-const says = (repo: string, text: string) => {
-  mkdirSync(join(repo, ".agents"), { recursive: true });
-  writeFileSync(join(repo, ".agents/tower.md"), text);
+const ABOUT = '{"title": "Ticket {ticket}", "url": "https://example.com/{ticket}"}';
+
+/** What a repo adds to a role. */
+const adds = (repo: string, role: string, text: string) => {
+  mkdirSync(join(repo, ".agents/tower"), { recursive: true });
+  writeFileSync(join(repo, ".agents/tower", `${role}.md`), text);
 };
 
 /** A repo with an origin, its settings and an empty board, apart from every other test's. */
@@ -51,7 +55,7 @@ function workspace(extra: object = {}) {
   mkdirSync(join(dir, ".config/chirp"), { recursive: true });
   writeFileSync(join(dir, ".config/chirp/config.json"), JSON.stringify({ command: ["board-helper", "--as", "{login}"] }));
   const settings = join(dir, "demo.json");
-  writeFileSync(settings, JSON.stringify({ repo, topic: "demo", owner: "Sam", ticket: ["echo", "ticket {ticket}"], ...extra }));
+  writeFileSync(settings, JSON.stringify({ repo, topic: "demo", owner: "Sam", ticket: ["echo", "ticket {ticket}"], about: ["echo", ABOUT], ...extra }));
   const env = {
     ...process.env,
     HOME: dir,
@@ -95,6 +99,8 @@ describe.skipIf(process.platform === "win32")("tower", () => {
       expect(sh(w.repo, "git", "show", "origin/wt/good-1:good-1.txt")).toContain("--model opus");
       expect(await w.board()).toContain("claude (demo-good-1) in demo/good-1");
       expect((await w.run("logic-dispatch", "agents")).text).toContain("Ready to land: good-1 (3 to 7");
+      const page = JSON.parse(readFileSync(join(w.dir, "board.d/api/topics/demo/good-1"), "utf8"));
+      expect(page).toEqual({ meta: { description: "Ticket good-1", link: "https://example.com/good-1" } });
     });
 
     test.concurrent("done is sent back while there are uncommitted changes", async () => {
@@ -156,14 +162,14 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     });
   });
 
-  test.concurrent("landing takes three or more, and what doesn't land stays ready", async () => {
+  test.concurrent("landing takes three or more unless it is early, and what doesn't land stays ready", async () => {
     const w = workspace();
     const tickets = ["good-1", "good-2", "broken"];
     for (const t of tickets) await w.send(t);
     for (const t of tickets) await w.until(t, "ready");
     const land = (...t: string[]) => w.run("logic-dispatch", "land", join(w.dir, "land"), "demo/land", ...t, "--", "--model", "opus");
     w.tree("land");
-    expect((await land("good-1", "good-2")).text).toContain("3 to 7 tickets land together, and that is 2");
+    expect((await land("good-1", "good-2")).text).toContain("3 or more tickets land together, and that is 2. If it can't wait, add --early");
     expect((await land("good-1", "good-2", "good-2")).text).toContain("that is 2");
     expect((await land("good-1", "good-2", "other")).text).toContain("other isn't ready to land");
     expect((await land(...tickets)).text).toContain("landing good-1, good-2, broken");
@@ -171,13 +177,17 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     await w.until("good-2", "landed");
     await w.until("broken", "ready");
     expect(sh(w.repo, "git", "ls-tree", "--name-only", "origin/main").split("\n")).toEqual(["good-1.txt", "good-2.txt"]);
+    await w.send("good-3");
+    await w.until("good-3", "ready");
+    expect((await land("--early", "good-3")).text).toContain("landing good-3 in");
+    await w.until("good-3", "landed");
   });
 
   test.concurrent("route goes by how the ticket is marked, and then by the list", async () => {
     const map = { Neon: ["agy", "--model", "neon"], Owner: [] };
     const route = async (value: string, job = "#12") => {
       const w = workspace({ route: { field: ["echo", value], map } });
-      says(w.repo, "## Models\n- `claude --model opus` for a\n- `claude --model sonnet` for b\n- `agy --model gemini` for c\n\nNot now: `neon` in `agy`");
+      adds(w.repo, "router", "- `claude --model opus` for a\n- `claude --model sonnet` for b\n- `agy --model gemini` for c\n\nNot now: `neon` in `agy`");
       return (await w.run("logic-route", job)).text;
     };
     expect(await route("Neon")).toStartWith("agy --model neon");
@@ -190,23 +200,35 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     expect((await silent.run("logic-route", "12")).text).toContain("`true` printed nothing");
   });
 
-  test("a repo's .agents/tower.md reaches Tower, its agents and route, each with its own part", () => {
+  test("what a repo has in .agents/tower/ is added to the role it is named after", () => {
     const { repo, settings } = workspace();
     const s = load(settings);
     const run = { id: "12", path: "/w", branch: "wt/x", thread: "demo/12" } as Run;
-    const plain = taskText(s, run);
-    expect(commands(s, guide(s).models)).toEqual(["claude --model opus --effort xhigh", "claude --model sonnet --effort medium"]);
-    says(repo, "# Tower\n\nThe demo is on Friday.\n\n## Agents\n\nSend a picture.\n\n## Models\n\n- `claude --model haiku` for all of it\n\n## Later\n\nMore for Tower.\n");
-    expect(taskText(s, run)).toBe(`${plain}\n\nSend a picture.`);
-    expect(landText(s, run, [run])).toEndWith("\n\nSend a picture.");
-    expect(prompt(s)).toEndWith("# Tower\n\nThe demo is on Friday.\n\n## Later\n\nMore for Tower.");
-    expect(commands(s, guide(s).models)).toEqual(["claude --model haiku"]);
-    says(repo, "# Tower\n\n## Agents\n\n## Models\n");
-    expect(taskText(s, run)).toBe(plain);
+    const texts = () => ({ worker: taskText(s, run), lander: landText(s, run, [run]), tower: told(s, "tower"), tickets: told(s, "tickets") });
+    const plain = texts();
+    for (const role of Object.keys(plain)) adds(repo, role, `More for the ${role}, {main} included.\n`);
+    for (const [role, text] of Object.entries(texts())) expect(text).toBe(`${plain[role as keyof typeof plain]}\n\nMore for the ${role}, {main} included.`);
+    // A list of models takes the place of the usual one, and anything else goes with it.
+    const usual = ["claude --model opus --effort xhigh", "claude --model sonnet --effort medium"];
+    expect(commands(s, models(s))).toEqual(usual);
+    adds(repo, "router", "Shaders are complex work.");
+    expect(commands(s, models(s))).toEqual(usual);
+    expect(models(s)).toEndWith("Shaders are complex work.");
+    adds(repo, "router", "- `claude --model haiku` for all of it\n");
+    expect(models(s)).toBe("- `claude --model haiku` for all of it");
+  });
+
+  test.concurrent("a request about tickets goes to someone with gh, who can read chirp but not post", async () => {
+    const w = workspace({ tools: { gh: { run: ["echo", "gh"] } } });
+    adds(w.repo, "tickets", "Titles are short.");
+    await w.run("chirp", "post", "demo", "the lamp flickers");
+    expect((await w.run("logic-tickets", "file #1")).text).toBe("tools: chirp, gh\nTitles are short.\ngh issue create\nthe lamp flickers\nonly Tower posts. Put it in your answer");
+    expect(readFileSync(join(w.dir, "state/demo/tickets.log"), "utf8")).toContain("file #1\n\ntools: chirp, gh");
+    expect((await w.run("logic-tickets")).text).toStartWith("Usage: tickets");
   });
 
   test.concurrent("the tool server runs one program per tool, without a shell, and passes posts on", async () => {
-    const w = workspace({ tools: { gh: { run: ["printf", "%s|"], about: "Tickets." }, agy: null, big: { run: ["seq", "9999"], about: "Big." } } });
+    const w = workspace({ tools: { wt: { run: ["printf", "%s|"], about: "Worktrees." }, agy: null, big: { run: ["seq", "9999"], about: "Big." } } });
     const p = Bun.spawn(["bun", join(BIN, "../lib/tower/server.ts")], { cwd: w.repo, env: w.env, stdin: "pipe", stdout: "pipe" });
     const seen: any[] = [];
     (async () => {
@@ -233,8 +255,9 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     p.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
 
     const names = (await ask("tools/list")).result.tools.map((t: any) => t.name);
-    expect(names.sort()).toEqual(["agents", "big", "chirp", "claude", "gh", "land", "route", "wt"]);
-    expect(await tool("gh", "a; ls", "$(id)")).toBe("a; ls|$(id)|");
+    expect(names.sort()).toEqual(["agents", "big", "chirp", "claude", "land", "route", "tickets", "wt"]);
+    expect(await tool("wt", "a; ls", "$(id)")).toBe("a; ls|$(id)|");
+    expect(await tool("gh", "issue", "list")).toBe("there is no gh");
     expect(await tool("big")).toContain("more characters. Ask for less.]");
 
     // It has found its place on the board once it has written it down.
@@ -340,20 +363,36 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     server.stop(true);
   });
 
-  test("the texts carry what was decided, and Tower's says nothing about using gh", () => {
+  test("the texts carry what was decided, and Tower's has no gh in it", () => {
     const { settings } = workspace();
     const s = load(settings);
     const run = { id: "12", path: "/w", branch: "wt/x", thread: "demo/12" } as Run;
     expect(taskText(s, run)).toContain("don't rebase it onto main");
     expect(taskText(s, run)).toContain("`echo ticket 12`");
-    expect(landText(s, run, [run])).toContain("Test the combined result once");
-    expect(prompt(s)).toContain("until 3 are ready");
-    expect(prompt(s)).not.toMatch(/\{|gh (issue|project)|--/);
+    expect(landText(s, run, [run])).toContain("Test the result once");
+    expect(told(s, "tower")).toContain("until 3 are ready");
+    for (const role of ["tower", "tickets"] as const) expect(told(s, role)).not.toMatch(/\{|gh (issue|project)|--/);
+    expect(told(s, "tower")).not.toContain("`gh`");
     const cmd = command(s, ["--continue"]);
     expect(JSON.parse(cmd[cmd.indexOf("--agents") + 1]).tower.tools).toEqual(["mcp__tower__*"]);
     expect(cmd.at(-1)).toBe("--continue");
     expect(cmd[cmd.indexOf("--name") + 1]).toBe("Tower");
     expect(kept(s, settings, ["--continue"]).join(" ")).toContain(`--here ${settings} --continue ;`);
+  });
+
+  test.concurrent("a picture in a post goes to the board, and comes back as it was", async () => {
+    const w = workspace();
+    const picture = Buffer.from([0x89, 0x50, 0xff, 0x00, 0x0a, 0x0a]);
+    writeFileSync(join(w.repo, "a lamp.png"), picture);
+    const text = "done: lit\n\n![the lamp](a lamp.png) ![there](/p/x.png) ![web](https://example.com/y.png)";
+    expect((await w.run("chirp", "post", "demo/12", text)).text).toBe("posted #1 in demo/12");
+    writeFileSync(join(w.dir, "board.d/p/x.png"), "x");
+    const shown = (await w.run("chirp", "show", "1", "--pictures")).text;
+    expect(shown).toMatch(/!\[the lamp\]\(\/p\/demo\/12\/_pictures\/[0-9a-f]{8}-a-lamp\.png\) !\[there\]\(\/p\/x\.png\) !\[web\]\(https:/);
+    const saved = shown.split("\n").slice(-2);
+    expect(readFileSync(saved[0])).toEqual(picture);
+    expect(readFileSync(saved[1], "utf8")).toBe("x");
+    expect((await w.run("chirp", "post", "demo/12", "![gone](gone.png)")).text).toBe("chirp: there is no picture gone.png");
   });
 
   test("a session logic-tower didn't start gets no tools and takes no posts", () => {

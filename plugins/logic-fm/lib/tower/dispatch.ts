@@ -2,10 +2,11 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { endPass, issue, type Pass } from "./board";
+import { call, endPass, issue, type Pass } from "./board";
 import { author, firstLine, type Post, post, read } from "./chirp";
 import { all, alive, alone, bornAt, get, logFile, reap, release, type Run, save } from "./runs";
-import { find, guide, load, type Settings, toolEnv } from "./settings";
+import { told } from "./roles";
+import { find, load, output, type Settings, toolEnv } from "./settings";
 
 /** How each CLI is started so that it keeps listening on stdin, and which events show it at work (false) or done with a turn (true). */
 const CLIS: Record<string, { cmd: (options: string[]) => string[]; message: (text: string) => object; over: (e: any) => boolean | undefined }> = {
@@ -31,13 +32,14 @@ const WORKING = seconds("TOWER_WORKING", 1200);
 
 function usage(s: Settings, command?: string): string {
   if (command === "land") {
-    return `Usage: land <worktree> <thread> <ticket> <ticket> <ticket>... -- <options>
+    return `Usage: land <worktree> <thread> <ticket>... -- <options>
 
 Starts one ${s.lanes.landing > 1 ? "" : "and only one "}agent that merges finished tickets' branches together, tests the result once and puts it on ${s.main}.
-Takes ${s.land.min} to ${s.land.max} tickets. \`agents\` shows which are ready.
+Takes ${s.land.min} to ${s.land.max} tickets, or fewer with --early. \`agents\` shows which are ready.
 
   <worktree>  the path of a free worktree
   <thread>    a chirp topic under ${s.topic}
+  --early     goes before the --, for work that shouldn't wait for more to be ready
   options     go to claude as they are. They have to name a --model, and \`route land\` picks one`;
   }
   if (command === "agents") {
@@ -76,44 +78,14 @@ function checkWorktree(s: Settings, given: string): { path: string; branch: stri
   return { path, branch };
 }
 
-/** What this repo wants every agent to know. */
-function forAll(s: Settings): string {
-  const { agents } = guide(s);
-  return agents && `\n\n${agents}`;
-}
-
 export function taskText(s: Settings, r: Run): string {
   const show = s.ticket.map((a) => a.replaceAll("{ticket}", r.id)).join(" ");
-  return `Do ticket ${r.id}. \`${show}\` prints it.
-
-You're in ${r.path}, a worktree of your own on the branch ${r.branch}.
-
-Your thread is ${r.thread} on chirp, the message board. \`chirp read\` and \`chirp post "..."\` use it unless you name another. Read it first, since someone may have worked on this before you. ${s.owner} and Tower, who sent you, follow it, and what they post there reaches you while you work. Tower doesn't hear what ${s.owner} says to you there, so if it changes the ticket, put it on the ticket.
-
-Begin a post with one of these, and make its first line say the main thing, because that line is all Tower sees unless it opens the post:
-- working: something worth knowing along the way
-- question: something only they can answer. Then end your turn, and the answer will come to you
-- stuck: you can't go on, and why. This ends your work here
-- done: what changed, or the answer if the ticket asks a question. This ends your work here
-
-If you changed anything, commit and push your branch before you post done:. Leave it as it is: don't rebase it onto ${s.main}, merge ${s.main} into it or test it again against ${s.main}. It will be merged together with other finished branches, and the result is tested once, then.${forAll(s)}`;
+  return told(s, "worker", { ticket: r.id, show, path: r.path, branch: r.branch, thread: r.thread });
 }
 
 export function landText(s: Settings, r: Run, finished: Run[]): string {
-  return `Land these finished tickets on ${s.main} together:
-${finished.map((f) => `- ${f.id}: branch ${f.branch}, thread ${f.thread}`).join("\n")}
-
-You're in ${r.path}, a worktree of your own on the branch ${r.branch}.
-
-Merge all the branches here, on top of the latest ${s.main}, with merge commits. Test the combined result once, then put it on ${s.main}, both on origin and in this repo's own ${s.main} branch. If one of them breaks the rest and the fix isn't small, leave that one out, post why in its thread, and land the others.
-
-Your thread is ${r.thread} on chirp, the message board. \`chirp read\` and \`chirp post "..."\` use it unless you name another. What ${s.owner} and Tower, who sent you, post there reaches you while you work.
-
-Begin a post with one of these, and make its first line say the main thing, because that line is all Tower sees unless it opens the post:
-- working: something worth knowing along the way
-- question: something only they can answer. Then end your turn, and the answer will come to you
-- stuck: you can't go on, and why. This ends your work here
-- done: which tickets landed and which didn't. This ends your work here${forAll(s)}`;
+  const tickets = finished.map((f) => `- ${f.id}: branch ${f.branch}, thread ${f.thread}`).join("\n");
+  return told(s, "lander", { tickets, path: r.path, branch: r.branch, thread: r.thread });
 }
 
 async function start(s: Settings, settingsPath: string, draft: Pick<Run, "id" | "kind" | "cli" | "options" | "thread" | "tickets"> & { worktree: string }) {
@@ -186,6 +158,16 @@ const landed = (s: Settings, r: Run) =>
     const branch = get(s, id)?.branch;
     return branch && mains(s, r.path).every((ref) => git(r.path, "merge-base", "--is-ancestor", branch, ref).ok);
   });
+
+/** Has the thread's page say what the ticket is and link to it. What someone has put there stays. */
+async function introduce(s: Settings, settingsPath: string, r: Run) {
+  const { out, err, code } = await output(s.about.map((a) => a.replaceAll("{ticket}", r.id)), { cwd: s.repo, env: toolEnv(settingsPath) });
+  if (code !== 0) throw new Error(err.trim().slice(0, 300));
+  const { title, url } = JSON.parse(out);
+  const at = `/api/topics/${r.thread}`;
+  const { meta } = await call<{ meta?: object }>(s.logins.tower, "GET", at).catch(() => ({ meta: {} }));
+  await call(s.logins.tower, "PUT", at, { meta: { description: title, link: url, ...meta } });
+}
 
 export const STATUS = /^\W*(working|question|stuck|done)\W*:/i;
 
@@ -273,6 +255,8 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
     log(`finished: ${status}`);
     process.exit(0);
   };
+
+  if (r.kind === "task") introduce(s, settingsPath, r).catch((e) => log(`couldn't put the ticket on its thread's page: ${e.message}`));
 
   let cursor = r.cursor;
   let asked = 0;
@@ -368,10 +352,14 @@ async function main(argv: string[]) {
   if (command === "land") {
     if (help) return console.log(usage(s, command));
     const cut = args.indexOf("--");
-    const [worktree, thread, ...given] = cut < 0 ? args : args.slice(0, cut);
+    const own = cut < 0 ? args : args.slice(0, cut);
+    const early = own.includes("--early");
+    const [worktree, thread, ...given] = own.filter((a) => a !== "--early");
     const tickets = [...new Set(given.map((t) => t.replace("#", "")))];
-    if (tickets.length < s.land.min || tickets.length > s.land.max) {
-      throw new Error(`${s.land.min} to ${s.land.max} tickets land together, and that is ${tickets.length}`);
+    if (!tickets.length) throw new Error(usage(s, command));
+    if (tickets.length > s.land.max) throw new Error(`at most ${s.land.max} tickets land together, and that is ${tickets.length}`);
+    if (tickets.length < s.land.min && !early) {
+      throw new Error(`${s.land.min} or more tickets land together, and that is ${tickets.length}. If it can't wait, add --early before the --`);
     }
     const id = `landing-${new Date().toISOString().replace(/\D/g, "").slice(2, 14)}`;
     const options = cut < 0 ? [] : args.slice(cut + 1);
