@@ -229,7 +229,6 @@ test("session failures release the lock and reject the lock path as an output", 
   writeFileSync(input, "fixture");
   const failures = [
     { out: output, flags: [], message: "GEMINI_API_KEY" },
-    { out: output, flags: ["--model", "unknown"], message: "Unknown image model" },
     { out: output, flags: ["--size", "1px"], message: "does not support --size" },
     { out: lock, flags: [], message: "session lock" },
   ];

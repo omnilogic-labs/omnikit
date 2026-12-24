@@ -1,8 +1,5 @@
 /**
- * Imagen optimize subcommand: smart web image optimization.
- *
- * Analyzes an image and converts to the optimal format/quality/size
- * for web use. All local via sharp, no API needed.
+ * Imagen optimize subcommand: make an image file smaller, locally with sharp.
  */
 
 import { statSync } from "fs";
@@ -98,11 +95,11 @@ async function findQualityForSize(
 export function registerOptimize(program: Command): void {
   program
     .command("optimize")
-    .description("Smart web image optimization (format, quality, size)")
+    .description("Make an image file smaller (format from the extension; PNG is cut to 256 colors)")
     .argument("<input>", "Source image file path")
     .argument("<output>", "Output file path")
     .option("--format <fmt>", "Force output format (webp, avif, png, jpeg)")
-    .option("--quality <n>", "Quality 1-100 (default: auto)")
+    .option("--quality <n>", "Quality 1-100 (default: 80)")
     .option("--max-width <n>", "Maximum width in pixels")
     .option("--target-size <kb>", "Target file size in KB")
     .option("--json", "Output optimization report as JSON")

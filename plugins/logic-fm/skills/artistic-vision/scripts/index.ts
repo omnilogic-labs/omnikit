@@ -2,8 +2,8 @@
  * Artistic Vision CLI: image understanding, generation, editing, and manipulation.
  *
  * A general-purpose AI image intelligence toolkit. Gemini-powered subcommands
- * handle AI tasks (describe, generate, edit, compare, analyze, ocr, detect,
- * extract, diff). Sharp-powered subcommands handle local manipulation
+ * handle AI tasks (describe, generate, edit, compare, ocr, detect, extract,
+ * diff). Sharp-powered subcommands handle local manipulation
  * (info, resize, upscale, crop, palette, optimize, sheet, convert).
  */
 
@@ -14,7 +14,6 @@ import { registerDescribe } from "./describe";
 import { registerGenerate } from "./generate";
 import { registerEdit } from "./edit";
 import { registerCompare } from "./compare";
-import { registerAnalyze } from "./analyze";
 import { registerOCR } from "./ocr";
 import { registerDetect } from "./detect";
 import { registerExtract } from "./extract";
@@ -45,7 +44,6 @@ registerDescribe(program);
 registerGenerate(program);
 registerEdit(program);
 registerCompare(program);
-registerAnalyze(program);
 registerOCR(program);
 registerDetect(program);
 registerExtract(program);

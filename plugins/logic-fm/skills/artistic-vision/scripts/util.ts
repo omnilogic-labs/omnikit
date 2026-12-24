@@ -269,7 +269,7 @@ export async function warnIfOpaque(path: string): Promise<void> {
   const { min, emptyFraction } = await alphaStats(path);
   if (min >= EMPTY_ALPHA) {
     log.warn(
-      `No transparent pixels in ${path} (min alpha ${min}). The model returned an opaque image; re-run, or use \`art extract\` on it, or prompt onto solid green and run \`art key\`.`
+      `No transparent pixels in ${path} (min alpha ${min}). The model returned an opaque image.`
     );
   } else {
     log.dim(`Alpha: ${(emptyFraction * 100).toFixed(1)}% of pixels transparent`);

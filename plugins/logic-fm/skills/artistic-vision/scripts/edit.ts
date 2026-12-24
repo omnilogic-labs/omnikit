@@ -1,18 +1,12 @@
 /**
  * Imagen edit subcommand: edit an image with natural language using Gemini.
- *
- * Supports --inspect for auto-description, and --attempts/--judge for
- * multi-attempt editing with AI quality judging.
  */
 
-import { mkdtempSync, readFileSync, rmSync } from "fs";
-import { tmpdir } from "os";
-import { resolve, extname, join } from "path";
+import { resolve, extname } from "path";
 import { Command, Option } from "commander";
 import {
   getImageAI,
   extractImageFromResponse,
-  judgeImage,
   buildImageConfig,
   type ImageConfig,
   type Part,
@@ -46,8 +40,6 @@ import { sameFilePath } from "./files";
 
 interface EditOpts {
   inspect?: string | true;
-  attempts?: string;
-  judge?: string;
   ref?: string[];
   aspect?: string;
   size?: string;
@@ -172,9 +164,7 @@ async function editOnce(
 ): Promise<boolean> {
   const ai = getImageAI(imageConfig);
 
-  // Primary image first, then any reference images, then the instruction. With
-  // multiple images the instruction should say what each is for (e.g. "recreate
-  // the first image, re-themed to match the colours of the second").
+  // Primary image first, then any reference images, then the instruction.
   const parts: Part[] = [];
   for (const img of [input, ...refs]) {
     const { base64, mimeType } = loadImageAsBase64(img);
@@ -228,9 +218,7 @@ export function registerEdit(program: Command): void {
       "--transparent",
       "Ask the model for a transparent background (PNG output only; see `art models`)"
     )
-    .option("--inspect [question]", "Auto-describe the result after editing")
-    .option("--attempts <n>", "Edit N times and keep the best")
-    .option("--judge <criteria>", "AI judging criteria (requires --attempts)")
+    .option("--inspect [question]", "Describe the result, or answer a question about it")
     .option("--mask <png>", "Binary PNG mask (white edits, black preserves)")
     .option("--request <json>", "Apply the image, mask and prompt from a request file")
     .option("--session <file>", "Start or continue a stored Gemini interaction")
@@ -291,7 +279,6 @@ async function runEdit(
   }
   const model = imageModel.id;
   const instruction = regions[0].prompt;
-  const attempts = opts.attempts ? parseInt(opts.attempts, 10) : 1;
   const refs = opts.ref ?? [];
   const imageConfig = buildImageConfig(opts, imageModel);
   const hasMask = regions.some((region) => region.mask);
@@ -305,11 +292,6 @@ async function runEdit(
   }
   if (opts.thinking && !imageModel.editThinkingLevels.includes(opts.thinking)) {
     throw new Error(`Model ${model} does not support edit --thinking.`);
-  }
-  if ((opts.session || regions.length > 1) && (opts.attempts || opts.judge)) {
-    throw new Error(
-      "--attempts and --judge are unavailable for sessions and multi-region requests."
-    );
   }
   if (opts.session || hasMask) {
     const protectedPaths = [
@@ -341,66 +323,15 @@ async function runEdit(
   if (opts.transparent) log.dim("Background: transparent");
   if (regions.length === 1) log.info(`Editing: "${instruction}"`);
 
-  if (attempts > 1 && opts.judge) {
-    let bestScore = -1;
-    let bestFile = "";
-    let firstFile = "";
-    let judgeError = "";
-    const directory = mkdtempSync(join(tmpdir(), "art-edit-attempts-"));
-    try {
-      for (let i = 1; i <= attempts; i++) {
-        const tempPath = join(directory, `attempt-${i}.png`);
-        log.step(i, attempts, `Editing attempt ${i}...`);
-
-        const ok = await render(tempPath);
-        if (!ok) {
-          log.warn(`Attempt ${i} failed to produce an image.`);
-          continue;
-        }
-        if (!firstFile) firstFile = tempPath;
-
-        // A judge that will not answer must not cost the user renders they
-        // have already paid for: keep going and fall back to attempt one.
-        try {
-          const result = await judgeImage(tempPath, opts.judge, loadImageAsBase64);
-          log.info(`  Score: ${result.score}/10. ${result.reasoning}`);
-
-          if (result.score > bestScore) {
-            bestScore = result.score;
-            bestFile = tempPath;
-          }
-        } catch (e) {
-          judgeError = (e as Error).message;
-          log.warn(`  Judging attempt ${i} failed: ${judgeError}`);
-        }
-      }
-      if (!bestFile) bestFile = firstFile;
-      if (!bestFile) throw new Error("All attempts failed to produce an image.");
-      await writeGeneratedImage(output, readFileSync(bestFile), { atomic: hasMask });
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
-    if (bestScore >= 0) {
-      log.success(`Best score: ${bestScore}/10`);
-    } else {
-      log.warn(`Judging unavailable (${judgeError}). Kept the first attempt unjudged.`);
-    }
-  } else {
-    const ok = await render(output);
-    if (!ok) throw new Error("No image in response.");
-  }
+  if (!(await render(output))) throw new Error("No image in response.");
 
   if (opts.transparent) await warnIfOpaque(output);
 
   // Auto-inspect if requested
   if (opts.inspect !== undefined) {
-    const question =
-      typeof opts.inspect === "string" && opts.inspect !== ""
-        ? opts.inspect
-        : "Describe what was edited. Note any quality issues, artifacts, or problems.";
     log.dim("\n--- Inspect ---");
     try {
-      const description = await describeImage(output, question);
+      const description = await describeImage(output, opts.inspect === true ? undefined : opts.inspect);
       console.log(description);
     } catch (e) {
       log.warn(`Inspect failed: ${(e as Error).message}`);

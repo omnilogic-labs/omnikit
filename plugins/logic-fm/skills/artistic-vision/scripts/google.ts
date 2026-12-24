@@ -49,7 +49,7 @@ export function getImageAI(imageConfig?: ImageConfig): GoogleGenAI {
  *
  * The image models cannot do it. They accept responseMimeType and
  * responseSchema without complaint, then reply with a single inlineData image
- * part and no text at all, which is what used to abort a judged run.
+ * part and no text at all.
  */
 export const VISION_MODEL = "gemini-3.8-flash";
 
@@ -156,36 +156,4 @@ export async function generateStructuredContent<T>(
     );
   }
   return JSON.parse(text) as T;
-}
-
-/**
- * Judge an image against criteria and return a score.
- * Always uses the Flash text model: it reads images and can return JSON.
- */
-export async function judgeImage(
-  imagePath: string,
-  criteria: string,
-  loadImage: (path: string) => { base64: string; mimeType: string }
-): Promise<{ score: number; reasoning: string }> {
-  const { base64, mimeType } = loadImage(imagePath);
-  return generateStructuredContent<{ score: number; reasoning: string }>(
-    VISION_MODEL,
-    [
-      { inlineData: { data: base64, mimeType } },
-      {
-        text: `Rate this image on a scale of 1-10 based on the following criteria: ${criteria}\n\nBe critical and specific in your reasoning.`,
-      },
-    ],
-    {
-      type: "object",
-      properties: {
-        score: { type: "number", description: "Score from 1-10" },
-        reasoning: {
-          type: "string",
-          description: "Brief explanation of the score",
-        },
-      },
-      required: ["score", "reasoning"],
-    }
-  );
 }

@@ -46,7 +46,7 @@ export function registerExtract(program: Command): void {
       "Use the chroma-key route with this color: green or magenta (default route for models without native transparency, with green)"
     )
     .option("--model <model>", "Image model id or nickname (see `art models`)")
-    .option("--inspect [question]", "Auto-describe the result")
+    .option("--inspect [question]", "Describe the result, or answer a question about it")
     .action(
       async (
         input: string,
@@ -126,7 +126,7 @@ export function registerExtract(program: Command): void {
         const { png, keyedFraction } = await keyToAlpha(buffer, keyColor);
         if (keyedFraction < 0.03) {
           log.warn(
-            `Only ${(keyedFraction * 100).toFixed(1)}% of pixels keyed out. The model likely ignored the ${keyColor} background request; inspect the result.`
+            `Only ${(keyedFraction * 100).toFixed(1)}% of pixels keyed out. The model likely ignored the ${keyColor} background request.`
           );
         }
         writeImageBuffer(output, png);
@@ -186,11 +186,11 @@ async function extractNative(
   const { min, emptyFraction } = await alphaStats(png);
   if (min >= EMPTY_ALPHA) {
     log.warn(
-      `No transparent pixels (min alpha ${min}). The model returned an opaque image; re-run, or use --key green (or magenta) for the chroma-key route.`
+      `No transparent pixels (min alpha ${min}). The model returned an opaque image. --key green or --key magenta uses the chroma-key route instead.`
     );
   } else if (emptyFraction < 0.03) {
     log.warn(
-      `Only ${(emptyFraction * 100).toFixed(1)}% of pixels transparent. The model may have kept the background; inspect the result.`
+      `Only ${(emptyFraction * 100).toFixed(1)}% of pixels transparent. The model may have kept the background.`
     );
   }
   writeImageBuffer(output, png);
@@ -198,13 +198,9 @@ async function extractNative(
 
 async function inspect(output: string, ask: string | true | undefined): Promise<void> {
   if (ask === undefined) return;
-  const question =
-    typeof ask === "string" && ask !== ""
-      ? ask
-      : "Describe the extracted subject. Was the background fully removed? Any quality issues?";
   log.dim("\n--- Inspect ---");
   try {
-    const description = await describeImage(output, question);
+    const description = await describeImage(output, ask === true ? undefined : ask);
     console.log(description);
   } catch (e) {
     log.warn(`Inspect failed: ${(e as Error).message}`);

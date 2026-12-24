@@ -1,8 +1,6 @@
 /**
- * Imagen diff subcommand: structured semantic diff of two images.
- *
- * Combines pixel-level analysis (via sharp) with AI-powered semantic
- * understanding of what changed and whether it's an improvement.
+ * Imagen diff subcommand: how much two images differ, measured with sharp, and
+ * a list of what changed, from Gemini.
  */
 
 import { Command } from "commander";
@@ -12,30 +10,18 @@ import { log } from "./log";
 import { loadImageAsBase64 } from "./util";
 
 interface DiffChange {
-  category: "layout" | "color" | "content" | "quality" | "style" | "size";
-  severity: "minor" | "moderate" | "major";
+  category: "layout" | "color" | "content" | "style" | "size";
   description: string;
 }
 
-interface DiffResult {
-  similarity: number;
-  pixelDiffPercent: number;
-  changes: DiffChange[];
-  summary: string;
-  isImprovement: boolean | null;
-}
-
 interface AIDiff {
-  similarity: number;
   changes: DiffChange[];
   summary: string;
-  isImprovement: boolean | null;
 }
 
 const DIFF_SCHEMA = {
   type: "object",
   properties: {
-    similarity: { type: "number", description: "Overall similarity 0-100" },
     changes: {
       type: "array",
       items: {
@@ -43,21 +29,16 @@ const DIFF_SCHEMA = {
         properties: {
           category: {
             type: "string",
-            enum: ["layout", "color", "content", "quality", "style", "size"],
+            enum: ["layout", "color", "content", "style", "size"],
           },
-          severity: { type: "string", enum: ["minor", "moderate", "major"] },
           description: { type: "string" },
         },
-        required: ["category", "severity", "description"],
+        required: ["category", "description"],
       },
     },
     summary: { type: "string", description: "One-sentence summary of changes" },
-    isImprovement: {
-      type: ["boolean", "null"],
-      description: "Whether image2 is an improvement over image1, or null if not comparable",
-    },
   },
-  required: ["similarity", "changes", "summary", "isImprovement"],
+  required: ["changes", "summary"],
 };
 
 async function pixelDiff(image1: string, image2: string): Promise<number> {
@@ -86,7 +67,7 @@ async function pixelDiff(image1: string, image2: string): Promise<number> {
 export function registerDiff(program: Command): void {
   program
     .command("diff")
-    .description("Structured semantic diff of two images")
+    .description("Measure how many pixels differ, and list what changed")
     .argument("<image1>", "First image (before)")
     .argument("<image2>", "Second image (after)")
     .option("--model <model>", "Gemini model override")
@@ -108,13 +89,13 @@ export function registerDiff(program: Command): void {
         { inlineData: { data: img1.base64, mimeType: img1.mimeType } },
         { inlineData: { data: img2.base64, mimeType: img2.mimeType } },
         {
-          text: "Compare these two images (first is 'before', second is 'after'). Identify all meaningful differences, categorize them, and assess whether the second image is an improvement.",
+          text: "Compare these two images (first is 'before', second is 'after'). List every difference between them.",
         },
       ];
 
       const ai = await generateStructuredContent<AIDiff>(model, parts, DIFF_SCHEMA);
 
-      const result: DiffResult = { ...ai, pixelDiffPercent };
+      const result = { ...ai, pixelDiffPercent };
 
       if (opts.json) {
         console.log(JSON.stringify(result));
@@ -122,18 +103,13 @@ export function registerDiff(program: Command): void {
       }
 
       // Human-readable output
-      console.log(`Similarity: ${result.similarity}%`);
       console.log(`Pixel diff: ${result.pixelDiffPercent}%`);
-      if (result.isImprovement !== null) {
-        console.log(`Improvement: ${result.isImprovement ? "yes" : "no"}`);
-      }
       console.log(`Summary: ${result.summary}`);
 
       if (result.changes.length > 0) {
         console.log("\nChanges:");
         for (const c of result.changes) {
-          const icon = c.severity === "major" ? "!!!" : c.severity === "moderate" ? " !!" : "  !";
-          console.log(`  ${icon} [${c.category}] ${c.description}`);
+          console.log(`  [${c.category}] ${c.description}`);
         }
       }
     });

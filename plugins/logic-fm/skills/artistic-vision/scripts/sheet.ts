@@ -113,14 +113,6 @@ export function registerSheet(program: Command): void {
         items: { type: "string" },
         description: "e.g., down, up, left, right",
       },
-      consistency: {
-        type: "object",
-        properties: {
-          score: { type: "number", description: "1-10 consistency score" },
-          issues: { type: "array", items: { type: "string" } },
-        },
-        required: ["score", "issues"],
-      },
       description: {
         type: "string",
         description: "Brief description of the character/subject",
@@ -133,7 +125,6 @@ export function registerSheet(program: Command): void {
       "emptyFrames",
       "animationType",
       "directionsDetected",
-      "consistency",
       "description",
     ],
   };
@@ -186,7 +177,7 @@ export function registerSheet(program: Command): void {
       const parts: Part[] = [
         { inlineData: { data: base64, mimeType } },
         {
-          text: `Analyze this sprite sheet (${imgWidth}x${imgHeight}).${frameHint} Identify the grid layout, animation type, directions, and assess frame-to-frame consistency.`,
+          text: `Analyze this sprite sheet (${imgWidth}x${imgHeight}).${frameHint} Identify the grid layout, animation type and directions.`,
         },
       ];
 

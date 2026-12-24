@@ -1,10 +1,8 @@
 /**
- * The table of image models `art` can use, and the lookups over it.
+ * The image models `art` knows, and the lookups over it.
  *
  * generate, edit and extract take their default model and their flag
- * validation from here. To switch the default, change DEFAULT_IMAGE_MODEL. To
- * add a model, add one entry. To track a new capability, add one field to
- * ImageModel and fill it in for every entry.
+ * validation from here.
  */
 
 import { Command } from "commander";
@@ -17,9 +15,9 @@ export interface ImageModel {
   id: string;
   /** Short name accepted by --model alongside the id. */
   nickname: string;
-  /** Accepted ImageConfig.imageSize values. Uppercase K is required. */
+  /** Accepted ImageConfig.imageSize values, or empty if not known. Uppercase K is required. */
   sizes: readonly string[];
-  /** Accepted ImageConfig.aspectRatio values. */
+  /** Accepted ImageConfig.aspectRatio values, or empty if not known. */
   aspectRatios: readonly string[];
   /** Accepts an input image, so `edit` and `extract` work. */
   edit: boolean;
@@ -98,19 +96,24 @@ export function findImageModel(idOrNickname: string): ImageModel | undefined {
   return IMAGE_MODELS.find((m) => m.id === idOrNickname || m.nickname === idOrNickname);
 }
 
-/** Message for an unknown --model value, listing what is known. */
-export function unknownModelMessage(input: string): string {
-  const known = IMAGE_MODELS.map((m) => `${m.id} (${m.nickname})`).join(", ");
-  return `Unknown image model "${input}". Known models: ${known}`;
-}
-
-/** The chosen model, or the default. Rejects a name outside the table. */
-export function resolveImageModel(input?: string): ImageModel {
-  const model = findImageModel(input ?? DEFAULT_IMAGE_MODEL);
-  if (!model) {
-    throw new Error(unknownModelMessage(input ?? DEFAULT_IMAGE_MODEL));
-  }
-  return model;
+/**
+ * The chosen model, or the default. A name outside the table is sent as given,
+ * with nothing checked first, so a model newer than this file works.
+ */
+export function resolveImageModel(input: string = DEFAULT_IMAGE_MODEL): ImageModel {
+  return (
+    findImageModel(input) ?? {
+      id: input,
+      nickname: input,
+      sizes: [],
+      aspectRatios: [],
+      edit: true,
+      transparentBackground: true,
+      hardMask: true,
+      editThinkingLevels: EDIT_THINKING_LEVELS,
+      sources: [],
+    }
+  );
 }
 
 /** Rejects a model that cannot take an input image. */
@@ -127,7 +130,7 @@ export function requireTransparentModel(model: ImageModel, command: string): voi
   if (!model.transparentBackground) {
     throw new Error(
       `Model ${model.id} cannot render a transparent background, so ${command} --transparent is not available with it. ` +
-        "Use `art extract` on its output, or prompt onto solid green and run `art key`."
+        "`art extract` and `art key` can make one from its output."
     );
   }
 }
@@ -137,10 +140,10 @@ export function imageShapeError(
   model: ImageModel,
   opts: { aspect?: string; size?: string }
 ): string | null {
-  if (opts.aspect !== undefined && !model.aspectRatios.includes(opts.aspect)) {
+  if (opts.aspect && model.aspectRatios.length && !model.aspectRatios.includes(opts.aspect)) {
     return `Model ${model.id} does not support --aspect "${opts.aspect}". Supported: ${model.aspectRatios.join(", ")}`;
   }
-  if (opts.size !== undefined && !model.sizes.includes(opts.size)) {
+  if (opts.size && model.sizes.length && !model.sizes.includes(opts.size)) {
     return `Model ${model.id} does not support --size "${opts.size}". Supported: ${model.sizes.join(", ")}`;
   }
   return null;
@@ -149,7 +152,7 @@ export function imageShapeError(
 export function registerModels(program: Command): void {
   program
     .command("models")
-    .description("List the image models generate, edit and extract can use (no API call)")
+    .description("List what the known image models can do (no API call)")
     .option("--json", "Print the table as JSON")
     .action((opts: { json?: boolean }) => {
       if (opts.json) {

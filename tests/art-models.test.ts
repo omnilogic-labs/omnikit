@@ -21,13 +21,6 @@ describe("image model table", () => {
     expect(findImageModel(DEFAULT_IMAGE_MODEL)).toBeDefined();
   });
 
-  test("every entry has a source URL", () => {
-    for (const m of IMAGE_MODELS) {
-      expect(m.sources.length).toBeGreaterThan(0);
-      for (const u of m.sources) expect(u).toMatch(/^https:\/\//);
-    }
-  });
-
   test("8K is accepted by Nano Banana 3 and rejected by 2.1", () => {
     expect(imageShapeError(findImageModel("gemini-nano-banana-3")!, { size: "8K" })).toBeNull();
     expect(imageShapeError(findImageModel("gemini-nano-banana-2.1")!, { size: "8K" })).toContain(
@@ -37,10 +30,11 @@ describe("image model table", () => {
 });
 
 describe("art CLI", () => {
-  test("unknown model exits non-zero and lists known ones", () => {
-    const r = art("generate", "/tmp/art-models-x.png", "test", "--model", "nope");
+  test("a model outside the table is passed on to the API", () => {
+    const r = art("generate", "/tmp/art-models-x.png", "test", "--model", "new", "--size", "16K");
     expect(r.code).not.toBe(0);
-    for (const m of IMAGE_MODELS) expect(r.err).toContain(m.id);
+    // The key is blanked, so reaching the API call fails on the key.
+    expect(r.err).toContain("GEMINI_API_KEY");
   });
 
   test("unsupported size exits non-zero before any API call", () => {
