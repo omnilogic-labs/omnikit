@@ -84,15 +84,30 @@ test("config sets root and prefix; land rebases onto a moved base", () => {
   expect(git("log", "--format=%s", "-2", "main")).toBe("write c\nwrite d");
 });
 
-test("land refuses overlapping changes; remove keeps an unmerged branch", () => {
+test("land rebases over changes to the same file that don't conflict", () => {
+  const lines = (first: string, last: string) => [first, "2", "3", "4", "5", last, ""].join("\n");
+  commit(repo, "a", lines("1", "6"));
+  const p = wt("create", "same").out;
+  commit(p, "a", lines("1", "branch"));
+  commit(repo, "a", lines("main", "6"));
+  expect(wt("land", "same").code).toBe(0);
+  expect(git("show", "main:a")).toBe(lines("main", "branch").trim());
+});
+
+// Commits on a remote are merged instead of rebased, so cover both ways to conflict.
+test.each(["rebasing", "merging"])("a conflict while %s moves nothing", (how) => {
   const p = wt("create", "three").out;
   commit(p, "a", "branch\n");
   commit(repo, "a", "main\n");
-  const before = git("rev-parse", "main");
+  if (how === "merging") git("update-ref", "refs/remotes/origin/three", "wave/three");
+  const before = git("rev-parse", "main", "wave/three");
   const r = wt("land", "three");
   expect(r.code).toBe(1);
-  expect(r.err).toContain("refusing to land");
-  expect(git("rev-parse", "main")).toBe(before);
+  expect(r.err).toContain(`${how} wave/three `);
+  expect(git("rev-parse", "main", "wave/three")).toBe(before);
+  expect(git("status", "--porcelain")).toBe("");
+  expect(sh(["git", "status", "--porcelain"], p).out).toBe("");
+
   expect(wt("remove", "three").code).toBe(0);
   expect(git("branch", "--format=%(refname:short)")).toContain("wave/three");
 });

@@ -1,6 +1,6 @@
 #!/bin/bash
 set -e
-# logic-wt: one git worktree per worker. Status goes to stderr, data to stdout.
+# logic-wt: make, land and remove git worktrees. Status goes to stderr, data to stdout.
 #
 #   logic-wt create <name> [base]     new worktree on <prefix><name>; prints its path
 #   logic-wt list                     name, branch, state, commits ahead, path (TSV)
@@ -8,10 +8,12 @@ set -e
 #                                     to it (default BR: base branch); `merge` is an alias
 #   logic-wt remove <name>            remove a clean worktree; keeps an unmerged branch
 #
-# Settings come from .agents/coordinator.md in the main checkout (see the
-# worktrees skill): "worktree root", "branch prefix", "base branch",
-# "provision" and "teardown". Defaults: ../<repo>-worktrees, wave/, the
-# branch checked out in the main checkout, and no provision or teardown.
+# Settings are "key: value" lines in .agents/coordinator.md in the main checkout:
+#   worktree root   default ../<repo>-worktrees
+#   branch prefix   default wave/
+#   base branch     default the branch checked out in the main checkout
+#   provision       a command create runs in the new worktree
+#   teardown        a command remove runs in the worktree first
 
 die() {
   echo "logic-wt: $*" >&2
@@ -23,7 +25,7 @@ say() { echo "logic-wt: $*" >&2; }
 SELF="$(realpath "$0" 2> /dev/null || readlink -f "$0" 2> /dev/null || echo "$0")"
 
 usage() {
-  sed -n '3,14s/^# \{0,1\}//p' "$SELF" >&2
+  sed -n '3,16s/^# \{0,1\}//p' "$SELF" >&2
   exit "${1:-1}"
 }
 
@@ -126,7 +128,7 @@ cmd_list() {
 }
 
 cmd_land() {
-  local name="$1" into="$BASE" branch target src mb overlap n first
+  local name="$1" into="$BASE" branch target src mb n first
   check_name "$name"
   shift
   if [ "${1:-}" = "--into" ]; then
@@ -138,14 +140,6 @@ cmd_land() {
   [ -n "$target" ] || die "$into is not checked out in any worktree; check it out first"
   is_dirty "$target" && die "$target has uncommitted changes; refusing to land into it"
   mb="$(git -C "$MAIN" merge-base "$into" "$branch")"
-  overlap="$(comm -12 \
-    <(git -C "$MAIN" diff --name-only "$mb" "$into" | sort) \
-    <(git -C "$MAIN" diff --name-only "$mb" "$branch" | sort))"
-  if [ -n "$overlap" ]; then
-    echo "logic-wt: $branch and $into both changed these files since $(git -C "$MAIN" rev-parse --short "$mb"):" >&2
-    printf '  %s\n' "$overlap" >&2
-    die "refusing to land; have a delegate run 'git rebase $into' in the $name worktree and resolve them"
-  fi
   # Rebase only commits that nothing else has: not on the base branch, not on a
   # remote, and no merge commits. Otherwise merge, so no shared commit is rewritten.
   n="$(git -C "$MAIN" rev-list --count "$into..$branch")"
@@ -156,7 +150,7 @@ cmd_land() {
     is_dirty "$src" && die "$src has uncommitted changes; refusing to rebase it"
     if ! git -C "$src" rebase --quiet "$into" >&2; then
       git -C "$src" rebase --abort
-      die "rebasing $branch onto $into conflicts; have a delegate run 'git rebase $into' in $src and resolve it"
+      die "rebasing $branch onto $into conflicts; the rebase in $src was undone and nothing moved"
     fi
     say "rebased $branch onto $into"
   fi
@@ -165,8 +159,11 @@ cmd_land() {
     say "fast-forwarded $into to $branch"
   else
     first="$(git -C "$MAIN" log --reverse --format=%s "$mb..$branch" | head -n 1)"
-    git -C "$target" merge --quiet --no-ff -m "Merge $name${first:+: $first}" \
-      -m "$(git -C "$MAIN" log --reverse --format='- %s' "$mb..$branch")" "$branch" >&2
+    if ! git -C "$target" merge --quiet --no-ff -m "Merge $name${first:+: $first}" \
+      -m "$(git -C "$MAIN" log --reverse --format='- %s' "$mb..$branch")" "$branch" >&2; then
+      git -C "$target" merge --abort
+      die "merging $branch into $into conflicts; the merge in $target was undone and nothing moved"
+    fi
     say "merged $branch into $into (its commits are shared, so it was not rebased)"
   fi
   git -C "$target" rev-parse HEAD
