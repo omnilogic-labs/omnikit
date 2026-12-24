@@ -1,0 +1,80 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { author, firstLine, read } from "./chirp";
+import { locked, reap } from "./runs";
+import { load, output, type Settings, stateDir, toolEnv } from "./settings";
+
+/** Everything Tower reads stays in its context, so no answer is longer than this. */
+const CAP = 4000;
+
+export function cut(text: string): string {
+  if (text.length <= CAP) return text;
+  return `${text.slice(0, CAP)}\n[cut: ${(text.length - CAP).toLocaleString("en")} more characters. Ask for less.]`;
+}
+
+const send = (message: object) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+
+const tools = (s: Settings) =>
+  Object.entries(s.tools)
+    .filter(([, t]) => t)
+    .map(([name, t]) => ({
+      name,
+      description: `${t?.about} Takes the command's arguments as a list, and --help explains them.`,
+      inputSchema: { type: "object", properties: { args: { type: "array", items: { type: "string" } } }, required: ["args"] },
+    }));
+
+async function use(s: Settings, path: string, name: string, args: unknown): Promise<string> {
+  const tool = s.tools[name];
+  if (!tool) throw new Error(`there is no ${name}`);
+  if (!Array.isArray(args) || args.some((a) => typeof a !== "string")) throw new Error("args has to be a list of strings");
+  const env = toolEnv(path, { CHIRP_AS: s.logins.tower, CHIRP_NAME: "tower" });
+  const { out, err, code } = await output([...tool.run, ...args], { cwd: s.repo, env });
+  const text = [out.trim(), err.trim()].filter(Boolean).join("\n");
+  return cut(code === 0 ? text || "ok" : `${text}\n[failed with ${code}]`);
+}
+
+/** Tells Tower about new posts, by their first line, for as long as it is open. */
+async function listen(s: Settings) {
+  const file = join(stateDir(s), "cursor");
+  const push = (content: string) => send({ method: "notifications/claude/channel", params: { content } });
+  let cursor = existsSync(file) ? Number(readFileSync(file, "utf8")) : undefined;
+  for (;;) {
+    try {
+      cursor ??= (await read({ topic: s.topic, newest: 1, limit: 1 }, s.logins.tower)).cursor;
+      const got = await read({ topic: s.topic, recursive: 1, mentions: "@tower", since: cursor, limit: 100 }, s.logins.tower);
+      const lines = got.items
+        .filter((p) => p.meta?.from !== "tower")
+        .map((p) => `#${p.seq} ${author(p)} in ${p.topic}: ${firstLine(p.body)}`);
+      const lost = await locked(s, () => reap(s));
+      lines.push(...lost.map((r) => `The agent on ${r.id} has disappeared. Its worktree is ${r.path}`));
+      if (lines.length) push(lines.join("\n"));
+      cursor = Math.max(cursor, got.cursor);
+      writeFileSync(file, `${cursor}`);
+    } catch (e) {
+      console.error(`tower: ${(e as Error).message}`);
+    }
+    await Bun.sleep(1000 * Number(process.env.TOWER_POLL ?? 5));
+  }
+}
+
+if (import.meta.main) {
+  const path = process.argv[2];
+  const s = load(path);
+  createInterface({ input: process.stdin })
+    .on("line", async (line) => {
+      const m = JSON.parse(line);
+      if (m.method === "notifications/initialized") listen(s);
+      if (m.id === undefined) return;
+      if (m.method === "initialize") {
+        const capabilities = { tools: {}, experimental: { "claude/channel": {} } };
+        send({ id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities, serverInfo: { name: "tower", version: "1" } } });
+      } else if (m.method === "tools/list") send({ id: m.id, result: { tools: tools(s) } });
+      else if (m.method === "tools/call") {
+        const done = (text: string, isError = false) => send({ id: m.id, result: { content: [{ type: "text", text }], isError } });
+        await use(s, path, m.params.name, m.params.arguments?.args ?? []).then(done, (e) => done(e.message, true));
+      } else if (m.method === "ping") send({ id: m.id, result: {} });
+      else send({ id: m.id, error: { code: -32601, message: `no ${m.method}` } });
+    })
+    .on("close", () => process.exit(0));
+}

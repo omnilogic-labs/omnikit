@@ -1,0 +1,230 @@
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { landText, taskText } from "../plugins/logic-fm/lib/tower/dispatch";
+import { command, prompt } from "../plugins/logic-fm/lib/tower/launch";
+import type { Run } from "../plugins/logic-fm/lib/tower/runs";
+import { load } from "../plugins/logic-fm/lib/tower/settings";
+
+const BIN = join(import.meta.dir, "../plugins/logic-fm/bin");
+const FAKES = join(import.meta.dir, "fakes");
+const tmp = realpathSync(mkdtempSync(join(tmpdir(), "tower-test-")));
+let made = 0;
+
+setDefaultTimeout(30_000);
+
+afterAll(() => {
+  // Only a failed test leaves one running.
+  for (const f of new Bun.Glob("*/state/demo/runs/*.json").scanSync(tmp)) {
+    const run: Run = JSON.parse(readFileSync(join(tmp, f), "utf8"));
+    if (run.status === "running" && run.pid) process.kill(run.pid, "SIGKILL");
+  }
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+const sh = (cwd: string, ...cmd: string[]) => {
+  const r = Bun.spawnSync(cmd, { cwd, stdout: "pipe", stderr: "pipe" });
+  if (r.exitCode) throw new Error(`${cmd.join(" ")}: ${r.stderr}`);
+  return r.stdout.toString().trim();
+};
+
+/** A repo with an origin, its settings and an empty board, apart from every other test's. */
+function workspace(extra: object = {}) {
+  const dir = join(tmp, `w${made++}`);
+  const repo = join(dir, "repo");
+  mkdirSync(repo, { recursive: true });
+  sh(dir, "git", "init", "-q", "--bare", "-b", "main", "origin.git");
+  sh(repo, "git", "init", "-q", "-b", "main");
+  for (const [k, v] of [["user.name", "t"], ["user.email", "t@example.com"]]) sh(repo, "git", "config", k, v);
+  sh(repo, "git", "commit", "-q", "--allow-empty", "-m", "start");
+  sh(repo, "git", "remote", "add", "origin", join(dir, "origin.git"));
+  sh(repo, "git", "push", "-q", "-u", "origin", "main");
+  // Landing moves main, which git refuses while it is checked out.
+  sh(repo, "git", "checkout", "-q", "--detach");
+  const settings = join(dir, "demo.json");
+  writeFileSync(settings, JSON.stringify({ repo, topic: "demo", owner: "Sam", ticket: ["echo", "ticket {ticket}"], ...extra }));
+  const env = {
+    ...process.env,
+    HOME: dir,
+    PATH: `${BIN}:${FAKES}:${process.env.PATH}`,
+    TOWER_SETTINGS: settings,
+    TOWER_STATE_DIR: join(dir, "state"),
+    FAKE_BOARD: join(dir, "board"),
+    TOWER_POLL: "0.2",
+    TOWER_QUIET: "0.5",
+  };
+  const run = async (...cmd: string[]) => {
+    const p = Bun.spawn(cmd, { cwd: repo, env, stdout: "pipe", stderr: "pipe" });
+    const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+    return { code, text: (out + err).trim() };
+  };
+  const tree = (name: string) => {
+    const path = join(dir, name);
+    sh(repo, "git", "worktree", "add", "-q", "-b", `wt/${name}`, path, "main");
+    return path;
+  };
+  const send = (ticket: string, ...options: string[]) => run("logic-dispatch", "claude", ticket, tree(ticket), `demo/${ticket}`, ...options);
+  const state = (id: string): Run => JSON.parse(readFileSync(join(dir, "state/demo/runs", `${id}.json`), "utf8"));
+  const until = async (id: string, status: string) => {
+    for (let i = 0; i < 150 && state(id).status !== status; i++) await Bun.sleep(100);
+    expect(state(id).status).toBe(status as Run["status"]);
+  };
+  const board = async () => (await run("chirp", "read", "demo", "--limit", "100")).text;
+  return { dir, repo, settings, env, run, tree, send, state, until, board };
+}
+
+describe.skipIf(process.platform === "win32")("tower", () => {
+  describe("agents", () => {
+    test.concurrent("finished work is ready to land, and options reach the CLI", async () => {
+      const w = workspace();
+      const sent = await w.send("good-1", "--model", "opus");
+      expect(sent.text).toContain("claude is on good-1");
+      await w.until("good-1", "ready");
+      expect(sh(w.repo, "git", "show", "origin/wt/good-1:good-1.txt")).toContain("--model opus");
+      expect(await w.board()).toContain("claude (demo-good-1) in demo/good-1");
+      expect((await w.run("logic-dispatch", "agents")).text).toContain("Ready to land: good-1 (3 to 7");
+    });
+
+    test.concurrent("done is sent back while there are uncommitted changes", async () => {
+      const w = workspace();
+      await w.send("messy");
+      await w.until("messy", "ready");
+      expect((await w.board()).match(/done: made it/g)).toHaveLength(2);
+    });
+
+    test.concurrent("a question waits for an answer posted in the thread", async () => {
+      const w = workspace();
+      await w.send("asks");
+      for (let i = 0; i < 100 && !(await w.board()).includes("red or blue"); i++) await Bun.sleep(100);
+      await Bun.sleep(1500);
+      expect(w.state("asks").status).toBe("running");
+      await w.run("chirp", "post", "demo/asks", "make it blue");
+      await w.until("asks", "answered");
+      expect(await w.board()).toContain("done: blue");
+    });
+
+    test.concurrent("one that dies or goes quiet is reported in its thread", async () => {
+      const w = workspace();
+      await w.send("dies");
+      await w.send("silent");
+      await w.until("dies", "stuck");
+      await w.until("silent", "stuck");
+      const board = await w.board();
+      expect(board).toContain("stuck: the agent on dies ended without saying how it went");
+      expect(board).toContain("stuck: the agent on silent stopped and isn't answering");
+    });
+
+    test.concurrent("lanes are limited, and stopping an agent frees one", async () => {
+      const w = workspace({ lanes: { task: 1 } });
+      await w.send("waits");
+      expect((await w.send("good-1")).text).toContain("all 1 task lane is in use: waits");
+      await w.run("logic-dispatch", "agents", "stop", "waits");
+      await w.until("waits", "stopped");
+      expect((await w.run("logic-dispatch", "claude", "good-1", join(w.dir, "good-1"), "demo/good-1")).code).toBe(0);
+      await w.until("good-1", "ready");
+    });
+
+    test.concurrent("lanes hold when several are started at the same moment", async () => {
+      const w = workspace({ lanes: { task: 2 } });
+      // These never finish, so no lane comes free while the others are asking.
+      const trees = ["waits-1", "waits-2", "waits-3", "waits-4"].map((t) => [t, w.tree(t)]);
+      const all = await Promise.all(trees.map(([t, path]) => w.run("logic-dispatch", "claude", t, path, `demo/${t}`)));
+      expect(all.filter((r) => r.code === 0).length, JSON.stringify(all, null, 1)).toBe(2);
+      const started = trees.map(([t]) => t).filter((_, i) => all[i].code === 0);
+      for (const t of started) await w.run("logic-dispatch", "agents", "stop", t);
+      for (const t of started) await w.until(t, "stopped");
+    });
+
+    test.concurrent("the wrong folder or thread is refused", async () => {
+      const w = workspace();
+      const send = async (path: string, thread: string) => (await w.run("logic-dispatch", "claude", "good-1", path, thread)).text;
+      expect(await send(w.repo, "demo/x")).toContain("main checkout");
+      expect(await send(tmp, "demo/x")).toContain("isn't a worktree");
+      expect(await send(w.tree("t"), "elsewhere/x")).toContain("has to be under demo");
+    });
+  });
+
+  test.concurrent("landing takes three or more, and what doesn't land stays ready", async () => {
+    const w = workspace();
+    const tickets = ["good-1", "good-2", "broken"];
+    for (const t of tickets) await w.send(t);
+    for (const t of tickets) await w.until(t, "ready");
+    const land = (...t: string[]) => w.run("logic-dispatch", "land", join(w.dir, "land"), "demo/land", ...t);
+    w.tree("land");
+    expect((await land("good-1", "good-2")).text).toContain("3 to 7 tickets land together, and that is 2");
+    expect((await land("good-1", "good-2", "good-2")).text).toContain("that is 2");
+    expect((await land("good-1", "good-2", "other")).text).toContain("other isn't ready to land");
+    expect((await land(...tickets)).text).toContain("landing good-1, good-2, broken");
+    await w.until("good-1", "landed");
+    await w.until("good-2", "landed");
+    await w.until("broken", "ready");
+    expect(sh(w.repo, "git", "ls-tree", "--name-only", "origin/main").split("\n")).toEqual(["good-1.txt", "good-2.txt"]);
+  });
+
+  test.concurrent("route follows the ticket, and asks when it doesn't say", async () => {
+    const map = { Neon: ["agy", "--model", "neon"], Owner: [] };
+    const route = async (value: string) => (await workspace({ route: { field: ["echo", value], map } }).run("logic-route", "#12")).text;
+    expect(await route("Neon")).toStartWith("agy --model neon");
+    expect(await route("Owner")).toStartWith("nobody");
+    expect(await route("Mixed")).toBe("agy --model gemini\nit is about looks");
+  });
+
+  test.concurrent("the tool server runs one program per tool, without a shell, and passes posts on", async () => {
+    const w = workspace({ tools: { gh: { run: ["printf", "%s|"], about: "Tickets." }, agy: null, big: { run: ["seq", "9999"], about: "Big." } } });
+    const p = Bun.spawn(["bun", join(BIN, "../lib/tower/server.ts"), w.settings], { cwd: w.repo, env: w.env, stdin: "pipe", stdout: "pipe" });
+    const seen: any[] = [];
+    (async () => {
+      let rest = "";
+      for await (const chunk of p.stdout) {
+        const lines = (rest + new TextDecoder().decode(chunk)).split("\n");
+        rest = lines.pop() ?? "";
+        seen.push(...lines.map((l) => JSON.parse(l)));
+      }
+    })();
+    const wait = async (fits: (m: any) => boolean) => {
+      for (let i = 0; i < 100 && !seen.some(fits); i++) await Bun.sleep(100);
+      return seen.find(fits);
+    };
+    let id = 0;
+    const ask = (method: string, params: object = {}) => {
+      p.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params })}\n`);
+      p.stdin.flush();
+      const mine = id;
+      return wait((m) => m.id === mine);
+    };
+    const tool = async (name: string, ...args: string[]) => (await ask("tools/call", { name, arguments: { args } })).result.content[0].text;
+    await ask("initialize", { protocolVersion: "2025-06-18" });
+    p.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+
+    const names = (await ask("tools/list")).result.tools.map((t: any) => t.name);
+    expect(names.sort()).toEqual(["agents", "big", "chirp", "claude", "gh", "land", "route", "wt"]);
+    expect(await tool("gh", "a; ls", "$(id)")).toBe("a; ls|$(id)|");
+    expect(await tool("big")).toContain("more characters. Ask for less.]");
+
+    // It has found its place on the board once it has written it down.
+    for (let i = 0; i < 100 && !existsSync(join(w.dir, "state/demo/cursor")); i++) await Bun.sleep(100);
+    await tool("chirp", "post", "demo/12", "said by tower");
+    await w.run("chirp", "post", "demo/12", "done: the lights work\nand more");
+    const pushed = await wait((m) => m.method === "notifications/claude/channel");
+    expect(pushed.params.content).toBe("#2 claude in demo/12: done: the lights work");
+    await w.run("chirp", "post", "elsewhere", "@tower look at this");
+    const mentioned = await wait((m) => m.params?.content?.startsWith("#3"));
+    expect(mentioned.params.content).toBe("#3 claude in elsewhere: @tower look at this");
+    p.kill();
+  });
+
+  test("the texts carry what was decided, and Tower's says nothing about using gh", () => {
+    const { settings } = workspace();
+    const s = load(settings);
+    const run = { id: "12", path: "/w", branch: "wt/x", thread: "demo/12" } as Run;
+    expect(taskText(s, run)).toContain("don't rebase it onto main");
+    expect(taskText(s, run)).toContain("`echo ticket 12`");
+    expect(landText(s, run, [run])).toContain("Test the combined result once");
+    expect(prompt(s)).toContain("until 3 are ready");
+    expect(prompt(s)).not.toMatch(/\{|gh (issue|project)|--/);
+    const cmd = command(s, settings, ["--continue"]);
+    expect(JSON.parse(cmd[cmd.indexOf("--agents") + 1]).tower.tools).toEqual(["mcp__tower__*"]);
+    expect(cmd.at(-1)).toBe("--continue");
+  });
+});

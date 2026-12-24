@@ -1,0 +1,12 @@
+#!/bin/bash
+# logic-tower: start Tower, the agent that files tickets and sends other agents to do them.
+set -e
+
+if ! command -v bun > /dev/null 2>&1; then
+  echo "logic-tower: bun is not on PATH (https://bun.sh)" >&2
+  exit 1
+fi
+
+SELF="$(realpath "$0" 2> /dev/null || readlink -f "$0" 2> /dev/null || echo "$0")"
+PLUGIN="$(cd -- "${SELF%/*}/.." && { pwd -W 2> /dev/null || pwd; })"
+exec bun "$PLUGIN/lib/tower/launch.ts" "$@"

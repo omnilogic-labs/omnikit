@@ -1,0 +1,52 @@
+#!/usr/bin/env bun
+// Stands in for `claude -p` with stream-json on both sides. The ticket's name says how it behaves.
+import { writeFileSync } from "node:fs";
+
+const argv = process.argv.slice(2);
+if (!argv.includes("stream-json")) {
+  // Asked to route a ticket.
+  await Bun.stdin.text();
+  console.log('Sure. {"cli": "agy", "options": ["--model", "gemini"], "why": "it is about looks"}');
+  process.exit(0);
+}
+const run = (...cmd: string[]) => {
+  const r = Bun.spawnSync(cmd, { stdout: "pipe", stderr: "pipe", env: process.env });
+  if (r.exitCode) throw new Error(`${cmd.join(" ")}: ${r.stderr}`);
+  return r.stdout.toString().trim();
+};
+const say = (text: string) => run("chirp", "post", text);
+const commit = (name: string) => {
+  run("git", "add", "-A");
+  run("git", "commit", "-qm", name);
+  run("git", "push", "-q", "origin", "HEAD");
+};
+
+let ticket = "";
+for await (const line of console) {
+  const text: string = JSON.parse(line).message.content[0].text;
+  console.log(JSON.stringify({ type: "assistant" }));
+  const first = !ticket;
+  ticket ||= text.match(/^Do ticket (\S+)\./)?.[1] ?? "landing";
+  if (ticket === "landing" && first) {
+    const branches = [...text.matchAll(/branch (\S+), thread/g)].map((m) => m[1]).filter((b) => !b.includes("broken"));
+    for (const b of branches) run("git", "merge", "-q", "--no-edit", b);
+    run("git", "push", "-q", "origin", "HEAD:main");
+    run("git", "push", "-q", ".", "HEAD:main");
+    say("done: landed");
+  } else if (ticket.startsWith("good") || ticket.startsWith("broken")) {
+    writeFileSync(`${ticket}.txt`, argv.join(" "));
+    commit(ticket);
+    say("done: made it");
+  } else if (ticket === "messy") {
+    if (first) writeFileSync("messy.txt", "x");
+    else if (text.includes("uncommitted changes")) commit("messy");
+    say("done: made it");
+  } else if (ticket === "asks") {
+    say(first ? "question: red or blue?" : `done: ${text.match(/make it (\w+)/)?.[1]}`);
+  } else if (ticket === "dies") process.exit(1);
+  else if (ticket.startsWith("waits")) {
+    say("working: this takes a while");
+    await Bun.sleep(60_000);
+  }
+  console.log(JSON.stringify({ type: "result" }));
+}

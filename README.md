@@ -9,6 +9,7 @@ Command-line tools for coding agents. Claude Code, Codex, Antigravity (`agy`) an
 - `onepassword`: read secrets from 1Password into a file or a variable.
 - `questionnaire`: turn a list of decisions into a page Mike can answer.
 - `render`: the Render.com API, and SSH into services there.
+- `tower`: the `logic-tower` command, for an agent that files tickets and sends other agents to do them.
 - `worktrees`: the `logic-wt` command, for making, landing and removing git worktrees.
 
 ## Install

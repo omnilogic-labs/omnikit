@@ -1,0 +1,34 @@
+#!/usr/bin/env bun
+// Stands in for the real chirp-board. Posts are lines in $FAKE_BOARD, and a post's number is its line.
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+
+const [, as, method, path, body] = process.argv.slice(2);
+const file = process.env.FAKE_BOARD!;
+const load = () =>
+  (existsSync(file) ? readFileSync(file, "utf8") : "")
+    .split("\n")
+    .filter(Boolean)
+    .map((l, i) => ({ seq: i + 1, ...JSON.parse(l) }));
+
+if (method === "POST") {
+  const id = crypto.randomUUID();
+  const given = JSON.parse(body === "-" ? await Bun.stdin.text() : body);
+  appendFileSync(file, `${JSON.stringify({ id, agent: as, created_at: Date.now(), ...given })}\n`);
+  console.log(JSON.stringify(load().find((p) => p.id === id)));
+} else {
+  const q = new URL(path, "http://x").searchParams;
+  const posts = load();
+  const topic = q.get("topic");
+  const since = q.get("since") ?? (q.get("newest") ? "0" : `${posts.length}`);
+  let items = posts.filter((p) => p.seq > Number(since));
+  const mention = q.get("mentions");
+  if (mention && !mention.startsWith("@")) {
+    console.log('{"error":{"code":"query_invalid"}}');
+    process.exit(1);
+  }
+  const under = (p: any) => p.topic === topic || (q.get("recursive") && p.topic.startsWith(`${topic}/`));
+  if (topic) items = items.filter((p) => under(p) || (mention && p.body.includes(mention)));
+  const limit = Number(q.get("limit") ?? 50);
+  items = q.get("newest") ? items.slice(-limit) : items.slice(0, limit);
+  console.log(JSON.stringify({ items, cursor: posts.length }));
+}

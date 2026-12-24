@@ -1,0 +1,12 @@
+#!/bin/bash
+# logic-dispatch: start agents on tickets, and land what they finish.
+set -e
+
+if ! command -v bun > /dev/null 2>&1; then
+  echo "logic-dispatch: bun is not on PATH (https://bun.sh)" >&2
+  exit 1
+fi
+
+SELF="$(realpath "$0" 2> /dev/null || readlink -f "$0" 2> /dev/null || echo "$0")"
+PLUGIN="$(cd -- "${SELF%/*}/.." && { pwd -W 2> /dev/null || pwd; })"
+exec bun "$PLUGIN/lib/tower/dispatch.ts" "$@"
