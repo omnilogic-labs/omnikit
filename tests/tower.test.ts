@@ -303,7 +303,9 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     const w = workspace();
     await w.send("waits");
     await w.run("chirp", "post", "demo/waits", "working: it moves");
-    writeFileSync(join(w.dir, "state/demo/cursor"), "0");
+    // What Tower said there itself is part of where things stood.
+    Bun.spawnSync(["chirp", "post", "demo/waits", "make it blue"], { env: { ...w.env, CHIRP_NAME: "tower" } });
+    writeFileSync(join(w.dir, "state/demo/cursor"), `${readFileSync(join(w.dir, "board"), "utf8").trim().split("\n").length}`);
     const say = (topic: string, text: string) => w.run("chirp", "post", topic, text);
     await say("demo/waits", "how is it going?");
     await say("demo/waits", "@tower what do you think?");
@@ -314,7 +316,7 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     p.stdin.flush();
     const told = JSON.parse(new TextDecoder().decode((await p.stdout.getReader().read()).value)).params.content;
     p.kill();
-    for (const heard of ["it moves", "what do you think?", "something new", "nobody is on this one"]) expect(told).toContain(heard);
+    for (const heard of ["it moves", "make it blue", "what do you think?", "something new", "nobody is on this one"]) expect(told).toContain(heard);
     expect(told).not.toContain("how is it going?");
     await w.run("logic-dispatch", "agents", "stop", "waits");
     await w.until("waits", "stopped");

@@ -55,6 +55,8 @@ function agentIn(s: Settings): (p: Post) => Run | undefined {
   return (p) => runs.findLast((r) => p.topic === r.thread || p.topic.startsWith(`${r.thread}/`));
 }
 
+const fromTower = (s: Settings, p: Post) => p.agent === s.logins.tower && p.meta?.from === "tower";
+
 const fromOwner = (s: Settings, p: Post) => p.agent.toLowerCase() === s.owner.toLowerCase();
 
 /** In an agent's thread Tower hears only how the agent stands. What the owner says there is between them and the agent, which comes back for it if it had finished. */
@@ -74,7 +76,7 @@ async function soFar(s: Settings, cursor: number): Promise<string> {
     read({ topic: s.topic, ...last }, s.logins.tower),
     read({ topic: "@tower", ...last }, s.logins.tower),
   ]);
-  const posts = [...work.items, ...page.items].filter((p) => p.seq <= cursor && forTower(s)(p)).sort((a, b) => a.seq - b.seq);
+  const posts = [...work.items, ...page.items].filter((p) => p.seq <= cursor && (fromTower(s, p) || forTower(s)(p))).sort((a, b) => a.seq - b.seq);
   return `You have just started. What happened before is in the tickets and on chirp, and agents carried on without you.
 
 ${describe(s)}
@@ -118,7 +120,7 @@ async function listen(s: Settings, path: string) {
       answer([...posts.values()]);
       const heard = [...posts.values()]
         .sort((a, b) => a.seq - b.seq)
-        .filter((p) => !(p.agent === s.logins.tower && p.meta?.from === "tower"))
+        .filter((p) => !fromTower(s, p))
         .filter(forTower(s));
       const lines = heard.map(line);
       const lost = await alone(s, () => reap(s));
