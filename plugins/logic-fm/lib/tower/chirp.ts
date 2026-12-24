@@ -21,7 +21,7 @@ const USAGE = `Usage: chirp <command>
     --short               first lines only
   show <number>           one post in full
   post [topic] <text>     post; a text of - is read from standard input
-    --reply <number>      the post this answers
+    --reply <number>      the post this answers; the topic is that post's
 
 A topic is a path such as project/tickets/12. Without one, it's the thread you were started on
 ($CHIRP_THREAD). Every post has a number, shown as #123.
@@ -40,6 +40,14 @@ export async function post(topic: string, body: string, from?: string, reply?: n
   const meta = { ...(from && { from }), ...(reply && { reply_to: reply }) };
   const res = await call<Post & { message?: Post }>(as ?? login(), "POST", "/api/messages", { topic, body, meta });
   return res.message ?? res;
+}
+
+async function numbered(text = ""): Promise<Post> {
+  const seq = Number(text.replace("#", ""));
+  if (!seq) throw new Error("which number?");
+  const found = (await read({ since: seq - 1, limit: 1 })).items.find((p) => p.seq === seq);
+  if (!found) throw new Error(`there is no #${seq}`);
+  return found;
 }
 
 export const firstLine = (body: string) => body.trim().split("\n")[0].slice(0, 300);
@@ -87,19 +95,18 @@ async function main(argv: string[]) {
     const { items } = await read({ topic, recursive: 1, limit: flags.limit ?? 20, ...range });
     console.log(items.map((p) => show(p, Boolean(flags.short))).join("\n") || "nothing there");
   } else if (command === "show") {
-    const seq = Number((words[0] ?? "").replace("#", ""));
-    if (!seq) throw new Error("which number?");
-    const found = (await read({ since: seq - 1, limit: 1 })).items.find((p) => p.seq === seq);
-    if (!found) throw new Error(`there is no #${seq}`);
-    console.log(show(found, false));
+    console.log(show(await numbered(words[0]), false));
   } else if (command === "post") {
     if (words.length > 2) throw new Error("the text has to be one argument, in quotes");
-    const topic = words.length === 2 ? words[0] : thread;
+    const answers = flags.reply ? await numbered(flags.reply) : undefined;
+    const topic = words.length === 2 ? words[0] : (answers?.topic ?? thread);
     let text = words.at(-1);
     if (!topic || !text) throw new Error("post needs a topic and a text");
+    // Someone waiting for an answer looks where they asked.
+    if (answers && answers.topic !== topic) throw new Error(`#${answers.seq} is in ${answers.topic}, not ${topic}`);
     if (text === "-") text = await Bun.stdin.text();
     if (!text.trim()) throw new Error("the text is empty");
-    const p = await post(topic, text, process.env.CHIRP_NAME, Number(flags.reply) || undefined);
+    const p = await post(topic, text, process.env.CHIRP_NAME, answers?.seq);
     console.log(`posted #${p.seq} in ${topic}`);
   } else {
     console.log(USAGE);

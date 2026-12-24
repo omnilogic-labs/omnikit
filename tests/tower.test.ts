@@ -216,6 +216,8 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     await w.run("chirp", "post", "@tower", "what next?");
     const paged = await wait((m) => m.params?.content?.startsWith("#4"));
     expect(paged.params.content).toBe("#4 claude in @tower: what next?");
+    expect(await tool("chirp", "post", "tower", "the lamp", "--reply", "4")).toContain("#4 is in @tower, not tower");
+    expect(await tool("chirp", "post", "the lamp", "--reply", "#4")).toBe("posted #5 in @tower");
     p.kill();
   });
 
