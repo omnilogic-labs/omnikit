@@ -10,23 +10,19 @@
 # (`screenshot [selector] [path]`, for one), and the CLI accepts an unrecognized
 # flag as a positional rather than rejecting it. So `screenshot --full-page`
 # writes an image to a file literally named `--full-page` in the working
-# directory and reports success. Agents then repeat the guess forever, because
-# nothing ever tells them it was wrong. Observed filenames in the wild:
-# `--full-page`, `--format`, `--screenshot-format`, `--ref`, `-s`.
+# directory and reports success.
 #
 # The guard below rejects flag-shaped arguments the CLI's own help does not
 # document, so a mistyped flag becomes a loud error instead of a stray file.
 # It derives the valid set from `--help` at runtime, so it needs no maintenance
-# as the CLI changes, and it fails OPEN on anything it cannot determine: a
-# guard that blocks real work is worse than the litter it prevents.
+# as the CLI changes, and it lets through anything it cannot determine.
 #
 # Escape hatch: AGENT_BROWSER_SKIP_FLAG_CHECK=1
 #
-# It also keeps every browser headless. The owner forbids visible browser
-# windows, so this wrapper (the one launch point for logic-browser and the
-# agent-browser link) refuses --headed, drops AGENT_BROWSER_HEADED, and passes
-# `--headed false` first so a "headed": true in any agent-browser config file
-# loses too. There is no escape hatch.
+# It also keeps every browser headless, so agents never open windows on the
+# screen of whoever is using the machine. It refuses --headed, drops
+# AGENT_BROWSER_HEADED, and passes `--headed false` first so a "headed": true in
+# any agent-browser config file loses too. There is no escape hatch.
 #
 # And it adds one command of its own, `fill-env <ref> <env-file> <KEY>`: fill a
 # field with KEY's value from a dotenv-style file. Agents used to build
@@ -140,7 +136,7 @@ _help_flags() {
   # (`skills get <name> --full`, `state clear [--all]`, `state clean
   # --older-than`), and in the Examples block only (`plugin run ... --payload`).
   # Without this the guard rejects documented commands, including the
-  # `skills get core --full` that our own SKILL.md tells agents to run.
+  # `skills get core --full`.
   #
   # Long-only, and scoped to subcommand help, for two separate reasons:
   #   - Short flags stay restricted to definition lines, so a bare `-s` in prose
@@ -243,23 +239,10 @@ _flag_guard() {
   [ "${#bad[@]}" -eq 0 ] && return 0
 
   {
-    echo "logic-browser: unknown flag for '$sub': ${bad[*]}"
-    echo
-    echo "Refusing to run. This CLI takes bare positionals on several subcommands"
-    echo "(e.g. 'screenshot [selector] [path]'), so an unrecognized flag would be"
-    echo "silently accepted as a positional, writing a file named '${bad[0]}' into"
-    echo "$PWD and reporting success."
-    echo
-    echo "Valid flags for '$sub':"
-    printf '%s\n' "$sub_flags" | sed '/^$/d' | sed 's/^/  /'
-    echo "Global:"
-    printf '%s\n' "$root_flags" | sed '/^$/d' | sed 's/^/  /'
-    echo
-    echo "Common mix-ups: --full (not --full-page) · --screenshot-format (not"
-    echo "--format) · -s and --ref belong to other subcommands, not screenshot."
-    echo "To write a screenshot somewhere specific, pass the path positionally:"
-    echo "  logic-browser screenshot ./shot.png"
-    echo "Set AGENT_BROWSER_SKIP_FLAG_CHECK=1 to bypass this check."
+    echo "logic-browser: '$sub' has no flag ${bad[*]}. The CLI would take it as a file name or selector and report success."
+    echo "Flags for '$sub':" $sub_flags
+    echo "Global flags:" $root_flags
+    echo "AGENT_BROWSER_SKIP_FLAG_CHECK=1 turns this check off."
   } >&2
   exit 2
 }
@@ -374,8 +357,7 @@ for _a in "$@"; do
   [ "$_a" = "--" ] && break
   case "$_a" in
     --headed | --headed=*)
-      echo "logic-browser: --headed is refused. Browsers are always headless; the owner forbids visible browser windows." >&2
-      echo "For WebGL use: AGENT_BROWSER_ARGS=\"--ignore-gpu-blocklist,--use-angle=swiftshader,--enable-unsafe-swiftshader\" (exported for every call)" >&2
+      echo "logic-browser: --headed is refused, so no window opens on someone's screen." >&2
       exit 2
       ;;
   esac
