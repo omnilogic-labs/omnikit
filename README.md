@@ -1,99 +1,38 @@
 # Omnikit
 
-A hookless Claude Code plugin marketplace that also installs its skills, agents, and `logic-delegate` CLI for Codex, Antigravity (`agy`), and GitHub Copilot CLI (`copilot`). By [Omnilogic Labs](https://github.com/omnilogic-labs).
+Command-line tools for coding agents. Claude Code, Codex, Antigravity (`agy`) and GitHub Copilot CLI all read the same folder for each tool, `plugins/logic-fm/skills/<name>`: a short note in `SKILL.md`, with any scripts beside it. The commands that go on `PATH` are in `plugins/logic-fm/bin`.
 
-## Skills
-
-One plugin, `logic-fm` (shown as `logic.fm`), carries every skill and agent (`logic-fm:<name>` in Claude Code):
-
-- `apollo`: Apollo.io people and company search and enrichment, with explicit credit awareness
-- `artistic-vision`: Gemini image generation and editing, Sharp local processing
-- `bughunt`: dispatch `bughunter` agents that find, fix, and retest bugs in their own worktrees
-- `coordinator`: lightweight parallel build coordination using vertical slices, 4-field briefs, GitHub Issues/Project board tracking, tiered testing, two-step visual review, and `logic-delegate` (see [the repo migration guide](src/skills/coordinator/references/migration.md) when updating older repos)
-- `logic-browser`: drive Vercel's [agent-browser](https://github.com/vercel-labs/agent-browser) CLI through the `logic-browser` guard wrapper
-- `onepassword`: read secrets through the `op` CLI
-- `plain-writing`: write prose a reader understands on the first pass
-- `primer`: turn a product idea into a build brief and task files
-- `questionnaire`: turn a JSON list of decisions into a self-contained browser page
-- `render`: Render.com blueprints, SSH, and REST API
-- `worktrees`: manage parallel git worktrees with `logic-wt` (or a repo's configured worktree wrapper)
-
-Agents: `planner`, `implementer`, `reviewer`, `browser-buddy`, and `bughunter`.
-
-> Note: `omsg` and runtime tool-call hooks were removed while cross-platform agent messaging is redesigned (`docs/redesign-messaging.md`).
-
-### Kits
-
-A kit is a smaller plugin built from the same sources:
-
-- `essentials` (plugin `logic-fm-essentials`): holds `plain-writing`, `artistic-vision`, `logic-browser`, and the `browser-buddy` agent, with no coordinator or CLI wrappers other than `logic-browser`.
+- `apollo`: find people and companies in Apollo.io. Spends credits.
+- `artistic-vision`: the `art` command, for making, editing and processing images. Some commands call Gemini and cost money.
+- `logic-browser`: drive a headless Chrome. It can fill in a password without printing it.
+- `logic-delegate`: run Claude, Codex, Antigravity or Copilot on a written brief, here or over SSH.
+- `onepassword`: read secrets from 1Password into a file or a variable.
+- `questionnaire`: turn a list of decisions into a page Mike can answer.
+- `render`: the Render.com API, and SSH into services there.
+- `worktrees`: the `logic-wt` command, for making, landing and removing git worktrees.
 
 ## Install
 
-Clone, preview, then install. The installer is safe to re-run, installs zero runtime hooks, and removes any stale `omsg` hooks left from older versions.
+You need [bun](https://bun.sh), and `jq` for some of the scripts.
 
 ```bash
 git clone https://github.com/omnilogic-labs/omnikit.git
 cd omnikit
-bash install.sh --dry-run
 bash install.sh
+logic-browser install # downloads Chrome
 ```
 
-| Tool               | How it installs                                                                                     |
-| ------------------ | --------------------------------------------------------------------------------------------------- |
-| Claude Code        | `logic-fm@omnikit` plugin from this clone's `omnikit` marketplace                                   |
-| Codex CLI          | skill links in `~/.agents/skills`, agent links in `~/.codex/agents`, into `dist/codex`              |
-| Antigravity CLI    | skill links in `~/.gemini/config/skills`, agent links in `~/.gemini/config/agents`, into `dist/agy` |
-| GitHub Copilot CLI | skill links in `~/.copilot/skills`, agent links in `~/.copilot/agents`, into `dist/copilot`         |
+`install.sh` installs the Claude Code plugin and links the skills and commands into the other tools it finds. It is safe to run again, and it removes links to things this repo no longer has.
 
-Commands linked into `~/.local/bin`: `logic-wt`, `logic-browser`, `logic-delegate`, and `logic-board` (plus `logic-delegate.cmd` and `logic-board.cmd` on Windows).
+Everything it installs points at the clone. An edit there, or a `git pull`, reaches every agent on the machine: the commands at once, the notes when a session starts. Run `install.sh` again after adding, renaming or removing a skill or command.
 
-Flags: `--claude`, `--agents`/`--codex`, `--agy`, `--copilot`, `--kit essentials`, `--browser` (install Chrome for `logic-browser`), `--force`, `--check`, `--dry-run`. Run `install.sh` from the main checkout, never a worktree. On Windows, run from **Git Bash** with Developer Mode enabled (for real symlinks) and `bun` + `jq` on `PATH`.
+On Windows, run it from Git Bash with Developer Mode on, which lets it make real links. The scripts themselves also need Git Bash: started straight from PowerShell, one without a `.cmd` opens an "Open with" dialog and hangs.
 
-## Cross-agent delegation (`logic-delegate`)
-
-`logic-delegate` is a repo-agnostic CLI for running headless tasks or heavy-plan -> light-execute loops across Claude, Codex, Antigravity, and GitHub Copilot CLI inside any worktree (or remotely over `--ssh`), saving brief/plan/logs inside `.git/logic-delegate/` so working trees stay clean:
-
-```bash
-# Plan read-only on deep tier, then execute on fast tier inside a worktree
-logic-delegate --engine claude --worktree /path/to/lane --brief-file brief.md
-logic-delegate --engine codex --worktree /path/to/lane --brief-file brief.md
-logic-delegate --engine copilot --worktree /path/to/lane --brief-file brief.md
-
-# Single-loop direct execution (for visual checks or Antigravity sessions)
-logic-delegate --engine agy --mode direct --worktree /path/to/lane --brief-file brief.md
-
-# Read-only cross-engine review
-logic-delegate --engine copilot --read-only --worktree /path/to/lane --brief-file review.md
-
-# Stream a local brief over batch-mode SSH to run on another workstation
-logic-delegate --ssh user@host --engine codex --worktree /remote/lane --brief-file brief.md
-```
-
-`--read-only` runs direct mode without write permissions across all engines (avoiding Copilot's `--mode plan` plan-authoring stop during reviews).
-
-Repositories can override default planner/executor models per engine in `.agents/coordinator.md`, or flags (`--planner-model`, `--planner-effort`, `--executor-model`, `--executor-effort`) can override them per call.
-
-## Verify
-
-```bash
-bun run verify       # check installation and loaded plugin/links (disposable profile in worktrees)
-bun run verify:ask   # also send one prompt to claude, codex, agy, and copilot
-```
-
-## Development
+## Tests
 
 ```bash
 bun install
-bun run build         # regenerate plugins/, skills/, and dist/ from src/ and hosts.ts
-bun run build:check   # fail if committed generated outputs differ from src/
-bun run budget        # enforce token, line-count, dash, and portable-syntax limits
-bun test              # run build, delegation, installer, and tool tests
-bun run check         # prettier check + strict claude plugin validation
+bun test tests
 ```
 
-Source lives in `src/`, compiler tables in `scripts/build/hosts.ts`, `os.ts`, and `kits.ts`, and the delegation runner in `plugins/logic-fm/lib/delegate.ts`. Never hand-edit generated trees (`plugins/logic-fm/{skills,agents,generated}`, `plugins/logic-fm-essentials/{skills,agents,bin}`, root `skills/`, or `dist/`).
-
-## License
-
-[MIT](LICENSE) - Omnilogic Labs
+They use no credits and need no keys.

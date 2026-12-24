@@ -1,8 +1,8 @@
 {
   "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "omnikit",
-  "version": "3.0.0",
-  "description": "logic.fm agent skills for Claude Code, Codex, Antigravity (agy), and GitHub Copilot CLI (copilot).",
+  "version": "4.0.0",
+  "description": "Tools for coding agents, each with a short note.",
   "owner": {
     "name": "Omnilogic Labs",
     "url": "https://github.com/omnilogic-labs"
@@ -11,40 +11,15 @@
     {
       "name": "logic-fm",
       "displayName": "logic.fm",
-      "description": "logic.fm skills and agents for coordinated builds, browsing, images, secrets, hosting, and writing.",
+      "description": "Tools for images, the browser, 1Password, Apollo, Render, worktrees, questionnaires and running other agents.",
       "source": "./plugins/logic-fm",
       "category": "development",
-      "version": "3.0.0",
+      "version": "4.0.0",
       "author": {
         "name": "Omnilogic Labs",
         "url": "https://github.com/omnilogic-labs"
       },
-      "homepage": "https://github.com/omnilogic-labs/omnikit/tree/main/plugins/logic-fm",
-      "keywords": [
-        "browser",
-        "automation",
-        "image",
-        "gemini",
-        "1password",
-        "render",
-        "apollo",
-        "writing",
-        "primer"
-      ]
-    },
-    {
-      "name": "logic-fm-essentials",
-      "displayName": "logic.fm essentials",
-      "description": "A small logic.fm kit for people who are not developers: plain writing, images, and a real browser.",
-      "source": "./plugins/logic-fm-essentials",
-      "category": "productivity",
-      "version": "3.0.0",
-      "author": {
-        "name": "Omnilogic Labs",
-        "url": "https://github.com/omnilogic-labs"
-      },
-      "homepage": "https://github.com/omnilogic-labs/omnikit/tree/main/plugins/logic-fm-essentials",
-      "keywords": ["browser", "image", "gemini", "writing"]
+      "homepage": "https://github.com/omnilogic-labs/omnikit"
     }
   ]
 }

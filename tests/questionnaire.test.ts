@@ -6,9 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Window } from "happy-dom";
 
-import { build, render, validate } from "../src/skills/questionnaire/lib/build.mjs";
+import { build, render, validate } from "../plugins/logic-fm/skills/questionnaire/lib/build.mjs";
 
-const SKILL = join(import.meta.dir, "../src/skills/questionnaire");
+const SKILL = join(import.meta.dir, "../plugins/logic-fm/skills/questionnaire");
 const SAMPLE = join(SKILL, "examples/sample.json");
 const sample = () => JSON.parse(readFileSync(SAMPLE, "utf8"));
 

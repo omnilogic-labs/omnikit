@@ -12,8 +12,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import sharp from "sharp";
-import { readEditRequest } from "../src/skills/artistic-vision/scripts/edit-request";
-import { maskBaseDimensions, readHardMask } from "../src/skills/artistic-vision/scripts/mask";
+import { readEditRequest } from "../plugins/logic-fm/skills/artistic-vision/scripts/edit-request";
+import { maskBaseDimensions, readHardMask } from "../plugins/logic-fm/skills/artistic-vision/scripts/mask";
 import {
   countWhitePixels,
   decodeMaskPngToBinary,
@@ -21,15 +21,15 @@ import {
   encodeBinaryMaskPng,
   thresholdToBinary,
   unionBinaryMasks,
-} from "../src/skills/artistic-vision/scripts/mask-codec";
+} from "../plugins/logic-fm/skills/artistic-vision/scripts/mask-codec";
 import {
   defaultOutputPaths,
   regionMaskPath,
   startMaskUiServer,
   type MaskUiServerHandle,
-} from "../src/skills/artistic-vision/scripts/mask-ui";
+} from "../plugins/logic-fm/skills/artistic-vision/scripts/mask-ui";
 
-const ENTRY = join(import.meta.dir, "../src/skills/artistic-vision/scripts/index.ts");
+const ENTRY = join(import.meta.dir, "../plugins/logic-fm/skills/artistic-vision/scripts/index.ts");
 
 const tempDirs: string[] = [];
 const handles: MaskUiServerHandle[] = [];

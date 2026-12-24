@@ -1,8 +1,8 @@
 {
   "name": "logic-fm",
   "displayName": "logic.fm",
-  "version": "3.0.0",
-  "description": "logic.fm skills, agents, and cross-agent delegation for Claude Code, Codex, Antigravity, and GitHub Copilot CLI (copilot).",
+  "version": "4.0.0",
+  "description": "Tools for images, the browser, 1Password, Apollo, Render, worktrees, questionnaires and running other agents.",
   "author": {
     "name": "Omnilogic Labs",
     "url": "https://github.com/omnilogic-labs"

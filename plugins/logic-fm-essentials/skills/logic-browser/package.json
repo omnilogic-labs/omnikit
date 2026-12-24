@@ -1,7 +1,0 @@
-{
-  "name": "logic-browser-skill",
-  "private": true,
-  "dependencies": {
-    "agent-browser": "^0.45.0"
-  }
-}

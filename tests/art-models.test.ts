@@ -5,9 +5,9 @@ import {
   IMAGE_MODELS,
   findImageModel,
   imageShapeError,
-} from "../src/skills/artistic-vision/scripts/models";
+} from "../plugins/logic-fm/skills/artistic-vision/scripts/models";
 
-const ENTRY = join(import.meta.dir, "../src/skills/artistic-vision/scripts/index.ts");
+const ENTRY = join(import.meta.dir, "../plugins/logic-fm/skills/artistic-vision/scripts/index.ts");
 
 function art(...args: string[]) {
   const r = Bun.spawnSync(["bun", ENTRY, ...args], {

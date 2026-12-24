@@ -11,17 +11,17 @@ import {
 import { tmpdir } from "os";
 import { join } from "path";
 import sharp from "sharp";
-import { readEditRequest } from "../src/skills/artistic-vision/scripts/edit-request";
+import { readEditRequest } from "../plugins/logic-fm/skills/artistic-vision/scripts/edit-request";
 import {
   readEditSession,
   withEditSession,
   writeEditSession,
-} from "../src/skills/artistic-vision/scripts/edit-session";
-import { maskBaseDimensions, readHardMask } from "../src/skills/artistic-vision/scripts/mask";
-import { writeFileAtomically } from "../src/skills/artistic-vision/scripts/files";
-import { DEFAULT_IMAGE_MODEL } from "../src/skills/artistic-vision/scripts/models";
+} from "../plugins/logic-fm/skills/artistic-vision/scripts/edit-session";
+import { maskBaseDimensions, readHardMask } from "../plugins/logic-fm/skills/artistic-vision/scripts/mask";
+import { writeFileAtomically } from "../plugins/logic-fm/skills/artistic-vision/scripts/files";
+import { DEFAULT_IMAGE_MODEL } from "../plugins/logic-fm/skills/artistic-vision/scripts/models";
 
-const ENTRY = join(import.meta.dir, "../src/skills/artistic-vision/scripts/index.ts");
+const ENTRY = join(import.meta.dir, "../plugins/logic-fm/skills/artistic-vision/scripts/index.ts");
 const directories: string[] = [];
 
 function scratch(): string {
@@ -48,7 +48,7 @@ test.skipIf(process.platform !== "win32")(
       .png()
       .toFile(image);
     const bash = join(process.env.ProgramFiles ?? "C:/Program Files", "Git/bin/bash.exe");
-    const launcher = join(import.meta.dir, "../src/skills/artistic-vision/bin/art");
+    const launcher = join(import.meta.dir, "../plugins/logic-fm/skills/artistic-vision/bin/art");
     const env = { ...process.env };
     delete env.MSYS_NO_PATHCONV;
     delete env.MSYS2_ARG_CONV_EXCL;
