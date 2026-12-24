@@ -224,6 +224,49 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     expect((await w.run("logic-tower")).text).toContain(help);
   });
 
+  test.concurrent("on a board with Tower's add-on, an agent posts under its own name until it finishes", async () => {
+    const posts: any[] = [];
+    const passes = new Map<string, string>();
+    const asked: any[] = [];
+    const server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const { pathname, searchParams: q } = new URL(req.url);
+        const token = req.headers.get("authorization")?.slice(7) ?? "";
+        const agent = token === "login" ? "tower" : passes.get(token);
+        if (!agent || req.headers.get("x-gate") !== "open: sesame") return Response.json({ error: { message: "no" } }, { status: 401 });
+        const body: any = req.method === "POST" ? await req.json() : undefined;
+        if (pathname === "/api/tower/passes") {
+          asked.push(body);
+          passes.set("pass-1", body.name);
+          return Response.json({ pass: "pass-1" });
+        }
+        if (req.method === "DELETE") return Response.json({ ended: passes.delete("pass-1") });
+        if (pathname !== (agent === "tower" ? "/api/messages" : "/api/tower/messages")) return Response.json({}, { status: 404 });
+        if (req.method === "POST") {
+          const post = { ...body, seq: posts.length + 1, agent, created_at: Date.now() };
+          posts.push(post);
+          return Response.json(post);
+        }
+        return Response.json({ items: posts.filter((p) => p.seq > Number(q.get("since") ?? 0)), cursor: posts.length });
+      },
+    });
+    const w = workspace({ logins: { tower: "tower", claude: "tower" } });
+    const chirp = join(w.dir, ".config/chirp");
+    writeFileSync(join(chirp, "gate"), "X-Gate: open: sesame\n");
+    writeFileSync(join(chirp, "config.json"), JSON.stringify({ headers: "~/.config/chirp/gate" }));
+    mkdirSync(join(chirp, "tower"));
+    writeFileSync(join(chirp, "tower/login.json"), JSON.stringify({ board: `http://localhost:${server.port}`, access: "login", refresh: "r" }));
+
+    expect((await w.send("good-1")).text).toContain("claude is on good-1");
+    await w.until("good-1", "ready");
+    expect(asked).toEqual([{ name: "demo-good-1", topic: "demo", reads: "demo" }]);
+    expect(posts.map((p) => [p.agent, p.topic, p.body])).toEqual([["demo-good-1", "demo/good-1", "done: made it"]]);
+    expect(passes.size).toBe(0);
+    expect(readFileSync(join(w.dir, "state/demo/runs/good-1.log"), "utf8")).not.toContain("pass-1");
+    server.stop(true);
+  });
+
   test("the texts carry what was decided, and Tower's says nothing about using gh", () => {
     const { settings } = workspace();
     const s = load(settings);

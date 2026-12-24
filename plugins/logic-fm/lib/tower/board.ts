@@ -17,15 +17,32 @@ const configDir = () => process.env.CHIRP_CONFIG_DIR ?? path(homedir(), ".config
 const loginDir = (name: string) => path(configDir(), name);
 const loginFile = (name: string) => path(loginDir(name), "login.json");
 
-/**
- * A command that makes the calls instead of this file, from "command" in config.json. For a board
- * that something else already signs in to. {login} is replaced. It gets METHOD, PATH and, when there
- * is a body, a - and the body on standard input. It prints the answer, and fails if the board did.
- */
-function helper(name: string): string[] | undefined {
+/** This machine's own arrangements, in config.json. All of it is optional. */
+interface Config {
+  /**
+   * A command that makes the calls instead of this file, for a board that something else already
+   * signs in to. {login} is replaced. It gets METHOD, PATH and, when there is a body, a - and the
+   * body on standard input. It prints the answer, and fails if the board did.
+   */
+  command?: string[];
+  /** The board's address, which a command keeps to itself. Agents' passes need it. */
+  board?: string;
+  /** A file of headers, one a line, for a board behind something that wants its own. */
+  headers?: string;
+}
+
+const config = (): Config => {
   const file = path(configDir(), "config.json");
-  if (!existsSync(file)) return;
-  return JSON.parse(readFileSync(file, "utf8")).command?.map((a: string) => a.replaceAll("{login}", name));
+  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+};
+
+const helper = (name: string) => config().command?.map((a) => a.replaceAll("{login}", name));
+
+function extraHeaders(): Record<string, string> {
+  const file = config().headers;
+  if (!file) return {};
+  const lines = readFileSync(file.replace(/^~(?=\/)/, homedir()), "utf8").split("\n").filter((l) => l.includes(":"));
+  return Object.fromEntries(lines.map((l) => [l.slice(0, l.indexOf(":")).trim(), l.slice(l.indexOf(":") + 1).trim()]));
 }
 
 function load(name: string): Login {
@@ -44,14 +61,14 @@ function save(name: string, l: Login) {
 }
 
 async function request(board: string, method: string, at: string, opts: { body?: unknown; access?: string; key?: string; timeout?: number } = {}) {
-  const headers: Record<string, string> = { "User-Agent": "chirp-cli" };
+  const headers: Record<string, string> = { ...extraHeaders(), "User-Agent": "chirp-cli" };
   if (opts.access) headers.Authorization = `Bearer ${opts.access}`;
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
   if (opts.key) headers["Idempotency-Key"] = opts.key;
   const res = await fetch(board + at, {
     method,
     headers,
-    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+    body: opts.body === undefined || typeof opts.body === "string" ? opts.body : JSON.stringify(opts.body),
     // A login is for the board it was made on, and shouldn't follow a redirect somewhere else.
     redirect: "error",
     signal: AbortSignal.timeout(opts.timeout ?? 30_000),
@@ -63,7 +80,7 @@ async function request(board: string, method: string, at: string, opts: { body?:
   try {
     json = JSON.parse(text);
   } catch {}
-  return { status: res.status, json, error: json?.error?.message ?? `${board} answered ${res.status}` };
+  return { status: res.status, text, json, error: json?.error?.message ?? `${board} answered ${res.status}` };
 }
 
 /** Gets a new pair of tokens. Using an old pair twice ends the login, so only one process does this at a time. */
@@ -81,29 +98,65 @@ function renew(name: string, stale: string): Promise<Login> {
   });
 }
 
-/** Calls the board as one of this machine's logins. */
-export async function call<T>(name: string, method: string, at: string, body?: unknown): Promise<T> {
+/** Calls the board as one of this machine's logins, and returns the answer as it came. A text body goes as it is. */
+export async function raw(name: string, method: string, at: string, body?: unknown, timeout?: number): Promise<string> {
   const command = helper(name);
   if (command) {
     const cmd = [...command, method, at, ...(body === undefined ? [] : ["-"])];
-    const { out, err, code } = await output(cmd, { stdin: body === undefined ? undefined : JSON.stringify(body) });
+    const stdin = body === undefined || typeof body === "string" ? body : JSON.stringify(body);
+    const { out, err, code } = await output(cmd, { stdin, timeout });
     if (code !== 0) throw new Error((out.trim() || err.trim()).slice(0, 500) || `${command[0]} failed`);
-    return JSON.parse(out);
+    // A command ends what it prints with a newline of its own.
+    return out.replace(/\n$/, "");
   }
   let l = load(name);
   const key = method === "GET" ? undefined : crypto.randomUUID();
-  let res = await request(l.board, method, at, { body, access: l.access, key });
+  let res = await request(l.board, method, at, { body, access: l.access, key, timeout });
   if (res.status === 401 && res.json?.error?.code === "token_expired") {
     l = await renew(name, l.access);
-    res = await request(l.board, method, at, { body, access: l.access, key });
+    res = await request(l.board, method, at, { body, access: l.access, key, timeout });
   }
+  if (res.status >= 400) throw new Error(res.error);
+  return res.text;
+}
+
+/** Calls the board as one of this machine's logins, or with the pass this process was started with. */
+export async function call<T>(name: string, method: string, at: string, body?: unknown): Promise<T> {
+  const { CHIRP_PASS, CHIRP_BOARD } = process.env;
+  if (CHIRP_PASS && CHIRP_BOARD) return withPass(CHIRP_BOARD, CHIRP_PASS, method, at, body);
+  return JSON.parse(await raw(name, method, at, body));
+}
+
+async function withPass<T>(board: string, pass: string, method: string, at: string, body?: unknown): Promise<T> {
+  const key = method === "GET" ? undefined : crypto.randomUUID();
+  const res = await request(board, method, at.replace(/^\/api\/messages/, "/api/tower/messages"), { body, access: pass, key });
   if (res.status >= 400) throw new Error(res.error);
   return res.json;
 }
 
+export interface Pass {
+  board: string;
+  pass: string;
+}
+
+/**
+ * Asks the board for a pass, so that an agent can post under a name of its own. Throws on a board
+ * without Tower's add-on, or one that doesn't let it answer.
+ */
+export async function issue(login: string, name: string, topic: string): Promise<Pass> {
+  const board = helper(login) ? config().board : load(login).board;
+  if (!board) throw new Error(`${path(configDir(), "config.json")} doesn't say where the board is`);
+  // What an agent has to read can be anywhere in its project, which is the first part of its topic.
+  const { pass } = JSON.parse(await raw(login, "POST", "/api/tower/passes", { name, topic, reads: topic.split("/")[0] }));
+  await withPass(board, pass, "GET", "/api/messages?limit=1&newest=1");
+  return { board, pass };
+}
+
+export const endPass = (login: string, name: string) => raw(login, "DELETE", `/api/tower/passes/${encodeURIComponent(name)}`);
+
 export const where = (name: string) => {
   const command = helper(name);
-  return command ? `the board that ${command[0]} uses` : load(name).board;
+  return command ? (config().board ?? `the board that ${command[0]} uses`) : load(name).board;
 };
 
 /** Signs in to a board. Its owner approves in the browser. */

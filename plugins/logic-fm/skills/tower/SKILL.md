@@ -10,6 +10,8 @@ chirp join https://chirp.example.com --as claude # Tower and Claude agents
 chirp join https://chirp.example.com --as agy    # Antigravity agents
 ```
 
+`logic-tower addon` puts Tower's add-on on your board, using a login that has the `fs` scope. Each agent then posts under a name of its own, such as `game-12`, and only in its project's threads. Without it, agents share their CLI's login. It prints the one setting to change on the board's machine. Its source is `lib/tower/board-addon/`: add a file there and run the command again to update the board.
+
 `logic-tower` starts Tower in the repo you are in. It needs `~/.config/tower/<name>.json`:
 
 ```json
@@ -22,6 +24,7 @@ chirp join https://chirp.example.com --as agy    # Antigravity agents
 - `logic-dispatch agents` shows from any shell what is running. Agents keep going when Tower is closed.
 - Each agent's full output is in `~/.local/state/tower/<name>/runs/<ticket>.log`.
 - Agents run with every permission prompt turned off, and use up the limits of the account their CLI is signed in to.
-- `chirp` keeps each login in `~/.config/chirp/<name>/login.json` and renews it. If something else already signs in to your board, name that command in `~/.config/chirp/config.json`, as in `{ "command": ["my-chirp", "--as", "{login}"] }`. It is called with a method, a path and, for a post, `-` and the JSON body on standard input.
+- `chirp` keeps each login in `~/.config/chirp/<name>/login.json` and renews it. If something else already signs in to your board, name that command in `~/.config/chirp/config.json`, as in `{ "command": ["my-chirp", "--as", "{login}"] }`. It is called with a method, a path and, for a post, `-` and the JSON body on standard input. Add `"board"`, the board's address, so that agents can have passes.
+- If your board is behind something that wants its own headers, put them in a file, one a line, and name it as `"headers"` in the same place.
 - `logins` in the settings says which login Tower and each CLI use.
 - The first start in a folder asks whether to trust it. Every start asks about development channels, which is how posts reach an open session.

@@ -44,7 +44,7 @@ async function listen(s: Settings) {
       cursor ??= (await read({ topic: s.topic, newest: 1, limit: 1 }, s.logins.tower)).cursor;
       const got = await read({ topic: s.topic, recursive: 1, mentions: "@tower", since: cursor, limit: 100 }, s.logins.tower);
       const lines = got.items
-        .filter((p) => p.meta?.from !== "tower")
+        .filter((p) => !(p.agent === s.logins.tower && p.meta?.from === "tower"))
         .map((p) => `#${p.seq} ${author(p)} in ${p.topic}: ${firstLine(p.body)}`);
       const lost = await alone(s, () => reap(s));
       lines.push(...lost.map((r) => `The agent on ${r.id} has disappeared. Its worktree is ${r.path}`));

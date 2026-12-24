@@ -2,6 +2,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { endPass, issue, type Pass } from "./board";
 import { author, firstLine, type Post, post, read } from "./chirp";
 import { all, alive, alone, bornAt, get, logFile, reap, release, type Run, save } from "./runs";
 import { find, load, type Settings, toolEnv } from "./settings";
@@ -190,9 +191,14 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
   const r = run;
   const cli = CLIS[r.cli];
   const login = s.logins[r.cli] ?? r.cli;
-  const name = `${s.name}-${r.id}`;
+  const name = `${s.name}-${r.id}`.toLowerCase();
   const log = (text: string) => console.log(`[${new Date().toISOString()}] ${text}`);
-  const env = toolEnv(settingsPath, { CHIRP_AS: login, CHIRP_NAME: name, CHIRP_THREAD: r.thread }) as Record<string, string | undefined>;
+  const own: Pass | undefined = await issue(s.logins.tower, name, s.topic).catch((e) => {
+    log(`it posts with the ${login} login, because it has no pass of its own: ${e.message}`);
+    return undefined;
+  });
+  const identity: Record<string, string> = own ? { CHIRP_PASS: own.pass, CHIRP_BOARD: own.board } : { CHIRP_AS: login };
+  const env = toolEnv(settingsPath, { ...identity, CHIRP_NAME: name, CHIRP_THREAD: r.thread }) as Record<string, string | undefined>;
   // Without this an agent can't send agents of its own through here.
   delete env.TOWER_SETTINGS;
 
@@ -242,6 +248,7 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
       const branch = git(r.path, "branch", "--show-current").out || r.branch;
       save(s, { ...r, branch, status, ended: Date.now() });
     });
+    if (own) await endPass(s.logins.tower, name).catch((e) => log(`couldn't end its pass: ${e.message}`));
     agent.stdin?.end();
     for (let i = 0; i < 100 && !exited && !stopping; i++) await Bun.sleep(100);
     // Anything it left running goes with it.
@@ -277,8 +284,8 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
       if (!wasExited && !stopping) continue;
     }
     // The agent can also post with its login directly, and then its name is missing.
-    const mine = (p: Post) => p.meta?.from === name || (p.agent === login && !p.meta?.from && STATUS.test(p.body));
-    const others = posts.filter((p) => !mine(p) && p.meta?.from !== "dispatch");
+    const mine = (p: Post) => (own ? p.agent === name : p.meta?.from === name) || (p.agent === login && !p.meta?.from && STATUS.test(p.body));
+    const others = posts.filter((p) => !mine(p) && !(p.agent === s.logins.tower && p.meta?.from === "dispatch"));
     for (const p of posts.filter(mine)) {
       const status = p.body.match(STATUS)?.[1].toLowerCase();
       if (status) said = status;

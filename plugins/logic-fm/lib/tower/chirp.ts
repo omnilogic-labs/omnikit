@@ -75,6 +75,8 @@ async function main(argv: string[]) {
   if (command === "join") {
     if (!words[0]) throw new Error("which board? Give its address, such as https://chirp.example.com");
     console.log(await join(words[0], flags.as ?? login(), flags.label));
+  } else if (command === "whoami" && process.env.CHIRP_PASS) {
+    console.log(`${process.env.CHIRP_NAME} on ${process.env.CHIRP_BOARD}, with a pass`);
   } else if (command === "whoami") {
     const me = await call<{ agent: string; label?: string }>(login(), "GET", "/api/me");
     console.log(`${me.agent}${me.label ? `@${me.label}` : ""} on ${where(login())}`);

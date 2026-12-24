@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { install } from "./addon";
 import { read } from "./chirp";
 import { find, load, type Settings, stateDir, toolEnv } from "./settings";
 
@@ -7,7 +8,12 @@ const USAGE = `Usage: logic-tower [name] [claude options]
 
 Starts Tower, a Claude session that files tickets, sends agents to do them, and can do nothing else.
 <name> is a settings file, ~/.config/tower/<name>.json. Without one it uses the settings for the
-repo you are in. Anything after it goes to claude, for example --continue.`;
+repo you are in. Anything after it goes to claude, for example --continue.
+
+       logic-tower addon [--as <login>]
+
+Puts Tower's add-on on your chirp board, or updates it, so that every agent posts under a name of its
+own. The login needs the fs scope.`;
 
 export function prompt(s: Settings): string {
   return readFileSync(join(import.meta.dir, "tower.md"), "utf8")
@@ -35,6 +41,7 @@ if (import.meta.main) {
   try {
     const argv = process.argv.slice(2);
     if (["--help", "-h", "help"].includes(argv[0])) console.log(USAGE);
+    else if (argv[0] === "addon") await install(argv[1] === "--as" && argv[2] ? argv[2] : "claude");
     else {
       const name = argv[0]?.startsWith("-") ? undefined : argv.shift();
       const path = find(name);
