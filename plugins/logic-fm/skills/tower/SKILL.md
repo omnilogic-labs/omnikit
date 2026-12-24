@@ -18,8 +18,9 @@ chirp join https://chirp.example.com --as agy    # Antigravity agents
 { "repo": "~/code/game", "topic": "game/tickets", "owner": "Sam" }
 ```
 
-- `topic` is where its agents' threads go on chirp. It hears every post there, and every mention of `@tower`.
+- `topic` is where its agents' threads go on chirp. It hears every post there, every post on its own page, `@tower`, and every mention of `@tower`.
 - Its only tools are commands, one each: `gh`, `chirp`, `wt`, `route`, `claude`, `agy`, `land` and `agents`. `tools` in the settings swaps a command for another or, with `null`, takes it away. `lib/tower/settings.ts` has the other settings and their defaults.
+- It runs in `tmux`, so it keeps going when you close the window, and `logic-tower` brings it back. `/exit` ends it. Claude's own `/background` is turned off in it: that reopens the session without Tower's limits, and deaf to posts.
 - What Tower is told is in `lib/tower/tower.md`. What its agents are told is in `lib/tower/dispatch.ts`.
 - `logic-dispatch agents` shows from any shell what is running. Agents keep going when Tower is closed.
 - Each agent's full output is in `~/.local/state/tower/<name>/runs/<ticket>.log`.

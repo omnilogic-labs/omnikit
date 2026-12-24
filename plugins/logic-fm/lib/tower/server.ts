@@ -42,14 +42,22 @@ async function listen(s: Settings) {
   for (;;) {
     try {
       cursor ??= (await read({ topic: s.topic, newest: 1, limit: 1 }, s.logins.tower)).cursor;
-      const got = await read({ topic: s.topic, recursive: 1, mentions: "@tower", since: cursor, limit: 100 }, s.logins.tower);
-      const lines = got.items
+      const [work, page] = await Promise.all([
+        read({ topic: s.topic, recursive: 1, mentions: "@tower", since: cursor, limit: 100 }, s.logins.tower),
+        // Tower's own page, where a post doesn't need to mention it.
+        read({ topic: "@tower", recursive: 1, since: cursor, limit: 100 }, s.logins.tower),
+      ]);
+      // One can have read further than the other. What is past the nearer one comes with the next look.
+      const upTo = Math.min(work.cursor, page.cursor);
+      const posts = new Map([...work.items, ...page.items].filter((p) => p.seq <= upTo).map((p) => [p.seq, p]));
+      const lines = [...posts.values()]
+        .sort((a, b) => a.seq - b.seq)
         .filter((p) => !(p.agent === s.logins.tower && p.meta?.from === "tower"))
         .map((p) => `#${p.seq} ${author(p)} in ${p.topic}: ${firstLine(p.body)}`);
       const lost = await alone(s, () => reap(s));
       lines.push(...lost.map((r) => `The agent on ${r.id} has disappeared. Its worktree is ${r.path}`));
       if (lines.length) push(lines.join("\n"));
-      cursor = Math.max(cursor, got.cursor);
+      cursor = Math.max(cursor, upTo);
       writeFileSync(file, `${cursor}`);
     } catch (e) {
       console.error(`tower: ${(e as Error).message}`);
@@ -59,7 +67,13 @@ async function listen(s: Settings) {
 }
 
 if (import.meta.main) {
-  const path = process.argv[2];
+  // Only logic-tower sets this. A session that Claude has reopened on its own has lost the rest of what logic-tower gave it:
+  // it doesn't hear posts, and its tools aren't limited. So it gets nothing from here, and takes no posts from the real one.
+  const path = process.env.TOWER_SETTINGS;
+  if (!path) {
+    console.error("Start Tower with logic-tower.");
+    process.exit(1);
+  }
   const s = load(path);
   createInterface({ input: process.stdin })
     .on("line", async (line) => {

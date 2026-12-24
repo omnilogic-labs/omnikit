@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { landText, taskText } from "../plugins/logic-fm/lib/tower/dispatch";
-import { command, prompt } from "../plugins/logic-fm/lib/tower/launch";
+import { command, kept, prompt } from "../plugins/logic-fm/lib/tower/launch";
 import type { Run } from "../plugins/logic-fm/lib/tower/runs";
 import { load } from "../plugins/logic-fm/lib/tower/settings";
 
@@ -174,7 +174,7 @@ describe.skipIf(process.platform === "win32")("tower", () => {
 
   test.concurrent("the tool server runs one program per tool, without a shell, and passes posts on", async () => {
     const w = workspace({ tools: { gh: { run: ["printf", "%s|"], about: "Tickets." }, agy: null, big: { run: ["seq", "9999"], about: "Big." } } });
-    const p = Bun.spawn(["bun", join(BIN, "../lib/tower/server.ts"), w.settings], { cwd: w.repo, env: w.env, stdin: "pipe", stdout: "pipe" });
+    const p = Bun.spawn(["bun", join(BIN, "../lib/tower/server.ts")], { cwd: w.repo, env: w.env, stdin: "pipe", stdout: "pipe" });
     const seen: any[] = [];
     (async () => {
       let rest = "";
@@ -213,6 +213,9 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     await w.run("chirp", "post", "elsewhere", "@tower look at this");
     const mentioned = await wait((m) => m.params?.content?.startsWith("#3"));
     expect(mentioned.params.content).toBe("#3 claude in elsewhere: @tower look at this");
+    await w.run("chirp", "post", "@tower", "what next?");
+    const paged = await wait((m) => m.params?.content?.startsWith("#4"));
+    expect(paged.params.content).toBe("#4 claude in @tower: what next?");
     p.kill();
   });
 
@@ -276,8 +279,15 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     expect(landText(s, run, [run])).toContain("Test the combined result once");
     expect(prompt(s)).toContain("until 3 are ready");
     expect(prompt(s)).not.toMatch(/\{|gh (issue|project)|--/);
-    const cmd = command(s, settings, ["--continue"]);
+    const cmd = command(s, ["--continue"]);
     expect(JSON.parse(cmd[cmd.indexOf("--agents") + 1]).tower.tools).toEqual(["mcp__tower__*"]);
     expect(cmd.at(-1)).toBe("--continue");
+    expect(kept(s, settings, ["--continue"]).join(" ")).toContain(`--here ${settings} --continue ;`);
+  });
+
+  test("a session logic-tower didn't start gets no tools and takes no posts", () => {
+    const { TOWER_SETTINGS, ...env } = workspace().env;
+    const r = Bun.spawnSync(["bun", join(BIN, "../lib/tower/server.ts"), TOWER_SETTINGS], { env, stdin: "ignore", stderr: "pipe" });
+    expect([r.exitCode, r.stderr.toString().trim()]).toEqual([1, "Start Tower with logic-tower."]);
   });
 });
