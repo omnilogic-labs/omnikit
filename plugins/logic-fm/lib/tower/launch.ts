@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { install } from "./addon";
 import { read } from "./chirp";
-import { find, load, type Settings, stateDir, toolEnv } from "./settings";
+import { find, guide, load, type Settings, stateDir, toolEnv } from "./settings";
 
 const USAGE = `Usage: logic-tower [name] [claude options]
 
@@ -19,10 +19,11 @@ Puts Tower's add-on on your chirp board, or updates it, so that every agent post
 own. The login needs the fs scope.`;
 
 export function prompt(s: Settings): string {
-  return readFileSync(join(import.meta.dir, "tower.md"), "utf8")
+  const text = readFileSync(join(import.meta.dir, "tower.md"), "utf8")
     .replaceAll("{owner}", s.owner)
     .replaceAll("{min}", `${s.land.min}`)
     .replaceAll("{max}", `${s.land.max}`);
+  return `${text}\n${guide(s).tower}`.trim();
 }
 
 export function command(s: Settings, options: string[]): string[] {

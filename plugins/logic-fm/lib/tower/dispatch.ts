@@ -5,7 +5,7 @@ import { createInterface } from "node:readline";
 import { endPass, issue, type Pass } from "./board";
 import { author, firstLine, type Post, post, read } from "./chirp";
 import { all, alive, alone, bornAt, get, logFile, reap, release, type Run, save } from "./runs";
-import { find, load, type Settings, toolEnv } from "./settings";
+import { find, guide, load, type Settings, toolEnv } from "./settings";
 
 /** How each CLI is started so that it keeps listening on stdin, and which events show it at work (false) or done with a turn (true). */
 const CLIS: Record<string, { cmd: (options: string[]) => string[]; message: (text: string) => object; over: (e: any) => boolean | undefined }> = {
@@ -76,6 +76,12 @@ function checkWorktree(s: Settings, given: string): { path: string; branch: stri
   return { path, branch };
 }
 
+/** What this repo wants every agent to know. */
+function forAll(s: Settings): string {
+  const { agents } = guide(s);
+  return agents && `\n\n${agents}`;
+}
+
 export function taskText(s: Settings, r: Run): string {
   const show = s.ticket.map((a) => a.replaceAll("{ticket}", r.id)).join(" ");
   return `Do ticket ${r.id}. \`${show}\` prints it.
@@ -90,7 +96,7 @@ Begin a post with one of these, and make its first line say the main thing, beca
 - stuck: you can't go on, and why. This ends your work here
 - done: what changed, or the answer if the ticket asks a question. This ends your work here
 
-If you changed anything, commit and push your branch before you post done:. Leave it as it is: don't rebase it onto ${s.main}, merge ${s.main} into it or test it again against ${s.main}. It will be merged together with other finished branches, and the result is tested once, then.`;
+If you changed anything, commit and push your branch before you post done:. Leave it as it is: don't rebase it onto ${s.main}, merge ${s.main} into it or test it again against ${s.main}. It will be merged together with other finished branches, and the result is tested once, then.${forAll(s)}`;
 }
 
 export function landText(s: Settings, r: Run, finished: Run[]): string {
@@ -107,7 +113,7 @@ Begin a post with one of these, and make its first line say the main thing, beca
 - working: something worth knowing along the way
 - question: something only they can answer. Then end your turn, and the answer will come to you
 - stuck: you can't go on, and why. This ends your work here
-- done: which tickets landed and which didn't. This ends your work here`;
+- done: which tickets landed and which didn't. This ends your work here${forAll(s)}`;
 }
 
 async function start(s: Settings, settingsPath: string, draft: Pick<Run, "id" | "kind" | "cli" | "options" | "thread" | "tickets"> & { worktree: string }) {

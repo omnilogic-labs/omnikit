@@ -30,8 +30,6 @@ export interface Settings {
     map: Record<string, string[]>;
     /** Decides when that doesn't. Gets the question on stdin. */
     ask: string[];
-    /** The list it decides by: what each model is for. */
-    models: string;
   };
   /** Each chirp login, by CLI. */
   logins: Record<string, string>;
@@ -47,7 +45,6 @@ const DEFAULTS = {
   route: {
     map: {},
     ask: ["claude", "-p", "--model", "sonnet", "--tools", "", "--strict-mcp-config", "--no-session-persistence"],
-    models: join(import.meta.dir, "models.md"),
   },
   logins: { tower: "claude", claude: "claude", agy: "agy" },
   tools: {
@@ -69,8 +66,7 @@ export function load(path: string): Settings {
   for (const key of ["repo", "topic", "owner"]) {
     if (typeof s[key] !== "string" || !s[key]) throw new Error(`${path}: "${key}" is missing`);
   }
-  const home = (path: string) => path.replace(/^~(?=\/|$)/, homedir());
-  const repo = realpathSync(home(s.repo));
+  const repo = realpathSync(s.repo.replace(/^~(?=\/|$)/, homedir()));
   return {
     ...DEFAULTS,
     ...s,
@@ -78,10 +74,26 @@ export function load(path: string): Settings {
     repo,
     lanes: { ...DEFAULTS.lanes, ...s.lanes },
     land: { ...DEFAULTS.land, ...s.land },
-    route: { ...DEFAULTS.route, ...s.route, models: s.route?.models ? home(s.route.models) : DEFAULTS.route.models },
+    route: { ...DEFAULTS.route, ...s.route },
     logins: { ...DEFAULTS.logins, ...s.logins },
     tools: { ...DEFAULTS.tools, ...s.tools },
   };
+}
+
+/**
+ * What the repo itself says, in .agents/tower.md: a part for every agent, a part on which model does what, and the rest for
+ * Tower. It is read from the main checkout each time, so a change counts as soon as it is there.
+ */
+export function guide(s: Settings): { tower: string; agents: string; models: string } {
+  const file = join(s.repo, ".agents", "tower.md");
+  const parts = existsSync(file) ? readFileSync(file, "utf8").split(/^(?=## )/m) : [];
+  const named = (part: string) => part.match(/^## +(agents|models) *$/im)?.[1].toLowerCase();
+  const text = (name?: string) =>
+    parts
+      .filter((p) => named(p) === name)
+      .map((p) => (name ? p.replace(/^.*\n?/, "") : p).trim())
+      .join("\n\n");
+  return { tower: text(), agents: text("agents"), models: text("models") || readFileSync(join(import.meta.dir, "models.md"), "utf8") };
 }
 
 /** The settings file to use: the one Tower passed down, a named one, or the one for this folder. */

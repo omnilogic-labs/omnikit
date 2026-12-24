@@ -21,7 +21,10 @@ chirp join https://chirp.example.com --as agy    # Antigravity agents
 - `topic` is where its agents' threads go on chirp. It hears every post there, every post on its own page, `@tower`, and every mention of `@tower`.
 - Its only tools are commands, one each: `gh`, `chirp`, `wt`, `route`, `claude`, `agy`, `land` and `agents`. `tools` in the settings swaps a command for another or, with `null`, takes it away. `lib/tower/settings.ts` has the other settings and their defaults.
 - It runs in `tmux`, so it keeps going when you close the window, and `logic-tower` brings it back. `/exit` ends it. Claude's own `/background` is turned off in it: that reopens the session without Tower's limits, and deaf to posts.
-- Which model gets which work is a short list, `lib/tower/models.md`. `route` gives it to Claude with the ticket, and Claude picks. To keep a list of your own, name it as `"models"` under `route` in the settings. No agent starts without a model.
+- `.agents/tower.md` in the repo is where a project has its say. It is read from the main checkout each time, so Tower can have an agent change it like any other file:
+  - what is under `## Agents` goes to every agent with its ticket
+  - what is under `## Models` says which model does what. `route` gives it to Claude with the ticket, and Claude picks one of the commands written out in it, such as `claude --model opus --effort high`. Without it the list is `lib/tower/models.md`. No agent starts without a model
+  - the rest is for Tower, which reads it when it starts
 - What Tower is told is in `lib/tower/tower.md`. What its agents are told is in `lib/tower/dispatch.ts`.
 - `logic-dispatch agents` shows from any shell what is running. Agents keep going when Tower is closed.
 - Each agent's full output is in `~/.local/state/tower/<name>/runs/<ticket>.log`.

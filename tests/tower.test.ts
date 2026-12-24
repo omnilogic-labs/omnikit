@@ -6,7 +6,7 @@ import { landText, taskText } from "../plugins/logic-fm/lib/tower/dispatch";
 import { command, kept, prompt } from "../plugins/logic-fm/lib/tower/launch";
 import { commands, parseAnswer } from "../plugins/logic-fm/lib/tower/route";
 import type { Run } from "../plugins/logic-fm/lib/tower/runs";
-import { load } from "../plugins/logic-fm/lib/tower/settings";
+import { guide, load } from "../plugins/logic-fm/lib/tower/settings";
 
 const BIN = join(import.meta.dir, "../plugins/logic-fm/bin");
 const FAKES = join(import.meta.dir, "fakes");
@@ -28,6 +28,11 @@ const sh = (cwd: string, ...cmd: string[]) => {
   const r = Bun.spawnSync(cmd, { cwd, stdout: "pipe", stderr: "pipe" });
   if (r.exitCode) throw new Error(`${cmd.join(" ")}: ${r.stderr}`);
   return r.stdout.toString().trim();
+};
+
+const says = (repo: string, text: string) => {
+  mkdirSync(join(repo, ".agents"), { recursive: true });
+  writeFileSync(join(repo, ".agents/tower.md"), text);
 };
 
 /** A repo with an origin, its settings and an empty board, apart from every other test's. */
@@ -170,9 +175,11 @@ describe.skipIf(process.platform === "win32")("tower", () => {
 
   test.concurrent("route goes by how the ticket is marked, and then by the list", async () => {
     const map = { Neon: ["agy", "--model", "neon"], Owner: [] };
-    const w = (value: string, extra = {}) => workspace({ route: { field: ["echo", value], map, models: join(tmp, "models.md"), ...extra } });
-    writeFileSync(join(tmp, "models.md"), "- `claude --model opus` for a\n- `claude --model sonnet` for b\n- `agy --model gemini` for c\n\nNot now: `neon` in `agy`");
-    const route = async (value: string, job = "#12") => (await w(value).run("logic-route", job)).text;
+    const route = async (value: string, job = "#12") => {
+      const w = workspace({ route: { field: ["echo", value], map } });
+      says(w.repo, "## Models\n- `claude --model opus` for a\n- `claude --model sonnet` for b\n- `agy --model gemini` for c\n\nNot now: `neon` in `agy`");
+      return (await w.run("logic-route", job)).text;
+    };
     expect(await route("Neon")).toStartWith("agy --model neon");
     expect(await route("Owner")).toStartWith("nobody");
     expect(await route("Mixed")).toBe("agy --model gemini\nit is about looks");
@@ -183,9 +190,19 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     expect((await silent.run("logic-route", "12")).text).toContain("`true` printed nothing");
   });
 
-  test("the list that comes with Tower has commands to pick, and none for what isn't used", () => {
-    const s = load(workspace().settings);
-    expect(commands(s, readFileSync(s.route.models, "utf8"))).toEqual(["claude --model opus --effort xhigh", "claude --model sonnet --effort medium"]);
+  test("a repo's .agents/tower.md reaches Tower, its agents and route, each with its own part", () => {
+    const { repo, settings } = workspace();
+    const s = load(settings);
+    const run = { id: "12", path: "/w", branch: "wt/x", thread: "demo/12" } as Run;
+    const plain = taskText(s, run);
+    expect(commands(s, guide(s).models)).toEqual(["claude --model opus --effort xhigh", "claude --model sonnet --effort medium"]);
+    says(repo, "# Tower\n\nThe demo is on Friday.\n\n## Agents\n\nSend a picture.\n\n## Models\n\n- `claude --model haiku` for all of it\n\n## Later\n\nMore for Tower.\n");
+    expect(taskText(s, run)).toBe(`${plain}\n\nSend a picture.`);
+    expect(landText(s, run, [run])).toEndWith("\n\nSend a picture.");
+    expect(prompt(s)).toEndWith("# Tower\n\nThe demo is on Friday.\n\n## Later\n\nMore for Tower.");
+    expect(commands(s, guide(s).models)).toEqual(["claude --model haiku"]);
+    says(repo, "# Tower\n\n## Agents\n\n## Models\n");
+    expect(taskText(s, run)).toBe(plain);
   });
 
   test.concurrent("the tool server runs one program per tool, without a shell, and passes posts on", async () => {

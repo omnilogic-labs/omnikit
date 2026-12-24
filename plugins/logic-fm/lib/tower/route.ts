@@ -1,11 +1,10 @@
-import { readFileSync } from "node:fs";
-import { find, load, output, type Settings, toolEnv } from "./settings";
+import { find, guide, load, output, type Settings, toolEnv } from "./settings";
 
 const USAGE = `Usage: route <ticket>
        route land
 
 Prints the command to start an agent with, its model and effort included, and why. Claude picks it
-from a list the owner keeps, unless the ticket is marked with something the settings already decide.
+from the list in the repo's .agents/tower.md, unless the ticket is marked with something the settings already decide.
 \`route land\` picks one for landing finished branches.`;
 
 const fill = (cmd: string[], ticket: string) => cmd.map((a) => a.replaceAll("{ticket}", ticket));
@@ -61,10 +60,10 @@ async function main(argv: string[]) {
   const ticket = landing ? { out: LANDING, err: "", code: 0 } : await output(fill(s.ticket, id), opts);
   if (ticket.code !== 0) throw new Error(ticket.err.trim().slice(0, 500));
   if (!ticket.out.trim()) throw new Error(`\`${fill(s.ticket, id).join(" ")}\` printed nothing`);
-  const list = readFileSync(s.route.models, "utf8");
+  const list = guide(s).models;
   // Only Claude lands.
   const choices = commands(s, list, landing ? "claude" : undefined);
-  if (!choices.length) throw new Error(`${s.route.models} has no command to pick`);
+  if (!choices.length) throw new Error("the list of models has no command to pick");
   const picked = await output(s.route.ask, { ...opts, stdin: question(list, choices, ticket.out.slice(0, 40_000)) });
   if (picked.code !== 0) throw new Error(`${s.route.ask[0]} failed: ${(picked.err || picked.out).trim().slice(0, 300)}`);
   const a = parseAnswer(choices, picked.out);
