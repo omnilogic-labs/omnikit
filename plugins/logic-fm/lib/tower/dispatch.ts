@@ -1,10 +1,11 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { closeSync, existsSync, openSync, readFileSync, realpathSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { call, endPass, issue, type Pass, seen } from "./board";
 import { claim, leave, page, threadsOf } from "./claims";
 import { author, firstLine, type Post, post, read } from "./chirp";
+import { startHidden } from "./hidden";
 import { all, alive, alone, askedToStop, askToStop, bornAt, forgetStop, get, logFile, reap, release, type Run, save } from "./runs";
 import { told } from "./roles";
 import { find, load, output, type Settings, toolEnv } from "./settings";
@@ -68,7 +69,7 @@ worked on before, it comes back with what it remembers.
 }
 
 function git(cwd: string, ...args: string[]): { ok: boolean; out: string } {
-  const r = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe" });
+  const r = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe", windowsHide: true });
   return { ok: r.exitCode === 0, out: (r.exitCode === 0 ? r.stdout : r.stderr).toString().trim() };
 }
 
@@ -178,6 +179,17 @@ function check(s: Settings, rest: Pick<Run, "id" | "kind" | "also" | "tickets">,
   }
 }
 
+/** Starts what looks after a run, to go on when this process and Tower have ended. */
+function background(s: Settings, run: Run, cmd: string[], env: Record<string, string>): number {
+  if (process.platform === "win32") return startHidden(cmd, run.path, env);
+  const log = openSync(logFile(s, run.id), "a");
+  const child = spawn(cmd[0], cmd.slice(1), { detached: true, stdio: ["ignore", log, log], env, cwd: run.path });
+  closeSync(log);
+  child.unref();
+  if (!child.pid) throw new Error("the agent's process didn't start");
+  return child.pid;
+}
+
 async function start(
   s: Settings,
   settingsPath: string,
@@ -211,18 +223,8 @@ async function start(
     const branches = rest.tickets?.map((id) => (get(s, id) as Run).branch);
     const run: Run = { ...rest, ...where, branches, cursor, claimed: true, status: "running", started: Date.now(), back: earlier(s, rest.id, rest.cli) };
     forgetStop(s, run.id);
-    const log = openSync(logFile(s, run.id), "a");
-    const child = spawn(process.execPath, [import.meta.path, "_run", run.id], {
-      detached: true,
-      windowsHide: true,
-      stdio: ["ignore", log, log],
-      env: toolEnv(settingsPath),
-      cwd: where.path,
-    });
-    closeSync(log);
-    child.unref();
-    if (!child.pid) throw new Error("the agent's process didn't start");
-    save(s, { ...run, pid: child.pid, born: bornAt(child.pid) });
+    const pid = background(s, run, [process.execPath, import.meta.path, "_run", run.id], toolEnv(settingsPath));
+    save(s, { ...run, pid, born: bornAt(pid) });
     for (const id of run.tickets ?? []) save(s, { ...(get(s, id) as Run), status: "landing" });
     return run;
   }).catch(async (e) => {
@@ -296,7 +298,15 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
   let last = Date.now();
   const open = (back: string[] = []) => {
     let heard = false;
-    agent = spawn(Bun.which(exe, { PATH: env.PATH }) ?? exe, [...args, ...back], { cwd: r.path, env, detached: true, windowsHide: true, stdio: ["pipe", "pipe", "inherit"] });
+    agent = spawn(Bun.which(exe, { PATH: env.PATH }) ?? exe, [...args, ...back], {
+      cwd: r.path,
+      env,
+      // Its own process group is how it is ended elsewhere. On Windows it shares this one's hidden console, which it can only do undetached and with pipes.
+      detached: process.platform !== "win32",
+      windowsHide: true,
+      stdio: ["pipe", "pipe", process.platform === "win32" ? "pipe" : "inherit"],
+    });
+    agent.stderr?.on("data", (text) => appendFileSync(logFile(s, id), text));
     agent.on("error", (e) => {
       log(`${exe} didn't start: ${e.message}`);
       exited = true;
@@ -482,6 +492,12 @@ async function main(argv: string[]) {
   const [command, ...args] = argv;
   const settingsPath = find();
   const s = load(settingsPath);
+  if (command === "_run" && process.platform === "win32") {
+    // It was started without the log as its output.
+    const write = (...text: unknown[]) => appendFileSync(logFile(s, args[0]), `${text.join(" ")}\n`);
+    console.log = write;
+    console.error = write;
+  }
   if (command === "_run") return supervise(s, settingsPath, args[0]);
   const help = !args.length || ["--help", "-h", "help"].includes(args[0]);
 
