@@ -20,7 +20,7 @@ chirp join https://chirp.example.com --as agy    # Antigravity agents
 
 - `topic` is where its agents' threads go on chirp. It hears every post there, every post on its own page, `@tower`, and every mention of `@tower`.
 - Its only tools are commands, one each: `gh`, `chirp`, `wt`, `route`, `claude`, `agy`, `land` and `agents`. `tools` in the settings swaps a command for another or, with `null`, takes it away. `lib/tower/settings.ts` has the other settings and their defaults.
-- It runs in `tmux`, so it keeps going when you close the window, and `logic-tower` brings it back. `/exit` ends it. Claude's own `/background` is turned off in it: that reopens the session without Tower's limits, and deaf to posts.
+- It runs in `tmux`, so it keeps going when you close the window, and `logic-tower` brings it back. `/exit` ends it, and its agents carry on. Each start is a new session, which is told what is running, the last posts and what it missed. Claude's own `/background` is turned off in it: that reopens the session without Tower's limits, and deaf to posts.
 - `.agents/tower.md` in the repo is where a project has its say. It is read from the main checkout each time, so Tower can have an agent change it like any other file:
   - what is under `## Agents` goes to every agent with its ticket
   - what is under `## Models` says which model does what. `route` gives it to Claude with the ticket, and Claude picks one of the commands written out in it, such as `claude --model opus --effort high`. Without it the list is `lib/tower/models.md`. No agent starts without a model

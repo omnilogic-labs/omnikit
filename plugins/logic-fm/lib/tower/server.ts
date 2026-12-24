@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { author, firstLine, read } from "./chirp";
+import { author, firstLine, type Post, read } from "./chirp";
+import { describe } from "./dispatch";
 import { alone, reap } from "./runs";
 import { load, output, type Settings, stateDir, toolEnv } from "./settings";
 
@@ -34,11 +35,32 @@ async function use(s: Settings, path: string, name: string, args: unknown): Prom
   return cut(code === 0 ? text || "ok" : `${text}\n[failed with ${code}]`);
 }
 
+const line = (p: Post) => `#${p.seq} ${author(p)} in ${p.topic}: ${firstLine(p.body)}`;
+
+/** Tower remembers nothing from the last time it was open, so this tells it where things stood. */
+async function soFar(s: Settings, cursor: number): Promise<string> {
+  const last = { recursive: 1, newest: 1, limit: 20 };
+  const [work, page] = await Promise.all([
+    read({ topic: s.topic, ...last }, s.logins.tower),
+    read({ topic: "@tower", ...last }, s.logins.tower),
+  ]);
+  const posts = [...work.items, ...page.items].filter((p) => p.seq <= cursor).sort((a, b) => a.seq - b.seq);
+  return `You have just started. What happened before is in the tickets and on chirp, and agents carried on without you.
+
+${describe(s)}
+
+The last posts, yours included:
+${posts.slice(-20).map(line).join("\n") || "none"}
+
+Pick up what was left open. ${s.owner} doesn't need to hear that you restarted.`;
+}
+
 /** Tells Tower about new posts, by their first line, for as long as it is open. */
 async function listen(s: Settings) {
   const file = join(stateDir(s), "cursor");
   const push = (content: string) => send({ method: "notifications/claude/channel", params: { content } });
   let cursor = existsSync(file) ? Number(readFileSync(file, "utf8")) : undefined;
+  let toldSoFar = cursor === undefined;
   for (;;) {
     try {
       cursor ??= (await read({ topic: s.topic, newest: 1, limit: 1 }, s.logins.tower)).cursor;
@@ -53,10 +75,12 @@ async function listen(s: Settings) {
       const lines = [...posts.values()]
         .sort((a, b) => a.seq - b.seq)
         .filter((p) => !(p.agent === s.logins.tower && p.meta?.from === "tower"))
-        .map((p) => `#${p.seq} ${author(p)} in ${p.topic}: ${firstLine(p.body)}`);
+        .map(line);
       const lost = await alone(s, () => reap(s));
       lines.push(...lost.map((r) => `The agent on ${r.id} has disappeared. Its worktree is ${r.path}`));
+      if (!toldSoFar) lines.unshift(`${await soFar(s, cursor)}${lines.length ? "\n\nNew since then:" : ""}`);
       if (lines.length) push(lines.join("\n"));
+      toldSoFar = true;
       cursor = Math.max(cursor, upTo);
       writeFileSync(file, `${cursor}`);
     } catch (e) {

@@ -331,7 +331,7 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
   }
 }
 
-function describe(s: Settings): string {
+export function describe(s: Settings): string {
   const runs = all(s);
   const minutes = (r: Run) => `${Math.round((Date.now() - r.started) / 60_000)} min`;
   const by = (status: string) => runs.filter((r) => r.status === status);

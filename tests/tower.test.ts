@@ -251,7 +251,21 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     expect(paged.params.content).toBe("#4 claude in @tower: what next?");
     expect(await tool("chirp", "post", "tower", "the lamp", "--reply", "4")).toContain("#4 is in @tower, not tower");
     expect(await tool("chirp", "post", "the lamp", "--reply", "#4")).toBe("posted #5 in @tower");
+    for (let i = 0; i < 100 && readFileSync(join(w.dir, "state/demo/cursor"), "utf8") !== "5"; i++) await Bun.sleep(100);
     p.kill();
+    await p.exited;
+
+    // Started again, it says where things stood and what came in meanwhile.
+    await w.run("chirp", "post", "demo", "while you were out");
+    const again = Bun.spawn(["bun", join(BIN, "../lib/tower/server.ts")], { cwd: w.repo, env: w.env, stdin: "pipe", stdout: "pipe" });
+    again.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+    again.stdin.flush();
+    const told = JSON.parse(new TextDecoder().decode((await again.stdout.getReader().read()).value)).params.content;
+    again.kill();
+    expect(told).toStartWith("You have just started.");
+    expect(told).toContain("Task lanes: 0 of 3 in use");
+    expect(told).toContain("#2 claude in demo/12: done: the lights work\n#4 claude in @tower: what next?\n#5 claude (tower) in @tower: the lamp\n\nPick up");
+    expect(told).toEndWith("New since then:\n#6 claude in demo: while you were out");
   });
 
   test.concurrent("Tower and its agents don't start without a chirp login, and say how to get one", async () => {
