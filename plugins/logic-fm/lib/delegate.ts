@@ -3,36 +3,15 @@ import { homedir } from "node:os";
 import { delimiter, isAbsolute, join, resolve } from "node:path";
 
 export type Engine = "claude" | "codex" | "agy" | "copilot";
-export type Mode = "plan-execute" | "direct" | "plan-only";
-
-export interface EngineDefaults {
-  mode: Mode;
-  plannerModel: string;
-  plannerEffort: string;
-  executorModel: string;
-  executorEffort: string;
-}
-
-export type DefaultsMap = Record<Engine, EngineDefaults>;
-
-export interface ModelOverride {
-  plannerModel?: string;
-  plannerEffort?: string;
-  executorModel?: string;
-  executorEffort?: string;
-}
 
 export interface ParsedArgs {
   engine: Engine;
   worktree: string;
-  mode?: Mode;
   brief?: string;
   briefFile?: string;
   briefStdin: boolean;
-  plannerModel?: string;
-  plannerEffort?: string;
-  executorModel?: string;
-  executorEffort?: string;
+  model?: string;
+  effort?: string;
   timeout: number;
   outDir?: string;
   ssh?: string;
@@ -43,39 +22,33 @@ export interface ParsedArgs {
 }
 
 const VALID_ENGINES = new Set<string>(["claude", "codex", "agy", "copilot"]);
-const VALID_MODES = new Set<string>(["plan-execute", "direct", "plan-only"]);
-
-export function loadDefaults(
-  filePath: string = join(import.meta.dir, "..", "generated", "defaults.json")
-): DefaultsMap {
-  return JSON.parse(readFileSync(filePath, "utf8")) as DefaultsMap;
-}
+const DEFAULT_TIMEOUT = 3600;
+const TAIL_LINES = 25;
 
 export function usageText(): string {
   return [
     "Usage: logic-delegate --engine <claude|codex|agy|copilot> [options]",
     "",
-    "Run a headless worker task or heavy-plan -> light-execute pipeline in a worktree.",
+    "Run another agent's CLI headless on a brief, in a worktree, and print the end of its output.",
+    "Its permission prompts are off, so it can run any command, unless you pass --read-only.",
     "",
     "Required:",
     "  --engine <name>         claude, codex, agy, or copilot",
-    "  --brief <text>          inline brief text (or --brief-file / --brief-stdin)",
+    "  one of:",
+    "    --brief <text>        the brief itself",
+    "    --brief-file <path>   read it from a file",
+    "    --brief-stdin         read it from standard input",
     "",
     "Options:",
-    "  --worktree <dir>        working directory / worktree (default: .)",
-    "  --mode <mode>           plan-execute, direct, or plan-only",
-    "  --brief-file <path>     read brief text from file",
-    "  --brief-stdin           read brief text from standard input",
-    "  --planner-model <slug>  override planner or direct model",
-    "  --planner-effort <lvl>  override planner or direct reasoning effort",
-    "  --executor-model <slug> override executor model",
-    "  --executor-effort <lvl> override executor reasoning effort",
-    "  --timeout <seconds>     per-phase timeout in seconds (default: 3600)",
-    "  --out-dir <dir>         directory for brief/plan/logs (default: inside .git)",
-    "  --ssh <user@host>       run delegation remotely over batch-mode SSH",
-    "  --remote-bin <path>     remote CLI name or path (default: logic-delegate)",
-    "  --read-only             run direct mode read-only (disallows file edits; useful for reviews)",
-    "  --dry-run               print resolved commands without spawning engines",
+    "  --worktree <dir>        directory to run in (default: .)",
+    "  --model <name>          model, as that CLI names it (default: the CLI's own)",
+    "  --effort <level>        reasoning effort, as that CLI names it (default: the CLI's own)",
+    "  --read-only             no file edits",
+    "  --timeout <seconds>     stop after this long and exit 124 (default: 3600)",
+    "  --out-dir <dir>         where the brief and full output go (default: logic-delegate/ in the git dir)",
+    "  --ssh <user@host>       run logic-delegate on another machine; --worktree is a path there",
+    "  --remote-bin <path>     logic-delegate's name or path on that machine",
+    "  --dry-run               print the command without running it",
     "  -h, --help              show this help",
   ].join("\n");
 }
@@ -84,7 +57,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
   const out: Partial<ParsedArgs> = {
     worktree: ".",
     briefStdin: false,
-    timeout: 3600,
+    timeout: DEFAULT_TIMEOUT,
     remoteBin: "logic-delegate",
     readOnly: false,
     dryRun: false,
@@ -101,9 +74,6 @@ export function parseArgs(argv: string[]): ParsedArgs {
     const a = argv[i];
     if (a === "-h" || a === "--help") {
       out.help = true;
-      if (out.readOnly && out.mode && out.mode !== "direct") {
-        throw new Error("--read-only requires --mode direct (or omit --mode)");
-      }
       return out as ParsedArgs;
     }
     if (a === "--dry-run") out.dryRun = true;
@@ -116,23 +86,14 @@ export function parseArgs(argv: string[]): ParsedArgs {
       out.engine = val as Engine;
     } else if (a === "--worktree") {
       [out.worktree, i] = nextVal(a, i);
-    } else if (a === "--mode") {
-      let val: string;
-      [val, i] = nextVal(a, i);
-      if (!VALID_MODES.has(val)) throw new Error(`invalid --mode "${val}"`);
-      out.mode = val as Mode;
     } else if (a === "--brief") {
       [out.brief, i] = nextVal(a, i);
     } else if (a === "--brief-file") {
       [out.briefFile, i] = nextVal(a, i);
-    } else if (a === "--planner-model") {
-      [out.plannerModel, i] = nextVal(a, i);
-    } else if (a === "--planner-effort") {
-      [out.plannerEffort, i] = nextVal(a, i);
-    } else if (a === "--executor-model") {
-      [out.executorModel, i] = nextVal(a, i);
-    } else if (a === "--executor-effort") {
-      [out.executorEffort, i] = nextVal(a, i);
+    } else if (a === "--model") {
+      [out.model, i] = nextVal(a, i);
+    } else if (a === "--effort") {
+      [out.effort, i] = nextVal(a, i);
     } else if (a === "--timeout") {
       let val: string;
       [val, i] = nextVal(a, i);
@@ -159,90 +120,7 @@ export function parseArgs(argv: string[]): ParsedArgs {
   if (briefSources !== 1) {
     throw new Error("specify exactly one of --brief, --brief-file, or --brief-stdin");
   }
-  if (out.readOnly && out.mode && out.mode !== "direct") {
-    throw new Error("--read-only requires --mode direct (or omit --mode)");
-  }
   return out as ParsedArgs;
-}
-
-/** Parse `<model>` or `<model> (effort <lvl>)` / `<model> (<lvl>)`. */
-function parseModelAndEffort(raw: string): { model: string; effort?: string } | null {
-  const cleaned = raw.replaceAll("`", "").trim();
-  if (!cleaned) return null;
-  const m = /^([^\s(]+)(?:\s*\(\s*(?:effort\s+)?([a-zA-Z0-9_-]+)\s*\))?/.exec(cleaned);
-  if (!m) return null;
-  return { model: m[1], ...(m[2] ? { effort: m[2] } : {}) };
-}
-
-/**
- * Read optional per-repo model overrides from `.agents/coordinator.md`.
- * Supports keys:
- *   Claude planner: <model> [(<effort>)]
- *   Claude executor: <model> [(<effort>)]
- *   Codex planner: <model> [(<effort>)]
- *   Codex executor: <model> [(<effort>)]
- *   Agy model: <model>   (or Agy planner / Agy executor)
- *   Copilot planner: <model> [(<effort>)]
- *   Copilot executor: <model> [(<effort>)]
- */
-export function parseCoordinatorModels(configText: string): Partial<Record<Engine, ModelOverride>> {
-  const out: Partial<Record<Engine, ModelOverride>> = {};
-  const setField = (
-    engine: Engine,
-    role: "planner" | "executor",
-    parsed: { model: string; effort?: string }
-  ) => {
-    const entry = (out[engine] ??= {});
-    if (role === "planner") {
-      entry.plannerModel = parsed.model;
-      if (parsed.effort !== undefined) entry.plannerEffort = parsed.effort;
-    } else {
-      entry.executorModel = parsed.model;
-      if (parsed.effort !== undefined) entry.executorEffort = parsed.effort;
-    }
-  };
-
-  for (const rawLine of configText.split(/\r?\n/)) {
-    const line = rawLine.replace(/^\s*[-*]\s*/, "").replaceAll("**", "");
-    const idx = line.indexOf(":");
-    if (idx <= 0) continue;
-    const key = line.slice(0, idx).trim().toLowerCase();
-    const val = line.slice(idx + 1).trim();
-    const parsed = parseModelAndEffort(val);
-    if (!parsed) continue;
-    if (key === "claude planner") setField("claude", "planner", parsed);
-    else if (key === "claude executor" || key === "claude implementer")
-      setField("claude", "executor", parsed);
-    else if (key === "codex planner") setField("codex", "planner", parsed);
-    else if (key === "codex executor" || key === "codex implementer")
-      setField("codex", "executor", parsed);
-    else if (key === "agy model") {
-      setField("agy", "planner", parsed);
-      setField("agy", "executor", parsed);
-    } else if (key === "agy planner") setField("agy", "planner", parsed);
-    else if (key === "agy executor" || key === "agy implementer")
-      setField("agy", "executor", parsed);
-    else if (key === "copilot planner") setField("copilot", "planner", parsed);
-    else if (key === "copilot executor" || key === "copilot implementer")
-      setField("copilot", "executor", parsed);
-  }
-  return out;
-}
-
-export function resolveEngineConfig(
-  args: ParsedArgs,
-  defaults: DefaultsMap,
-  repoOverrides: Partial<Record<Engine, ModelOverride>> = {}
-): EngineDefaults {
-  const base = defaults[args.engine];
-  const ov = repoOverrides[args.engine] ?? {};
-  return {
-    mode: args.readOnly ? "direct" : (args.mode ?? base.mode),
-    plannerModel: args.plannerModel ?? ov.plannerModel ?? base.plannerModel,
-    plannerEffort: args.plannerEffort ?? ov.plannerEffort ?? base.plannerEffort,
-    executorModel: args.executorModel ?? ov.executorModel ?? base.executorModel,
-    executorEffort: args.executorEffort ?? ov.executorEffort ?? base.executorEffort,
-  };
 }
 
 export function configureEnv(
@@ -261,152 +139,50 @@ export function configureEnv(
   return env;
 }
 
-export function buildPlanCmd(
-  exe: string,
-  engine: Engine,
-  worktree: string,
-  model: string,
-  effort: string,
-  planPath: string,
-  prompt: string
-): string[] {
+export function buildCmd(exe: string, args: ParsedArgs, worktree: string, brief: string): string[] {
+  const { engine, model, effort, readOnly } = args;
   if (engine === "claude") {
-    const cmd = [exe, "-p", prompt, "--model", model];
+    const cmd = [exe, "-p", brief];
+    if (model) cmd.push("--model", model);
     if (effort) cmd.push("--effort", effort);
-    cmd.push("--permission-mode", "plan");
+    cmd.push(...(readOnly ? ["--permission-mode", "plan"] : ["--dangerously-skip-permissions"]));
     return cmd;
   }
   if (engine === "codex") {
-    const cmd = [exe, "exec", "-C", worktree, "-m", model];
+    const cmd = [exe, "exec", "-C", worktree];
+    if (model) cmd.push("-m", model);
     if (effort) cmd.push("-c", `model_reasoning_effort="${effort}"`);
-    cmd.push("-s", "read-only", "-o", planPath, prompt);
+    if (readOnly) cmd.push("-s", "read-only");
+    else cmd.push("--dangerously-bypass-approvals-and-sandbox", "--dangerously-bypass-hook-trust");
+    cmd.push(brief);
     return cmd;
   }
   if (engine === "copilot") {
-    const cmd = [exe, "-C", worktree, "--model", model];
+    // The brief goes in on stdin.
+    const cmd = [exe, "-C", worktree];
+    if (model) cmd.push("--model", model);
     if (effort) cmd.push("--reasoning-effort", effort);
-    cmd.push("--mode", "plan", "--trust-folder", "--no-ask-user", "-s", "--stream", "off");
+    if (readOnly) {
+      // With --mode plan, Copilot writes a plan and stops instead of doing the work.
+      const git = ["status", "diff", "log", "show", "rev-parse", "ls-files", "grep"];
+      cmd.push("--allow-tool=read", ...git.map((c) => `--allow-tool=shell(git ${c})`));
+      cmd.push("--deny-tool=write");
+    } else {
+      cmd.push("--allow-all");
+    }
+    cmd.push("--trust-folder", "--no-ask-user", "-s", "--stream", "off");
     return cmd;
   }
-  const cmd = [exe, "--model", model, "--mode", "plan"];
+  const cmd = [exe];
+  if (model) cmd.push("--model", model);
   if (effort) cmd.push("--effort", effort);
-  cmd.push("-p", prompt);
+  if (readOnly) cmd.push("--mode", "plan");
+  else {
+    cmd.push("--mode", "accept-edits", "--dangerously-skip-permissions");
+    cmd.push("--settings", '{"enableTerminalSandbox":false}');
+  }
+  cmd.push("-p", brief);
   return cmd;
-}
-
-export function buildExecCmd(
-  exe: string,
-  engine: Engine,
-  worktree: string,
-  model: string,
-  effort: string,
-  prompt: string,
-  readOnly = false
-): string[] {
-  if (readOnly) {
-    if (engine === "claude") {
-      const cmd = [exe, "-p", prompt, "--model", model];
-      if (effort) cmd.push("--effort", effort);
-      cmd.push("--permission-mode", "plan");
-      return cmd;
-    }
-    if (engine === "codex") {
-      const cmd = [exe, "exec", "-C", worktree, "-m", model];
-      if (effort) cmd.push("-c", `model_reasoning_effort="${effort}"`);
-      cmd.push("-s", "read-only", prompt);
-      return cmd;
-    }
-    if (engine === "copilot") {
-      // Omit --mode plan and --allow-all so Copilot executes read-only reviews instead of stopping after writing a plan.
-      const cmd = [exe, "-C", worktree, "--model", model];
-      if (effort) cmd.push("--reasoning-effort", effort);
-      cmd.push(
-        "--allow-tool=read",
-        "--allow-tool=shell(git status)",
-        "--allow-tool=shell(git diff)",
-        "--allow-tool=shell(git log)",
-        "--allow-tool=shell(git show)",
-        "--allow-tool=shell(git rev-parse)",
-        "--allow-tool=shell(git ls-files)",
-        "--allow-tool=shell(git grep)",
-        "--deny-tool=write",
-        "--trust-folder",
-        "--no-ask-user",
-        "-s",
-        "--stream",
-        "off"
-      );
-      return cmd;
-    }
-    const cmd = [exe, "--model", model, "--mode", "plan"];
-    if (effort) cmd.push("--effort", effort);
-    cmd.push("-p", prompt);
-    return cmd;
-  }
-  if (engine === "claude") {
-    const cmd = [exe, "-p", prompt, "--model", model];
-    if (effort) cmd.push("--effort", effort);
-    cmd.push("--dangerously-skip-permissions");
-    return cmd;
-  }
-  if (engine === "codex") {
-    const cmd = [exe, "exec", "-C", worktree, "-m", model];
-    if (effort) cmd.push("-c", `model_reasoning_effort="${effort}"`);
-    cmd.push(
-      "--dangerously-bypass-approvals-and-sandbox",
-      "--dangerously-bypass-hook-trust",
-      prompt
-    );
-    return cmd;
-  }
-  if (engine === "copilot") {
-    const cmd = [exe, "-C", worktree, "--model", model];
-    if (effort) cmd.push("--reasoning-effort", effort);
-    cmd.push("--allow-all", "--trust-folder", "--no-ask-user", "-s", "--stream", "off");
-    return cmd;
-  }
-  const cmd = [
-    exe,
-    "--model",
-    model,
-    "--mode",
-    "accept-edits",
-    "--dangerously-skip-permissions",
-    "--settings",
-    '{"enableTerminalSandbox":false}',
-  ];
-  if (effort) cmd.push("--effort", effort);
-  cmd.push("-p", prompt);
-  return cmd;
-}
-
-export function makePlanPrompt(briefPath: string, briefText: string): string {
-  return [
-    `Task brief (saved at ${briefPath}):`,
-    "",
-    briefText.trim(),
-    "",
-    "Inspect the repository read-only and write a concrete, self-contained implementation plan.",
-    "Include: (1) exact files and symbols to edit, (2) ordered steps, (3) exact verification",
-    "commands to run from the worktree root using this repository's own tools, (4) pitfalls,",
-    "and (5) 'Re-plan if:' conditions that should stop execution and hand back.",
-  ].join("\n");
-}
-
-export function makeExecPrompt(briefPath: string, planPath: string, planText: string): string {
-  return [
-    "Execute the approved plan below inside this worktree.",
-    `Brief file: ${briefPath}`,
-    `Plan file: ${planPath}`,
-    "",
-    "Follow the plan in order, verify on a clean final commit from the worktree root,",
-    "and stop immediately if a 'Re-plan if:' condition triggers or the same check fails 3 times.",
-    "Reply briefly with branch, commit SHA, verification commands and results, and artifact paths.",
-    "",
-    "--- PLAN ---",
-    planText.trim(),
-    "",
-  ].join("\n");
 }
 
 export function shellQuote(s: string): string {
@@ -423,12 +199,9 @@ export function buildSshCmd(args: ParsedArgs): string[] {
     args.worktree,
     "--brief-stdin",
   ];
-  if (args.mode) remoteArgs.push("--mode", args.mode);
-  if (args.plannerModel) remoteArgs.push("--planner-model", args.plannerModel);
-  if (args.plannerEffort !== undefined) remoteArgs.push("--planner-effort", args.plannerEffort);
-  if (args.executorModel) remoteArgs.push("--executor-model", args.executorModel);
-  if (args.executorEffort !== undefined) remoteArgs.push("--executor-effort", args.executorEffort);
-  if (args.timeout !== 3600) remoteArgs.push("--timeout", String(args.timeout));
+  if (args.model) remoteArgs.push("--model", args.model);
+  if (args.effort) remoteArgs.push("--effort", args.effort);
+  if (args.timeout !== DEFAULT_TIMEOUT) remoteArgs.push("--timeout", String(args.timeout));
   if (args.outDir) remoteArgs.push("--out-dir", args.outDir);
   if (args.readOnly) remoteArgs.push("--read-only");
   if (args.dryRun) remoteArgs.push("--dry-run");
@@ -438,8 +211,8 @@ export function buildSshCmd(args: ParsedArgs): string[] {
   return ["ssh", "-o", "BatchMode=yes", args.ssh!, remoteScript];
 }
 
-function gitPath(worktree: string, flag: "--git-dir" | "--git-common-dir"): string | null {
-  const res = Bun.spawnSync(["git", "-C", worktree, "rev-parse", flag], {
+function gitDirOf(worktree: string): string | null {
+  const res = Bun.spawnSync(["git", "-C", worktree, "rev-parse", "--git-dir"], {
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -450,23 +223,12 @@ function gitPath(worktree: string, flag: "--git-dir" | "--git-common-dir"): stri
 }
 
 export function resolveDefaultOutDir(worktree: string, stamp: string, engine: Engine): string {
-  const gitDir = gitPath(worktree, "--git-dir");
+  const gitDir = gitDirOf(worktree);
   if (gitDir) return join(gitDir, "logic-delegate", `${stamp}-${engine}`);
   return join(worktree, ".scratch", "logic-delegate", `${stamp}-${engine}`);
 }
 
-export function readCoordinatorConfig(worktree: string): string {
-  const local = join(worktree, ".agents", "coordinator.md");
-  if (existsSync(local)) return readFileSync(local, "utf8");
-  const common = gitPath(worktree, "--git-common-dir");
-  if (common) {
-    const mainCfg = join(resolve(common, ".."), ".agents", "coordinator.md");
-    if (existsSync(mainCfg)) return readFileSync(mainCfg, "utf8");
-  }
-  return "";
-}
-
-async function runPhase(
+async function run(
   cmd: string[],
   cwd: string,
   logPath: string,
@@ -569,121 +331,32 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     ? resolve(args.outDir)
     : resolveDefaultOutDir(worktree, stamp, args.engine);
   const briefPath = join(outDir, "brief.md");
-  const planPath = join(outDir, "plan.md");
-  const planLog = join(outDir, "plan.log");
-  const execLog = join(outDir, "exec.log");
+  const logPath = join(outDir, "output.log");
 
   if (!args.dryRun) {
     mkdirSync(outDir, { recursive: true });
     writeFileSync(briefPath, briefText, "utf8");
   }
 
-  const defaults = loadDefaults();
-  const overrides = parseCoordinatorModels(readCoordinatorConfig(worktree));
-  const cfg = resolveEngineConfig(args, defaults, overrides);
   const env = configureEnv();
   const exe = Bun.which(args.engine, { PATH: env.PATH }) ?? args.engine;
   const started = Date.now();
-
-  let code = 0;
-  let finalOut = "";
-
-  if (cfg.mode === "plan-execute" || cfg.mode === "plan-only") {
-    const planPrompt = makePlanPrompt(briefPath, briefText);
-    const planCmd = buildPlanCmd(
-      exe,
-      args.engine,
-      worktree,
-      cfg.plannerModel,
-      cfg.plannerEffort,
-      planPath,
-      planPrompt
-    );
-    const planRes = await runPhase(
-      planCmd,
-      worktree,
-      planLog,
-      args.timeout,
-      args.dryRun,
-      env,
-      args.engine === "copilot" ? planPrompt : undefined
-    );
-    code = planRes.code;
-    finalOut = planRes.output;
-    if (!args.dryRun && args.engine !== "codex") {
-      writeFileSync(planPath, finalOut, "utf8");
-    }
-    if (code !== 0 || cfg.mode === "plan-only") {
-      const secs = ((Date.now() - started) / 1000).toFixed(1);
-      console.log(
-        `engine=${args.engine} mode=${cfg.mode} planner=${cfg.plannerModel}(${cfg.plannerEffort || "default"}) executor=none duration=${secs}s exit=${code}`
-      );
-      console.log(`brief=${briefPath} plan=${planPath} plan_log=${planLog}`);
-      if (finalOut.trim()) {
-        console.log("--- output ---");
-        console.log(finalOut.trim().split(/\r?\n/).slice(-25).join("\n"));
-      }
-      return code;
-    }
-
-    const planText = args.dryRun ? "(dry-run placeholder plan)" : readFileSync(planPath, "utf8");
-    const execPrompt = makeExecPrompt(briefPath, planPath, planText);
-    const execCmd = buildExecCmd(
-      exe,
-      args.engine,
-      worktree,
-      cfg.executorModel,
-      cfg.executorEffort,
-      execPrompt
-    );
-    const execRes = await runPhase(
-      execCmd,
-      worktree,
-      execLog,
-      args.timeout,
-      args.dryRun,
-      env,
-      args.engine === "copilot" ? execPrompt : undefined
-    );
-    code = execRes.code;
-    finalOut = execRes.output;
-  } else {
-    const directCmd = buildExecCmd(
-      exe,
-      args.engine,
-      worktree,
-      cfg.plannerModel,
-      cfg.plannerEffort,
-      briefText,
-      args.readOnly
-    );
-    const res = await runPhase(
-      directCmd,
-      worktree,
-      execLog,
-      args.timeout,
-      args.dryRun,
-      env,
-      args.engine === "copilot" ? briefText : undefined
-    );
-    code = res.code;
-    finalOut = res.output;
-  }
-
+  const { code, output } = await run(
+    buildCmd(exe, args, worktree, briefText),
+    worktree,
+    logPath,
+    args.timeout,
+    args.dryRun,
+    env,
+    args.engine === "copilot" ? briefText : undefined
+  );
   const secs = ((Date.now() - started) / 1000).toFixed(1);
-  const execLabel =
-    cfg.mode === "plan-execute"
-      ? `${cfg.executorModel}(${cfg.executorEffort || "default"})`
-      : "same";
-  console.log(
-    `engine=${args.engine} mode=${cfg.mode} planner=${cfg.plannerModel}(${cfg.plannerEffort || "default"}) executor=${execLabel} duration=${secs}s exit=${code}`
-  );
-  console.log(
-    `brief=${briefPath} plan=${cfg.mode === "direct" ? "n/a" : planPath} exec_log=${execLog}`
-  );
-  if (finalOut.trim()) {
-    console.log("--- output ---");
-    console.log(finalOut.trim().split(/\r?\n/).slice(-25).join("\n"));
+  console.log(`engine=${args.engine} duration=${secs}s exit=${code}`);
+  console.log(`brief=${briefPath} output=${logPath}`);
+  if (output.trim()) {
+    const lines = output.trim().split(/\r?\n/);
+    console.log(lines.length > TAIL_LINES ? `--- last ${TAIL_LINES} lines ---` : "--- output ---");
+    console.log(lines.slice(-TAIL_LINES).join("\n"));
   }
   return code;
 }

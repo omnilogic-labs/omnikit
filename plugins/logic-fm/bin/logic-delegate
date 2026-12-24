@@ -1,6 +1,5 @@
 #!/bin/bash
-# logic-delegate: portable cross-agent CLI runner (Claude, Codex, agy, Copilot).
-# Runs direct or heavy-plan -> light-execute loops in a worktree, locally or via --ssh.
+# logic-delegate: run Claude, Codex, Antigravity or Copilot headless on a brief, here or over SSH.
 set -e
 
 if ! command -v bun > /dev/null 2>&1; then
