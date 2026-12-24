@@ -192,6 +192,76 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     await w.until("good-3", "landed");
   });
 
+  test.concurrent("finished work can be landed from any machine, and only by one of them", async () => {
+    const w = workspace({ name: "one", logins: { tower: "one" } });
+    // The other machine: a clone of its own, on the same origin and the same board.
+    const repo = join(w.dir, "repo-two");
+    sh(w.dir, "git", "clone", "-q", join(w.dir, "origin.git"), repo);
+    for (const [k, v] of [["user.name", "t"], ["user.email", "t@example.com"]]) sh(repo, "git", "config", k, v);
+    sh(repo, "git", "checkout", "-q", "--detach");
+    const second = join(w.dir, "two.json");
+    writeFileSync(second, JSON.stringify({ ...JSON.parse(readFileSync(w.settings, "utf8")), repo, name: "two", logins: { tower: "two" } }));
+    const at = { one: { cwd: w.repo, env: w.env }, two: { cwd: repo, env: { ...w.env, TOWER_SETTINGS: second } } };
+    type Who = keyof typeof at;
+    const as = async (who: Who, ...args: string[]) => {
+      const p = Bun.spawn(["logic-dispatch", ...args], { ...at[who], stdout: "pipe", stderr: "pipe" });
+      const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+      return (out + err).trim();
+    };
+    const tree = (who: Who, name: string) => {
+      const path = join(w.dir, `${who}-${name}`);
+      sh(at[who].cwd, "git", "worktree", "add", "-q", "-b", `wt/${name}`, path, "main");
+      return path;
+    };
+    const status = (who: Who, id: string) => JSON.parse(readFileSync(join(w.dir, "state", who, "runs", `${id}.json`), "utf8")).status;
+    const until = async (what: () => unknown) => {
+      for (let i = 0; i < 200 && !what(); i++) await Bun.sleep(100);
+      expect(what()).toBeTruthy();
+    };
+    const refs = () => sh(w.repo, "git", "ls-remote", "origin", "refs/tower/*").split("\n").filter(Boolean).map((l) => l.split("\t")[1]).sort();
+    const start = (who: Who, id: string) => as(who, "claude", id, tree(who, id), `demo/${id}`, "--model", "sonnet");
+
+    await Promise.all([start("one", "good-1"), start("two", "good-2"), start("two", "broken-3")]);
+    await until(() => refs().length === 3);
+    expect(refs()).toEqual(["refs/tower/ready/broken-3/wt/broken-3", "refs/tower/ready/good-1/wt/good-1", "refs/tower/ready/good-2/wt/good-2"]);
+    for (const who of ["one", "two"] as const) expect(await as(who, "agents")).toContain("Ready to land: broken-3, good-1, good-2 (3 to 7");
+
+    // Both go for all of it at once.
+    const [a, b] = [tree("one", "land"), tree("two", "land-2")];
+    const land = (who: Who, path: string) => as(who, "land", path, `demo/land-${who}`, "good-1", "good-2", "broken-3", "--", "--model", "sonnet");
+    const said = await Promise.all([land("one", a), land("two", b)]);
+    expect(said.filter((t) => t.includes("landing good-1, good-2, broken-3 in"))).toHaveLength(1);
+    expect(said.filter((t) => /couldn't take|is landing|isn't ready to land/.test(t))).toHaveLength(1);
+    const [has, not]: [Who, Who] = said[0].includes("broken-3 in") ? ["one", "two"] : ["two", "one"];
+
+    // What came along is on main, and what didn't waits again. Both sides know.
+    await until(() => refs().length === 1);
+    expect(refs()).toEqual(["refs/tower/ready/broken-3/wt/broken-3"]);
+    expect(sh(w.dir, "git", "-C", "origin.git", "ls-tree", "--name-only", "main").split("\n")).toEqual(["good-1.txt", "good-2.txt"]);
+    for (const who of [not, has]) expect(await as(who, "agents")).toContain("Ready to land: broken-3 (3 to 7");
+    expect([status("one", "good-1"), status("two", "good-2"), status("two", "broken-3")]).toEqual(["landed", "landed", "ready"]);
+    const told = async () => (await w.board()).split("\n");
+    for (let i = 0; i < 100 && !(await told()).some((l) => l.startsWith(`${has} landed this`) || l.startsWith(`${has} was landing this`)); i++) await Bun.sleep(100);
+    const board = (await told()).join("\n");
+    expect(board).toContain(`${has} landed this on main.`);
+    if (has === "one") expect(board).toContain("one was landing this, and it isn't on main.");
+
+    // An agent that goes on with something takes it back.
+    await as("two", "claude", "broken-3", join(w.dir, "two-broken-3"), "demo/broken-3", "--model", "sonnet");
+    expect(refs()).toEqual([]);
+
+    // Somebody merges it by hand.
+    await until(() => refs().length === 1);
+    sh(a, "git", "fetch", "-q");
+    sh(a, "git", "checkout", "-q", "--detach", "origin/main");
+    sh(a, "git", "merge", "-q", "--no-edit", "origin/wt/broken-3");
+    sh(a, "git", "push", "-q", "origin", "HEAD:main");
+    expect(await as("one", "agents")).toContain("Ready to land: none");
+    expect(refs()).toEqual([]);
+    await as("two", "agents");
+    expect(status("two", "broken-3")).toBe("landed");
+  });
+
   test.concurrent("route goes by how the ticket is marked, and then by the list", async () => {
     const map = { Neon: ["agy", "--model", "neon"], Owner: [] };
     const route = async (value: string, job = "#12") => {
@@ -213,7 +283,7 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     const { repo, settings } = workspace();
     const s = load(settings);
     const run = { id: "12", path: "/w", branch: "wt/x", thread: "demo/12" } as Run;
-    const texts = () => ({ worker: taskText(s, run), lander: landText(s, run, [run]), tower: told(s, "tower"), tickets: told(s, "tickets") });
+    const texts = () => ({ worker: taskText(s, run), lander: landText(s, run), tower: told(s, "tower"), tickets: told(s, "tickets") });
     const plain = texts();
     for (const role of Object.keys(plain)) adds(repo, role, `More for the ${role}, {main} included.\n`);
     for (const [role, text] of Object.entries(texts())) expect(text).toBe(`${plain[role as keyof typeof plain]}\n\nMore for the ${role}, {main} included.`);
@@ -706,7 +776,7 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     const run = { id: "12", path: "/w", branch: "wt/x", thread: "demo/12" } as Run;
     expect(taskText(s, run)).toContain("don't rebase it onto main");
     expect(taskText(s, run)).toContain("`echo ticket 12`");
-    expect(landText(s, run, [run])).toContain("Test the result once");
+    expect(landText(s, run)).toContain("Test the result once");
     expect(told(s, "tower")).toContain("until 3 are ready");
     for (const role of ["tower", "tickets"] as const) expect(told(s, role)).not.toMatch(/\{|gh (issue|project)|--/);
     expect(told(s, "tower")).not.toContain("`gh`");

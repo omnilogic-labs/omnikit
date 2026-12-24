@@ -3,7 +3,7 @@ Land this finished work on {main}:
 
 You're in {path}, a worktree of your own on the branch {branch}.
 
-Merge all of it here, on top of the latest {main}, with merge commits. Test the result once, then put it on {main}, both on origin and in this repo's own {main} branch. Someone else may be landing too: if {main} has moved by then, merge that in, test what it touches and try again. If one branch breaks the rest and the fix isn't small, leave that one out, post why in its thread, and land the others.
+Merge all of it here, each at the commit given, on top of the latest {main}, with merge commits. Some of it may come from another machine. Test the result once, then put it on {main}, both on origin and in this repo's own {main} branch. Someone else may be landing too: if {main} has moved by then, merge that in, test what it touches and try again. If one branch breaks the rest and the fix isn't small, leave that one out, post why in its thread, and land the others.
 
 Your thread is {thread} on chirp, the message board. `chirp read` and `chirp post "..."` use it unless you name another. What {owner} and Tower, who sent you, post there reaches you while you work.
 

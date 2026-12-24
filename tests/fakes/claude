@@ -57,8 +57,8 @@ for await (const line of console) {
   const first = !ticket;
   ticket ||= text.match(/^Do ticket (\S+)\./)?.[1] ?? "landing";
   if (ticket === "landing" && first) {
-    const branches = [...text.matchAll(/branch (\S+), thread/g)].map((m) => m[1]).filter((b) => !b.includes("broken"));
-    for (const b of branches) run("git", "merge", "-q", "--no-edit", b);
+    const work = [...text.matchAll(/branch (\S+), at commit (\w+), thread/g)].filter((m) => !m[1].includes("broken"));
+    for (const [, , commit] of work) run("git", "merge", "-q", "--no-edit", commit);
     run("git", "push", "-q", "origin", "HEAD:main");
     run("git", "push", "-q", ".", "HEAD:main");
     say("done: landed");

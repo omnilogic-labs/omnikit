@@ -1,6 +1,7 @@
 import { dlopen } from "bun:ffi";
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Work } from "./ready";
 import { locked, type Settings, stateDir } from "./settings";
 
 /**
@@ -25,9 +26,11 @@ export interface Run {
   cursor: number;
   /** Tickets it does together with its own, on the same branch. */
   also?: string[];
-  /** Tickets being landed, and the branch each had then. */
+  /** What its branch had when it finished. */
+  commit?: string;
+  /** Tickets being landed, and the work that goes with them. */
   tickets?: string[];
-  branches?: string[];
+  work?: Work[];
   /** The conversation this carries on, and when that one ended. */
   back?: { session: string; since: number };
   status: Status;
@@ -38,6 +41,9 @@ export interface Run {
   started: number;
   ended?: number;
 }
+
+/** The tickets an agent is on, its own first. */
+export const tickets = (r: Pick<Run, "id" | "also">) => [r.id, ...(r.also ?? [])];
 
 const file = (s: Settings, id: string) => join(stateDir(s), "runs", `${id}.json`);
 export const logFile = (s: Settings, id: string) => join(stateDir(s), "runs", `${id}.log`);

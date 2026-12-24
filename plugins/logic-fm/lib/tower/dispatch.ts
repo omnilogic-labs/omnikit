@@ -6,8 +6,10 @@ import { call, endPass, issue, type Pass, seen } from "./board";
 import { claim, leave, page, threadsOf } from "./claims";
 import { author, firstLine, type Post, post, read } from "./chirp";
 import { freshMain } from "./fresh";
+import { git } from "./git";
 import { startHidden } from "./hidden";
-import { all, alive, alone, askedToStop, askToStop, bornAt, forgetStop, get, logFile, reap, release, type Run, save } from "./runs";
+import { bring, isOurs, pick, settle, take, type Work, work } from "./ready";
+import { all, alive, alone, askedToStop, askToStop, bornAt, forgetStop, get, logFile, reap, release, type Run, save, tickets } from "./runs";
 import { told } from "./roles";
 import { find, load, output, type Settings, toolEnv } from "./settings";
 
@@ -45,7 +47,8 @@ function usage(s: Settings, command?: string): string {
     return `Usage: land <worktree> <thread> <ticket>... -- <options>
 
 Starts one ${s.lanes.landing > 1 ? "" : "and only one "}agent that merges finished tickets' branches together, tests the result once and puts it on ${s.main}.
-Takes ${s.land.min} to ${s.land.max} tickets, or fewer with --early. \`agents\` shows which are ready.
+Takes ${s.land.min} to ${s.land.max} tickets, or fewer with --early. \`agents\` shows which are ready, and it doesn't matter
+which machine they were done on.
 
   <worktree>  the path of a free worktree
   <thread>    a chirp topic under ${s.topic}
@@ -67,11 +70,6 @@ worked on before, it comes back with what it remembers.
   <worktree>  the path of a free worktree
   <thread>    a chirp topic under ${s.topic}. The agent posts there, and posts there reach it while it works
   options     go to ${command ?? "the CLI"} as they are. They have to name a --model, and \`route <ticket>\` picks one`;
-}
-
-function git(cwd: string, ...args: string[]): { ok: boolean; out: string } {
-  const r = Bun.spawnSync(["git", "-C", cwd, ...args], { stdout: "pipe", stderr: "pipe", windowsHide: true });
-  return { ok: r.exitCode === 0, out: (r.exitCode === 0 ? r.stdout : r.stderr).toString().trim() };
 }
 
 /** Where finished work has to be: the main branch here, and on origin if there is one. */
@@ -101,18 +99,19 @@ export function taskText(s: Settings, r: Run): string {
   return others?.length ? `${text}\n\nDo these tickets together with it, on the same branch. What is posted in their threads reaches you too:\n${others.join("\n")}` : text;
 }
 
-const tickets = (r: Pick<Run, "id" | "also">) => [r.id, ...(r.also ?? [])];
-
 export function backText(s: Settings, r: Run, posts: string): string {
   const show = s.ticket.map((a) => a.replaceAll("{ticket}", r.id)).join(" ");
   const text = told(s, "back", { ticket: r.id, show, path: r.path, branch: r.branch, thread: r.thread });
   return posts ? `${text}\n\nPosted there since you finished:\n\n${posts}` : text;
 }
 
-export function landText(s: Settings, r: Run, finished: Run[]): string {
-  const list = finished.map((f) => `- ${tickets(f).join(" and ")}: branch ${f.branch}, thread ${f.thread}`).join("\n");
+export function landText(s: Settings, r: Run): string {
+  const list = (r.work ?? []).map((w) => `- ${w.tickets.join(" and ")}: branch ${w.branch}, at commit ${w.commit}, thread ${threadOf(s, w)}`).join("\n");
   return told(s, "lander", { tickets: list, path: r.path, branch: r.branch, thread: r.thread });
 }
+
+/** Where the agent that did this posted. */
+const threadOf = (s: Settings, w: Work) => (isOurs(s, w) && get(s, w.tickets[0])?.thread) || `${s.topic}/${w.tickets[0]}`;
 
 /** The conversation of the agent that was on a ticket before, for it to carry on. */
 function earlier(s: Settings, id: string, cli: string): Run["back"] {
@@ -176,10 +175,7 @@ function check(s: Settings, rest: Pick<Run, "id" | "kind" | "also" | "tickets">,
   if (busy.length >= limit && !now) {
     throw new Error(`all ${limit} ${rest.kind} lane${limit > 1 ? "s are" : " is"} in use: ${busy.map(on).join("; ")}`);
   }
-  for (const id of rest.tickets ?? []) {
-    const r = get(s, id);
-    if (r?.status !== "ready") throw new Error(`${id} isn't ready to land (${r?.status ?? "no agent has been on it"})`);
-  }
+  if (rest.tickets) pick(s, rest.tickets);
 }
 
 /** Starts what looks after a run, to go on when this process and Tower have ended. */
@@ -219,18 +215,22 @@ async function start(
     // Before anything is said on the board, and again below, when nobody else can take the lane.
     check(s, rest, where.path, now);
   });
+  if (rest.tickets) bring(s, rest.tickets);
   const claimed = await claim(s, threadsOf(s, rest));
   return alone(s, () => {
     reap(s);
     check(s, rest, where.path, now);
-    const branches = rest.tickets?.map((id) => (get(s, id) as Run).branch);
-    const run: Run = { ...rest, ...where, branches, cursor, claimed: true, status: "running", started: Date.now(), back: earlier(s, rest.id, rest.cli) };
+    const taken = rest.tickets && take(s, rest.tickets);
+    const run: Run = { ...rest, ...where, work: taken, cursor, claimed: true, status: "running", started: Date.now(), back: earlier(s, rest.id, rest.cli) };
     forgetStop(s, run.id);
     const pid = background(s, run, [process.execPath, import.meta.path, "_run", run.id], toolEnv(settingsPath));
     save(s, { ...run, pid, born: bornAt(pid) });
-    for (const id of run.tickets ?? []) save(s, { ...(get(s, id) as Run), status: "landing" });
+    for (const w of taken ?? []) if (isOurs(s, w)) save(s, { ...(get(s, w.tickets[0]) as Run), status: "landing" });
+    // What it had finished before isn't finished any more.
+    if (run.kind === "task") settle(s);
     return run;
   }).catch(async (e) => {
+    if (rest.kind === "landing") await alone(s, () => settle(s)).catch(() => {});
     await leave(s, claimed).catch(() => {});
     throw e;
   });
@@ -256,10 +256,7 @@ function unfinished(s: Settings, r: Run): string | undefined {
 const ahead = (s: Settings, r: Run) => Number(git(r.path, "rev-list", "--count", "HEAD", "--not", ...mains(s, r.path)).out) > 0;
 
 const landed = (s: Settings, r: Run) =>
-  (r.tickets ?? []).filter((id, i) => {
-    const branch = r.branches?.[i] ?? get(s, id)?.branch;
-    return branch && mains(s, r.path).every((ref) => git(r.path, "merge-base", "--is-ancestor", branch, ref).ok);
-  });
+  (r.work ?? []).filter((w) => mains(s, r.path).every((ref) => git(r.path, "merge-base", "--is-ancestor", w.commit, ref).ok));
 
 /** Has the thread's page say what the ticket is and link to it. What someone has put there stays. */
 async function introduce(s: Settings, settingsPath: string, id: string, thread: string) {
@@ -358,15 +355,26 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
   });
 
   const finish = async (status: Run["status"]) => {
+    const on = landed(s, r);
     await alone(s, () => {
       if (r.kind === "landing") {
         // One whose agent has come back meanwhile has more to land.
-        for (const t of landed(s, r).map((id) => get(s, id) as Run)) if (t.status === "landing") save(s, { ...t, status: "landed" });
+        for (const w of on.filter((w) => isOurs(s, w))) {
+          const t = get(s, w.tickets[0]) as Run;
+          if (t.status === "landing") save(s, { ...t, status: "landed" });
+        }
         release(s, r);
       }
       const branch = git(r.path, "branch", "--show-current").out || r.branch;
-      save(s, { ...r, branch, status, ended: Date.now() });
+      save(s, { ...r, branch, commit: git(r.path, "rev-parse", "HEAD").out, status, ended: Date.now() });
+      const problem = settle(s);
+      if (problem) log(problem);
     });
+    // The Tower whose agent made it can't see what happened here.
+    for (const w of (r.work ?? []).filter((w) => !isOurs(s, w))) {
+      const text = on.includes(w) ? `${s.name} landed this on ${s.main}.` : `${s.name} was landing this, and it isn't on ${s.main}. It is ready to land again.`;
+      await post(threadOf(s, w), text, "dispatch", undefined, s.logins.tower).catch((e) => log(`couldn't post: ${e.message}`));
+    }
     // Nobody comes back to a landing, and its thread may be used for the next one. When that is a ticket's thread, the ticket keeps it.
     const kept = new Set(all(s).filter((o) => o.kind === "task").flatMap((o) => threadsOf(s, o)));
     if (r.kind === "landing") await leave(s, threadsOf(s, r).filter((t) => !kept.has(t))).catch((e) => log(`couldn't leave its thread: ${e.message}`));
@@ -411,7 +419,7 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
 
   if (r.kind === "landing") {
     open();
-    tell(landText(s, r, (r.tickets ?? []).map((t) => get(s, t) as Run)));
+    tell(landText(s, r));
   } else if (r.back) {
     const { session, since } = r.back;
     const got = await readAll({ newest: 1 });
@@ -484,8 +492,15 @@ export function describe(s: Settings): string {
     ...running("task").map((r) => `  ${tickets(r).join(" and ")}: ${[r.cli, ...r.options].join(" ")}, ${minutes(r)}, ${r.path}, ${r.thread}`),
     `Landing lanes: ${running("landing").length} of ${s.lanes.landing} in use`,
     ...running("landing").map((r) => `  ${r.tickets?.join(", ")}: ${[r.cli, ...r.options].join(" ")}, ${minutes(r)}, ${r.path}, ${r.thread}`),
-    `Ready to land: ${by("ready").map((r) => r.id).join(", ") || "none"} (${s.land.min} to ${s.land.max} land together)`,
   ];
+  try {
+    const known = work(s);
+    const list = (by?: string) => known.filter((w) => w.by === by).map((w) => w.tickets.join(" and ")).join(", ");
+    lines.push(`Ready to land: ${list() || "none"} (${s.land.min} to ${s.land.max} land together)`);
+    for (const by of new Set(known.map((w) => w.by))) if (by && by !== s.logins.tower) lines.push(`${by} is landing ${list(by)}`);
+  } catch (e) {
+    lines.push((e as Error).message);
+  }
   const ended = runs.filter((r) => ["stuck", "stopped", "gone"].includes(r.status));
   if (ended.length) lines.push("Stopped before finishing:", ...ended.map((r) => `  ${r.id}: ${r.status}, ${r.path}, ${r.thread}`));
   return lines.join("\n");
@@ -506,8 +521,11 @@ async function main(argv: string[]) {
 
   if (command === "agents") {
     if (args.length && help) return console.log(usage(s, command));
-    await alone(s, () => reap(s));
-    if (!args.length) return console.log(describe(s));
+    const problem = await alone(s, () => {
+      reap(s);
+      return settle(s);
+    });
+    if (!args.length) return console.log(problem ? `${describe(s)}\n${problem}` : describe(s));
     if (args[0] === "leave" && args[1]) {
       const id = args[1].replace("#", "");
       const r = get(s, id);
