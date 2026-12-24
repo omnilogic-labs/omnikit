@@ -2,6 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { author, firstLine, haveRead, type Post, read } from "./chirp";
+import { elsewhere, markOld } from "./claims";
 import { describe, resting, STATUS, wake } from "./dispatch";
 import { all, alone, reap, type Run } from "./runs";
 import { load, output, type Settings, stateDir, toolEnv } from "./settings";
@@ -47,7 +48,10 @@ async function use(s: Settings, path: string, name: string, args: unknown): Prom
 
 const line = (p: Post) => `#${p.seq} ${author(p)} in ${p.topic}: ${firstLine(p.body)}`;
 
-const toTower = (p: Post) => /(^|[^\w/])@tower\b/i.test(p.body);
+/** Its page on the board, and what mentions it. Each Tower on a board has a login of its own, and with it a page. */
+const page = (s: Settings) => `@${s.logins.tower === "claude" ? "tower" : s.logins.tower}`;
+
+const toTower = (s: Settings, p: Post) => new RegExp(`(^|[^\\w/])${page(s).replaceAll(".", "\\.")}(?![\\w-])`, "i").test(p.body);
 
 /** The agent whose thread a post is in, whether it is still at work or has finished. */
 function agentIn(s: Settings): (p: Post) => Run | undefined {
@@ -59,11 +63,14 @@ const fromTower = (s: Settings, p: Post) => p.agent === s.logins.tower && p.meta
 
 const fromOwner = (s: Settings, p: Post) => p.agent.toLowerCase() === s.owner.toLowerCase();
 
-/** In an agent's thread Tower hears only how the agent stands. What the owner says there is between them and the agent, which comes back for it if it had finished. */
-function forTower(s: Settings): (p: Post) => boolean {
+/** What is in another Tower's threads is that one's to hear, unless it mentions this one. In an agent's thread Tower hears only how the agent stands. What the owner says there is between them and the agent, which comes back for it if it had finished. */
+function forTower(s: Settings, others: Set<number>): (p: Post) => boolean {
   const agent = agentIn(s);
   return (p) => {
-    if (STATUS.test(p.body) || toTower(p)) return true;
+    if (p.meta?.claim) return false;
+    if (toTower(s, p)) return true;
+    if (others.has(p.seq)) return false;
+    if (STATUS.test(p.body)) return true;
     const r = agent(p);
     return !r || (r.status !== "running" && !(resting(r) && fromOwner(s, p)));
   };
@@ -72,11 +79,13 @@ function forTower(s: Settings): (p: Post) => boolean {
 /** Tower remembers nothing from the last time it was open, so this tells it where things stood. */
 async function soFar(s: Settings, cursor: number): Promise<string> {
   const last = { recursive: 1, newest: 1, limit: 20 };
-  const [work, page] = await Promise.all([
+  const [work, own] = await Promise.all([
     read({ topic: s.topic, ...last }, s.logins.tower),
-    read({ topic: "@tower", ...last }, s.logins.tower),
+    read({ topic: page(s), ...last }, s.logins.tower),
   ]);
-  const posts = [...work.items, ...page.items].filter((p) => p.seq <= cursor && (fromTower(s, p) || forTower(s)(p))).sort((a, b) => a.seq - b.seq);
+  const all = [...work.items, ...own.items].filter((p) => p.seq <= cursor);
+  const heard = forTower(s, await elsewhere(s, all));
+  const posts = all.filter((p) => fromTower(s, p) || heard(p)).sort((a, b) => a.seq - b.seq);
   return `You have just started. What happened before is in the tickets and on chirp, and agents carried on without you.
 
 ${describe(s)}
@@ -95,7 +104,7 @@ async function listen(s: Settings, path: string) {
   /** Brings back the agents that have finished and that the owner has written to. What was written reaches them from the thread. */
   const answer = (posts: Post[]) => {
     const agent = agentIn(s);
-    for (const p of posts.filter((p) => fromOwner(s, p) && !toTower(p) && !STATUS.test(p.body))) {
+    for (const p of posts.filter((p) => fromOwner(s, p) && !toTower(s, p) && !STATUS.test(p.body))) {
       const r = agent(p);
       if (!r || !resting(r) || waking.has(r.id)) continue;
       waking.add(r.id);
@@ -106,22 +115,28 @@ async function listen(s: Settings, path: string) {
   };
   let cursor = existsSync(file) ? Number(readFileSync(file, "utf8")) : undefined;
   let toldSoFar = cursor === undefined;
+  let marked = false;
   for (;;) {
     try {
+      if (!marked) {
+        await markOld(s);
+        marked = true;
+      }
       cursor ??= (await read({ topic: s.topic, newest: 1, limit: 1 }, s.logins.tower)).cursor;
-      const [work, page] = await Promise.all([
-        read({ topic: s.topic, recursive: 1, mentions: "@tower", since: cursor, limit: 100 }, s.logins.tower),
+      const [work, own] = await Promise.all([
+        read({ topic: s.topic, recursive: 1, mentions: page(s), since: cursor, limit: 100 }, s.logins.tower),
         // Tower's own page, where a post doesn't need to mention it.
-        read({ topic: "@tower", recursive: 1, since: cursor, limit: 100 }, s.logins.tower),
+        read({ topic: page(s), recursive: 1, since: cursor, limit: 100 }, s.logins.tower),
       ]);
       // One can have read further than the other. What is past the nearer one comes with the next look.
-      const upTo = Math.min(work.cursor, page.cursor);
-      const posts = new Map([...work.items, ...page.items].filter((p) => p.seq <= upTo).map((p) => [p.seq, p]));
-      answer([...posts.values()]);
+      const upTo = Math.min(work.cursor, own.cursor);
+      const posts = new Map([...work.items, ...own.items].filter((p) => p.seq <= upTo).map((p) => [p.seq, p]));
+      const others = await elsewhere(s, [...posts.values()]);
+      answer([...posts.values()].filter((p) => !others.has(p.seq)));
       const heard = [...posts.values()]
         .sort((a, b) => a.seq - b.seq)
         .filter((p) => !fromTower(s, p))
-        .filter(forTower(s));
+        .filter(forTower(s, others));
       const lines = heard.map(line);
       const lost = await alone(s, () => reap(s));
       lines.push(...lost.map((r) => `The agent on ${r.id} has disappeared. Its worktree is ${r.path}`));

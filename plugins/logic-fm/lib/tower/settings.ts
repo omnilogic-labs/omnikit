@@ -137,10 +137,14 @@ export function toolEnv(settingsPath: string, extra: Record<string, string> = {}
   };
 }
 
+/** This plugin's commands are bash scripts, which Windows can't start, so there they are run as what they stand for. */
+const OWN: Record<string, string> = { chirp: "chirp.ts", "logic-dispatch": "dispatch.ts", "logic-route": "route.ts", "logic-tickets": "tickets.ts" };
+
 /** Runs one program without a shell and returns what it printed, as text and as it was. */
 export async function output(cmd: string[], opts: { cwd?: string; env?: Record<string, string>; stdin?: string | Uint8Array; timeout?: number } = {}) {
   const env = opts.env ?? (process.env as Record<string, string>);
-  const exe = cmd[0].includes("/") ? cmd[0] : (Bun.which(cmd[0], { PATH: env.PATH }) ?? cmd[0]);
+  if (process.platform === "win32" && OWN[cmd[0]]) cmd = [process.execPath, join(import.meta.dir, OWN[cmd[0]]), ...cmd.slice(1)];
+  const exe = /[\\/]/.test(cmd[0]) ? cmd[0] : (Bun.which(cmd[0], { PATH: env.PATH }) ?? cmd[0]);
   const proc = Bun.spawn([exe, ...cmd.slice(1)], {
     cwd: opts.cwd,
     env,
@@ -148,6 +152,7 @@ export async function output(cmd: string[], opts: { cwd?: string; env?: Record<s
     stdout: "pipe",
     stderr: "pipe",
     timeout: opts.timeout ?? 120_000,
+    windowsHide: true,
   });
   const [bytes, err, code] = await Promise.all([
     new Response(proc.stdout).bytes(),

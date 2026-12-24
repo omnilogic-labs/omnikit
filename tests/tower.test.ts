@@ -363,6 +363,105 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     expect(readFileSync(log, "utf8")).toContain("it starts afresh");
   });
 
+  test.concurrent("two Towers share a topic: one takes a ticket, and each hears only its own agents and what is said to both", async () => {
+    const w = workspace({ name: "one", logins: { tower: "one" } });
+    const second = join(w.dir, "two.json");
+    writeFileSync(second, JSON.stringify({ ...JSON.parse(readFileSync(w.settings, "utf8")), name: "two", logins: { tower: "two" } }));
+    const envs = { one: w.env, two: { ...w.env, TOWER_SETTINGS: second } };
+    const as = async (who: "one" | "two", ...cmd: string[]) => {
+      const p = Bun.spawn(cmd, { cwd: w.repo, env: envs[who], stdout: "pipe", stderr: "pipe" });
+      const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+      return (out + err).trim();
+    };
+    const run = (who: string, id: string): Run => JSON.parse(readFileSync(join(w.dir, "state", who, "runs", `${id}.json`), "utf8"));
+    const until = async (who: string, id: string, status: string) => {
+      for (let i = 0; i < 150 && run(who, id).status !== status; i++) await Bun.sleep(100);
+      expect(run(who, id).status).toBe(status as Run["status"]);
+    };
+    const start = (who: "one" | "two", id: string, tree: string, thread = `demo/${id}`) => as(who, "logic-dispatch", "claude", id, tree, thread, "--model", "sonnet");
+
+    // Both go for a ticket at once.
+    const [a, b] = [w.tree("race-a"), w.tree("race-b")];
+    const said = await Promise.all([start("one", "waits-1", a), start("two", "waits-1", b)]);
+    expect(said.filter((t) => t.includes("claude is on waits-1"))).toHaveLength(1);
+    expect(said.filter((t) => t.includes("has demo/waits-1. Leave it"))).toHaveLength(1);
+    const [has, not] = said[0].includes("is on") ? (["one", "two"] as const) : (["two", "one"] as const);
+    expect(await start(not, "waits-1", not === "one" ? a : b, "demo/other-name")).toContain(`${has} has demo/waits-1. Leave it`);
+    await start(not, "good-9", w.tree("good-9"));
+    await until(not, "good-9", "ready");
+
+    const towers = (["one", "two"] as const).map((who) => {
+      const p = Bun.spawn(["bun", join(BIN, "../lib/tower/server.ts")], { cwd: w.repo, env: envs[who], stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+      p.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+      p.stdin.flush();
+      return { who, p };
+    });
+    for (let i = 0; i < 100 && !["one", "two"].every((who) => existsSync(join(w.dir, "state", who, "cursor"))); i++) await Bun.sleep(100);
+    const sam = (topic: string, text: string) => Bun.spawnSync(["chirp", "post", topic, text], { env: { ...w.env, CHIRP_AS: "sam" } });
+    sam("demo", "for you both");
+    sam("demo/waits-1", "only for the agent");
+    sam("demo/waits-1/notes", "under its thread");
+    sam("demo/waits-1", `@${not} have a look`);
+    sam("demo/waits-1", "stuck: how it stands");
+    sam("demo/good-9", "why green?");
+    for (let i = 0; i < 100 && !(await w.board()).includes("is back"); i++) await Bun.sleep(100);
+    await Bun.sleep(1500);
+    const told: Record<string, string> = {};
+    for (const { who, p } of towers) {
+      p.kill();
+      told[who] = await new Response(p.stdout).text();
+    }
+    for (const who of [has, not]) {
+      expect(told[who]).toContain("for you both");
+      expect(told[who]).not.toContain("only for the agent");
+      expect(told[who]).not.toContain("sam in demo/good-9");
+      expect(told[who]).not.toContain("takes this");
+    }
+    expect(told[has]).toContain("stuck: how it stands");
+    expect(told[not]).not.toContain("stuck: how it stands");
+    expect(told[not]).not.toContain("under its thread");
+    expect(told[not]).toContain("have a look");
+    // The agent that had finished came back once, where it ran.
+    expect((await w.board()).match(/is back/g)).toHaveLength(1);
+    await until(not, "good-9", "ready");
+    expect(existsSync(join(w.dir, "state", has, "runs/good-9.json"))).toBe(false);
+
+    // A ticket is handed over once nobody is on it.
+    expect(await as(has, "logic-dispatch", "agents", "leave", "waits-1")).toContain("Stop it first");
+    await as(has, "logic-dispatch", "agents", "stop", "waits-1");
+    await until(has, "waits-1", "stopped");
+    const tree = not === "one" ? a : b;
+    for (let i = 0; i < 50 && (await as(has, "logic-dispatch", "agents", "leave", "waits-1")).includes("Stop it first"); i++) await Bun.sleep(100);
+    expect(await start(not, "waits-1", tree)).toContain("claude is on waits-1");
+    await as(not, "logic-dispatch", "agents", "stop", "waits-1");
+    await until(not, "waits-1", "stopped");
+  });
+
+  test.concurrent("threads from before there were claims are marked on their pages, without a post", async () => {
+    const w = workspace({ logins: { tower: "one" } });
+    await w.send("good-1");
+    await w.until("good-1", "ready");
+    const board = join(w.dir, "board");
+    writeFileSync(board, readFileSync(board, "utf8").split("\n").filter((l) => !l.includes('"claim"')).join("\n"));
+    const { claimed, ...run } = w.state("good-1");
+    expect(claimed).toBe(true);
+    writeFileSync(join(w.dir, "state/demo/runs/good-1.json"), JSON.stringify(run));
+    const before = readFileSync(board, "utf8");
+    const p = Bun.spawn(["bun", join(BIN, "../lib/tower/server.ts")], { cwd: w.repo, env: w.env, stdin: "pipe", stdout: "ignore" });
+    p.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+    p.stdin.flush();
+    for (let i = 0; i < 100 && !w.state("good-1").claimed; i++) await Bun.sleep(100);
+    p.kill();
+    const page = JSON.parse(readFileSync(join(w.dir, "board.d/api/topics/demo/good-1"), "utf8"));
+    expect(page).toEqual({ meta: { description: "Ticket good-1", link: "https://example.com/good-1", tower: "one" } });
+    expect(readFileSync(board, "utf8")).toBe(before);
+    expect(w.state("good-1").status).toBe("ready");
+    const second = join(w.dir, "two.json");
+    writeFileSync(second, JSON.stringify({ ...JSON.parse(readFileSync(w.settings, "utf8")), name: "two", logins: { tower: "two" } }));
+    const other = Bun.spawnSync(["logic-dispatch", "claude", "good-1", w.tree("other"), "demo/good-1", "--model", "sonnet"], { cwd: w.repo, env: { ...w.env, TOWER_SETTINGS: second } });
+    expect(other.stderr.toString()).toContain("one has demo/good-1. Leave it");
+  });
+
   test.concurrent("Tower and its agents don't start without a chirp login, and say how to get one", async () => {
     const w = workspace();
     rmSync(join(w.dir, ".config/chirp/config.json"));
@@ -411,7 +510,8 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     expect((await w.send("good-1")).text).toContain("claude is on good-1");
     await w.until("good-1", "ready");
     expect(asked).toEqual([{ name: "demo-good-1", topic: "demo", reads: "demo" }]);
-    expect(posts.map((p) => [p.agent, p.topic, p.body])).toEqual([["demo-good-1", "demo/good-1", "done: made it"]]);
+    expect(posts[0]).toMatchObject({ agent: "tower", topic: "demo/good-1", meta: { claim: "take" } });
+    expect(posts.slice(1).map((p) => [p.agent, p.topic, p.body])).toEqual([["demo-good-1", "demo/good-1", "done: made it"]]);
     expect(passes.size).toBe(0);
     expect(readFileSync(join(w.dir, "state/demo/runs/good-1.log"), "utf8")).not.toContain("pass-1");
 
@@ -420,11 +520,11 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     sam("demo/notes", "look here first");
     sam("demo/other", "not for it");
     await w.send("asks");
-    for (let i = 0; i < 100 && posts.length < 4; i++) await Bun.sleep(100);
-    expect(read).toEqual([2]);
+    for (let i = 0; i < 100 && posts.length < 6; i++) await Bun.sleep(100);
+    expect(read).toEqual([3]);
     sam("demo/asks", "make it red");
     await w.until("asks", "answered");
-    expect(read).toEqual([2, 5]);
+    expect(read).toEqual([3, 7]);
     server.stop(true);
   });
 

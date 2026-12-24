@@ -3,8 +3,9 @@ import { closeSync, existsSync, openSync, readFileSync, realpathSync } from "nod
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { call, endPass, issue, type Pass, seen } from "./board";
+import { claim, leave, threadsOf } from "./claims";
 import { author, firstLine, type Post, post, read } from "./chirp";
-import { all, alive, alone, bornAt, get, logFile, reap, release, type Run, save } from "./runs";
+import { all, alive, alone, askedToStop, askToStop, bornAt, forgetStop, get, logFile, reap, release, type Run, save } from "./runs";
 import { told } from "./roles";
 import { find, load, output, type Settings, toolEnv } from "./settings";
 
@@ -51,7 +52,8 @@ Takes ${s.land.min} to ${s.land.max} tickets, or fewer with --early. \`agents\` 
   }
   if (command === "agents") {
     return `Usage: agents                 what is running, ready to land, or stopped
-       agents stop <ticket>   stop the agent on a ticket. Its worktree stays as it is`;
+       agents stop <ticket>   stop the agent on a ticket. Its worktree stays as it is
+       agents leave <ticket>  give up a ticket, so that another Tower can take it`;
   }
   return `Usage: ${command ?? "claude|agy"} <ticket> <worktree> <thread> <options>
 
@@ -73,11 +75,14 @@ function git(cwd: string, ...args: string[]): { ok: boolean; out: string } {
 const mains = (s: Settings, cwd: string) =>
   [`refs/heads/${s.main}`, `refs/remotes/origin/${s.main}`].filter((ref) => git(cwd, "show-ref", "-q", "--verify", ref).ok);
 
+/** A folder as this system writes it. Git on Windows says D:/x for D:\x. */
+const folder = (path: string) => (existsSync(path) ? realpathSync(path) : path);
+
 function checkWorktree(s: Settings, given: string): { path: string; branch: string } {
   if (!existsSync(given)) throw new Error(`there is no folder ${given}. Give the worktree's full path`);
   const path = realpathSync(resolve(given));
-  const common = (dir: string) => git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir").out;
-  if (git(path, "rev-parse", "--show-toplevel").out !== path || common(path) !== common(s.repo)) {
+  const common = (dir: string) => folder(git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir").out);
+  if (folder(git(path, "rev-parse", "--show-toplevel").out) !== path || common(path) !== common(s.repo)) {
     throw new Error(`${path} isn't a worktree of ${s.repo}`);
   }
   if (path === s.repo) throw new Error("that is the main checkout. Make a worktree for this");
@@ -155,6 +160,7 @@ async function start(
   const still = () => before !== undefined && before.status !== "running" && alive(before);
   for (const until = Date.now() + LEAVING; still() && Date.now() < until; ) await Bun.sleep(200);
   if (still()) throw new Error(`an agent is still on ${rest.id}, though it is down as ${before?.status}`);
+  const claimed = await claim(s, threadsOf(s, rest));
   return alone(s, () => {
     reap(s);
     const running = all(s).filter((r) => r.status === "running");
@@ -172,10 +178,12 @@ async function start(
       if (r?.status !== "ready") throw new Error(`${id} isn't ready to land (${r?.status ?? "no agent has been on it"})`);
     }
     const branches = rest.tickets?.map((id) => (get(s, id) as Run).branch);
-    const run: Run = { ...rest, ...where, branches, cursor, status: "running", started: Date.now(), back: earlier(s, rest.id, rest.cli) };
+    const run: Run = { ...rest, ...where, branches, cursor, claimed: true, status: "running", started: Date.now(), back: earlier(s, rest.id, rest.cli) };
+    forgetStop(s, run.id);
     const log = openSync(logFile(s, run.id), "a");
     const child = spawn(process.execPath, [import.meta.path, "_run", run.id], {
       detached: true,
+      windowsHide: true,
       stdio: ["ignore", log, log],
       env: toolEnv(settingsPath),
       cwd: where.path,
@@ -186,6 +194,9 @@ async function start(
     save(s, { ...run, pid: child.pid, born: bornAt(child.pid) });
     for (const id of run.tickets ?? []) save(s, { ...(get(s, id) as Run), status: "landing" });
     return run;
+  }).catch(async (e) => {
+    await leave(s, claimed).catch(() => {});
+    throw e;
   });
 }
 
@@ -256,7 +267,7 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
   let last = Date.now();
   const open = (back: string[] = []) => {
     let heard = false;
-    agent = spawn(Bun.which(exe, { PATH: env.PATH }) ?? exe, [...args, ...back], { cwd: r.path, env, detached: true, stdio: ["pipe", "pipe", "inherit"] });
+    agent = spawn(Bun.which(exe, { PATH: env.PATH }) ?? exe, [...args, ...back], { cwd: r.path, env, detached: true, windowsHide: true, stdio: ["pipe", "pipe", "inherit"] });
     agent.on("error", (e) => {
       log(`${exe} didn't start: ${e.message}`);
       exited = true;
@@ -314,10 +325,15 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
       const branch = git(r.path, "branch", "--show-current").out || r.branch;
       save(s, { ...r, branch, status, ended: Date.now() });
     });
+    // Nobody comes back to a landing, and its thread may be used for the next one.
+    if (r.kind === "landing") await leave(s, threadsOf(s, r)).catch((e) => log(`couldn't leave its thread: ${e.message}`));
     if (own) await endPass(s.logins.tower, name).catch((e) => log(`couldn't end its pass: ${e.message}`));
     agent.stdin?.end();
     for (let i = 0; i < 100 && !exited && !stopping; i++) await Bun.sleep(100);
+    forgetStop(s, r.id);
     // Anything it left running goes with it.
+    if (process.platform === "win32") Bun.spawnSync(["taskkill", "/T", "/F", "/PID", `${agent.pid}`], { stdout: "ignore", stderr: "ignore", windowsHide: true });
+    else
     for (const signal of ["SIGTERM", "SIGKILL"] as const) {
       try {
         process.kill(-(agent.pid as number), signal);
@@ -337,7 +353,7 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
   let sentBack = 0;
   // The agent can also post with its login directly, and then its name is missing.
   const mine = (p: Post) => (own ? p.agent === name : p.meta?.from === name) || (p.agent === login && !p.meta?.from && STATUS.test(p.body));
-  const others = (posts: Post[]) => posts.filter((p) => !mine(p) && !(p.agent === s.logins.tower && p.meta?.from === "dispatch"));
+  const others = (posts: Post[]) => posts.filter((p) => !mine(p) && !p.meta?.claim && !(p.agent === s.logins.tower && p.meta?.from === "dispatch"));
   const relay = (posts: Post[]) => posts.map((p) => `${author(p)} posted #${p.seq} in ${p.topic}:\n\n${p.body}`).join("\n\n---\n\n");
 
   if (r.kind === "landing") {
@@ -357,6 +373,7 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
 
   for (;;) {
     await Bun.sleep(POLL);
+    stopping ||= askedToStop(s, r.id);
     const wasOver = over;
     const wasExited = exited;
     let posts: Post[] = [];
@@ -432,10 +449,17 @@ async function main(argv: string[]) {
     if (args.length && help) return console.log(usage(s, command));
     await alone(s, () => reap(s));
     if (!args.length) return console.log(describe(s));
+    if (args[0] === "leave" && args[1]) {
+      const id = args[1].replace("#", "");
+      const r = get(s, id);
+      if (r && alive(r)) throw new Error(`an agent is still on ${id}. Stop it first`);
+      await leave(s, threadsOf(s, r ?? { id, kind: "task", thread: s.topic }));
+      return console.log(`${id} is free for another Tower`);
+    }
     if (args[0] !== "stop" || !args[1]) throw new Error(usage(s, command));
     const r = get(s, args[1].replace("#", ""));
     if (!r || r.status !== "running" || !alive(r)) throw new Error(`no agent is on ${args[1]}`);
-    process.kill(r.pid as number, "SIGTERM");
+    askToStop(s, r);
     return console.log(`stopping the agent on ${r.id}`);
   }
   if (command === "land") {

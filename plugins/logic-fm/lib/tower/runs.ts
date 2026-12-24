@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dlopen } from "bun:ffi";
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { locked, type Settings, stateDir } from "./settings";
 
@@ -28,6 +29,8 @@ export interface Run {
   /** The conversation this carries on, and when that one ended. */
   back?: { session: string; since: number };
   status: Status;
+  /** Its thread says which Tower it belongs to. */
+  claimed?: boolean;
   pid?: number;
   born?: string;
   started: number;
@@ -59,6 +62,26 @@ export function all(s: Settings): Run[] {
     .sort((a, b) => a.started - b.started);
 }
 
+let kernel32: ReturnType<typeof openKernel32> | undefined;
+const openKernel32 = () =>
+  dlopen("kernel32.dll", {
+    OpenProcess: { args: ["u32", "i32", "u32"], returns: "u64" },
+    GetProcessTimes: { args: ["u64", "ptr", "ptr", "ptr", "ptr"], returns: "i32" },
+    CloseHandle: { args: ["u64"], returns: "i32" },
+  }).symbols;
+
+/** Windows has no ps. A process that has ended can still be asked about while something holds on to it, and counts as gone. */
+function bornOnWindows(pid: number): string {
+  kernel32 ??= openKernel32();
+  const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+  const handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+  if (!handle) return "";
+  const [born, ended, inKernel, inUser] = Array.from({ length: 4 }, () => new BigUint64Array(1));
+  const ok = kernel32.GetProcessTimes(handle, born, ended, inKernel, inUser);
+  kernel32.CloseHandle(handle);
+  return ok && !ended[0] ? `${born[0]}` : "";
+}
+
 /** When a process began. Together with its number it names one process, even after numbers are reused. */
 export function bornAt(pid: number): string {
   // ps works this out from the clock on Linux, and its answer can move by a second.
@@ -69,11 +92,22 @@ export function bornAt(pid: number): string {
       return "";
     }
   }
+  if (process.platform === "win32") return bornOnWindows(pid);
   const ps = Bun.spawnSync(["ps", "-o", "lstart=", "-p", `${pid}`], { stdout: "pipe", stderr: "ignore" });
   return ps.stdout.toString().trim();
 }
 
 export const alive = (r: Run) => Boolean(r.pid && r.born && bornAt(r.pid) === r.born);
+
+const stopFile = (s: Settings, id: string) => join(stateDir(s), "runs", `${id}.stop`);
+
+/** Asks whoever supervises a run to stop it. On Windows a signal would end the supervisor on the spot and leave its agent running. */
+export function askToStop(s: Settings, r: Run) {
+  if (process.platform === "win32") writeFileSync(stopFile(s, r.id), "");
+  else process.kill(r.pid as number, "SIGTERM");
+}
+export const askedToStop = (s: Settings, id: string) => process.platform === "win32" && existsSync(stopFile(s, id));
+export const forgetStop = (s: Settings, id: string) => rmSync(stopFile(s, id), { force: true });
 
 /** Marks runs whose process has disappeared, and returns the ones it found. Call it while holding the lock. */
 export function reap(s: Settings): Run[] {

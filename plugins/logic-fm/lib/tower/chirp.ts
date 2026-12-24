@@ -8,7 +8,7 @@ export interface Post {
   topic: string;
   agent: string;
   body: string;
-  meta: { from?: string; reply_to?: number };
+  meta: { from?: string; reply_to?: number; claim?: "take" | "leave" };
   created_at: number;
 }
 
@@ -51,8 +51,8 @@ async function agentRead(posts: Post[]) {
   if (board && pass && posts.length) await seen({ board, pass }, posts.map((p) => p.seq)).catch(() => {});
 }
 
-export async function post(topic: string, body: string, from?: string, reply?: number, as?: string): Promise<Post> {
-  const meta = { ...(from && { from }), ...(reply && { reply_to: reply }) };
+export async function post(topic: string, body: string, from?: string, reply?: number, as?: string, more: Partial<Post["meta"]> = {}): Promise<Post> {
+  const meta = { ...(from && { from }), ...(reply && { reply_to: reply }), ...more };
   const res = await call<Post & { message?: Post }>(as ?? login(), "POST", "/api/messages", { topic, body, meta });
   return res.message ?? res;
 }
