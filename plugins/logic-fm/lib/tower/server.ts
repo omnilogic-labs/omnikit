@@ -63,13 +63,19 @@ const fromTower = (s: Settings, p: Post) => p.agent === s.logins.tower && p.meta
 
 const fromOwner = (s: Settings, p: Post) => p.agent.toLowerCase() === s.owner.toLowerCase();
 
-/** What is in another Tower's threads is that one's to hear, unless it mentions this one. In an agent's thread Tower hears only how the agent stands. What the owner says there is between them and the agent, which comes back for it if it had finished. */
+/** The part of the board that is about this project. Towers talk to each other anywhere in it. */
+const project = (s: Settings) => s.topic.split("/")[0];
+
+const under = (p: Post, topic: string) => p.topic === topic || p.topic.startsWith(`${topic}/`);
+
+/** What is in another Tower's threads is that one's to hear, unless it mentions this one. In an agent's thread Tower hears only how the agent stands. What the owner says there is between them and the agent, which comes back for it if it had finished. Outside the tickets it hears what another Tower says, mentioned or not. */
 function forTower(s: Settings, others: Set<number>): (p: Post) => boolean {
   const agent = agentIn(s);
   return (p) => {
     if (p.meta?.claim) return false;
     if (toTower(s, p)) return true;
     if (others.has(p.seq)) return false;
+    if (!under(p, s.topic) && !under(p, page(s))) return p.meta?.from === "tower" && p.agent !== s.logins.tower;
     if (STATUS.test(p.body)) return true;
     const r = agent(p);
     return !r || (r.status !== "running" && !(resting(r) && fromOwner(s, p)));
@@ -78,10 +84,10 @@ function forTower(s: Settings, others: Set<number>): (p: Post) => boolean {
 
 /** Tower remembers nothing from the last time it was open, so this tells it where things stood. */
 async function soFar(s: Settings, cursor: number): Promise<string> {
-  const last = { recursive: 1, newest: 1, limit: 20 };
+  const last = { recursive: 1, newest: 1 };
   const [work, own] = await Promise.all([
-    read({ topic: s.topic, ...last }, s.logins.tower),
-    read({ topic: page(s), ...last }, s.logins.tower),
+    read({ topic: project(s), ...last, limit: 100 }, s.logins.tower),
+    read({ topic: page(s), ...last, limit: 20 }, s.logins.tower),
   ]);
   const all = [...work.items, ...own.items].filter((p) => p.seq <= cursor);
   const heard = forTower(s, await elsewhere(s, all));
@@ -124,7 +130,7 @@ async function listen(s: Settings, path: string) {
       }
       cursor ??= (await read({ topic: s.topic, newest: 1, limit: 1 }, s.logins.tower)).cursor;
       const [work, own] = await Promise.all([
-        read({ topic: s.topic, recursive: 1, mentions: page(s), since: cursor, limit: 100 }, s.logins.tower),
+        read({ topic: project(s), recursive: 1, mentions: page(s), since: cursor, limit: 100 }, s.logins.tower),
         // Tower's own page, where a post doesn't need to mention it.
         read({ topic: page(s), recursive: 1, since: cursor, limit: 100 }, s.logins.tower),
       ]);

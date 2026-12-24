@@ -437,6 +437,43 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     await until(not, "waits-1", "stopped");
   });
 
+  test.concurrent("a Tower hears what another one says anywhere in the project, without being mentioned", async () => {
+    const w = workspace({ topic: "demo/tickets", logins: { tower: "one" } });
+    const says = (as: string, topic: string, text: string, name?: string) =>
+      Bun.spawnSync(["chirp", "post", topic, text], { env: { ...w.env, CHIRP_AS: as, ...(name && { CHIRP_NAME: name }) } });
+    const open = () => {
+      const p = Bun.spawn(["bun", join(BIN, "../lib/tower/server.ts")], { cwd: w.repo, env: w.env, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+      p.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+      p.stdin.flush();
+      return p;
+    };
+    const at = () => (existsSync(join(w.dir, "state/demo/cursor")) ? Number(readFileSync(join(w.dir, "state/demo/cursor"), "utf8")) : -1);
+    const until = async (seq: number) => {
+      for (let i = 0; i < 100 && at() < seq; i++) await Bun.sleep(100);
+      expect(at()).toBe(seq);
+    };
+    const first = open();
+    await until(0);
+    says("two", "demo/tower", "12 is ready to land", "tower");
+    says("one", "demo/tower", "said by itself", "tower");
+    says("two", "demo/notes", "an agent's note", "demo-12");
+    says("sam", "demo/notes", "a note of Sam's");
+    says("two", "elsewhere", "another project", "tower");
+    says("sam", "demo/tickets", "for Tower");
+    await until(6);
+    first.kill();
+    const told = await new Response(first.stdout).text();
+    expect(told).toContain("#1 two (tower) in demo/tower: 12 is ready to land");
+    expect(told).toContain("#6 sam in demo/tickets: for Tower");
+    for (const n of [2, 3, 4, 5]) expect(told).not.toContain(`#${n} `);
+
+    // The next time it opens, it knows what was said between them.
+    const again = open();
+    const start = JSON.parse(new TextDecoder().decode((await again.stdout.getReader().read()).value)).params.content;
+    again.kill();
+    expect(start).toContain("#1 two (tower) in demo/tower: 12 is ready to land\n#2 one (tower) in demo/tower: said by itself\n#6 sam in demo/tickets: for Tower\n\nPick up");
+  });
+
   test.concurrent("threads from before there were claims are marked on their pages, without a post", async () => {
     const w = workspace({ logins: { tower: "one" } });
     await w.send("good-1");
