@@ -150,3 +150,16 @@ test("other commands pass through as before", () => {
     "http://localhost:1",
   ]);
 });
+
+test("browser arguments from the config file are kept", () => {
+  writeFileSync(
+    join(root, "skills/logic-browser/node_modules/.bin/agent-browser"),
+    '#!/bin/bash\nfor a in "$@"; do [ "$a" = --help ] && exit 0; done\necho "$AGENT_BROWSER_ARGS"\n'
+  );
+  const config = join(root, "config.json");
+  writeFileSync(config, '{\n  "args": "--no-sandbox"\n}\n');
+  const extra = { AGENT_BROWSER_CONFIG: config, AGENT_BROWSER_ARGS: "" };
+  expect(run(["open", "x"], extra).out).toStartWith("--no-sandbox,--blink-settings=");
+  extra.AGENT_BROWSER_ARGS = "--mute-audio";
+  expect(run(["open", "x"], extra).out).toStartWith("--mute-audio,--blink-settings=");
+});

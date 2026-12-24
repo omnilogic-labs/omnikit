@@ -393,6 +393,11 @@ for _a in "$@"; do
   _argv+=("$_a")
 done
 if [ "$_merged" = 0 ]; then
+  # The variable replaces "args" from the config file, so start from the file's value.
+  _config="${AGENT_BROWSER_CONFIG:-$HOME/.agent-browser/config.json}"
+  if [ -z "${AGENT_BROWSER_ARGS:-}" ] && [ -r "$_config" ]; then
+    AGENT_BROWSER_ARGS="$(sed -nE 's/.*"args"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' "$_config")"
+  fi
   export AGENT_BROWSER_ARGS="${AGENT_BROWSER_ARGS:+$AGENT_BROWSER_ARGS,}$_mouse"
 fi
 
