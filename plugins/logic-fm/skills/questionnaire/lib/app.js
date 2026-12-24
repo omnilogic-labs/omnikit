@@ -143,9 +143,9 @@
       out.push("");
       out.push(q.id + ". " + q.title + (q.blocking ? " [blocking]" : ""));
       var answer;
-      if (a.idk) answer = "I don't know. Default applies: " + q.idk;
+      if (a.idk) answer = "I don't know" + (q.idk ? ". Then: " + q.idk : "");
       else if (a.choices.length) answer = a.choices.map((v) => optionText(q, v)).join("; ");
-      else answer = "(none). With no reply: " + q.no_reply;
+      else answer = "(none)" + (q.no_reply ? ". With no reply: " + q.no_reply : "");
       out.push("  Answer: " + answer);
       if (a.note.trim()) out.push("  Note: " + oneLine(a.note));
       var rated = [];
@@ -215,8 +215,11 @@
     if (q.blocking) html += '<span class="chip chip-block">Blocking</span>';
     html += '<span class="q-state" id="q-state-' + i + '"></span></header>';
     html += "<h2>" + esc(q.title) + "</h2>";
-    html +=
-      '<p class="q-noreply"><strong>If you do not answer:</strong> ' + inline(q.no_reply) + "</p>";
+    if (q.no_reply)
+      html +=
+        '<p class="q-noreply"><strong>If you do not answer:</strong> ' +
+        inline(q.no_reply) +
+        "</p>";
     if (q.background)
       html += '<section class="q-sec"><h3>Background</h3>' + md(q.background) + "</section>";
     if (q.what_happened)
@@ -274,9 +277,10 @@
       '-idk" name="' +
       name +
       '" value="__idk__"><span class="opt-body"><span class="opt-label">I don\'t know</span>' +
-      '<span class="opt-desc"><p>If you pick this: ' +
-      inline(q.idk) +
-      "</p></span></span></label></div>";
+      (q.idk
+        ? '<span class="opt-desc"><p>If you pick this: ' + inline(q.idk) + "</p></span>"
+        : "") +
+      "</span></label></div>";
     html += "</fieldset>";
     html +=
       '<label class="note-label" for="' +

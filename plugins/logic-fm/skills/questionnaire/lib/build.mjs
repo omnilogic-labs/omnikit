@@ -32,7 +32,6 @@ const MIME = {
 const MB = 1024 * 1024;
 const FILE_MAX = 15 * MB;
 const PAGE_MAX = 16 * MB;
-const WARN_AT = 4 * MB;
 
 const str = (v) => typeof v === "string" && v.trim() !== "";
 
@@ -77,17 +76,7 @@ export function validate(spec) {
     else if (ids.has(q.id)) errs.push(`${at}.id: duplicate id "${q.id}"`);
     else ids.add(q.id);
     if (!str(q.title)) errs.push(`${at}.title: required string`);
-    if (!str(q.idk))
-      errs.push(`${at}.idk: required, what happens if the owner answers "I don't know"`);
-    if (q.no_reply !== undefined && !str(q.no_reply))
-      errs.push(`${at}.no_reply: must be a non-empty string`);
-    else if (q.blocking === true && q.no_reply === undefined)
-      errs.push(`${at}.no_reply: required when blocking, what waits until the owner answers`);
-    if (!str(q.background))
-      errs.push(
-        `${at}.background: required, 1 to 3 plain sentences: what this is, why it matters, what happened so far`
-      );
-    for (const k of ["tag", "background", "what_happened"]) {
+    for (const k of ["tag", "background", "what_happened", "idk", "no_reply"]) {
       if (q[k] !== undefined && typeof q[k] !== "string") errs.push(`${at}.${k}: must be a string`);
     }
     for (const k of ["blocking", "multi"]) {
@@ -145,9 +134,6 @@ function checkCompare(list, at, errs) {
   });
 }
 
-// Sentences in a background: ends of sentences, ignoring list markers.
-const sentences = (s) => (s.trim().match(/[.!?](?=\s|$)/g) ?? []).length || 1;
-
 // Keep "</script" and "<!--" out of the inline JSON.
 const jsonForScript = (v) => JSON.stringify(v).replace(/</g, "\\u003c");
 
@@ -180,8 +166,6 @@ export function render(spec, baseDir, { embed = false } = {}) {
     const size = statSync(src).size;
     if (size > FILE_MAX)
       throw new Error(`image over 15 MB, the artifact file limit: ${path} (shrink or convert it)`);
-    if (size > WARN_AT)
-      warnings.push(`${path} is ${(size / MB).toFixed(1)} MB; a jpg or webp loads faster`);
     total += size;
     let dest;
     if (embed) {
@@ -197,13 +181,6 @@ export function render(spec, baseDir, { embed = false } = {}) {
     bySrc.set(src, dest);
     return { path: dest, caption, alt };
   };
-  spec.questions.forEach((q, i) => {
-    const n = sentences(q.background);
-    if (n > 3)
-      warnings.push(
-        `questions[${i}].background is ${n} sentences; keep it to 1 to 3 and move the rest to what_happened`
-      );
-  });
   // The comparison view: the spec's own subjects, or, when two or more
   // options carry images, one subject that sets each option's first image
   // side by side. compare: false turns it off.
@@ -231,11 +208,10 @@ export function render(spec, baseDir, { embed = false } = {}) {
     tag: q.tag ?? "",
     blocking: q.blocking === true,
     multi: q.multi === true,
-    background: q.background,
+    background: q.background ?? "",
     what_happened: q.what_happened ?? "",
-    idk: q.idk,
-    // What happens if the question is left unanswered: its own text, else the idk default.
-    no_reply: q.no_reply ?? q.idk,
+    idk: q.idk ?? "",
+    no_reply: q.no_reply ?? "",
     images: (q.images ?? []).map(image),
     compare: compareOf(q),
     options: q.options.map((o) => ({

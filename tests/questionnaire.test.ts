@@ -72,41 +72,26 @@ test("validate names each missing field", () => {
     title: "",
     questions: [
       { id: "a", title: "A", options: [] },
-      { id: "a", title: "B", background: "Why.", options: [{ label: "x" }], idk: "d" },
+      { id: "a", title: "B", options: [{ label: "x" }], idk: 7 },
     ],
   });
   expect(errs).toContain("title: required string");
   expect(errs).toContain("questions[0].options: required, at least one");
-  expect(errs.some((e) => e.startsWith("questions[0].idk"))).toBe(true);
-  expect(errs.some((e) => e.startsWith("questions[0].background: required"))).toBe(true);
-  expect(errs.some((e) => e.startsWith("questions[1].background"))).toBe(false);
+  expect(errs).toContain("questions[1].idk: must be a string");
   expect(errs).toContain('questions[1].id: duplicate id "a"');
 });
 
-test("every question must carry background, and a long one is flagged", () => {
-  const spec = sample();
-  spec.questions[3].background = "   ";
-  expect(validate(spec).join()).toContain("questions[3].background: required");
-  expect(() => render(spec, join(SKILL, "examples"))).toThrow("background: required");
-
-  const long = sample();
-  long.questions[3].background = "One. Two. Three. Four.";
-  const { warnings } = render(long, join(SKILL, "examples"));
-  expect(warnings.join()).toContain("questions[3].background is 4 sentences");
-  expect(render(sample(), join(SKILL, "examples")).warnings).toEqual([]);
-});
-
-test("a blocking question must say what happens with no reply", () => {
-  const spec = sample();
-  spec.questions[0].blocking = true;
-  delete spec.questions[0].no_reply;
-  spec.questions[1].no_reply = "";
-  const errs = validate(spec);
-  expect(errs.some((e) => e.startsWith("questions[0].no_reply: required"))).toBe(true);
-  expect(errs.some((e) => e.startsWith("questions[1].no_reply: must be"))).toBe(true);
-  spec.questions[0].blocking = false;
-  delete spec.questions[1].no_reply;
-  expect(validate(spec)).toEqual([]);
+test("a question needs only an id, a title and options", async () => {
+  const { html } = render(
+    { title: "T", questions: [{ id: "a", title: "A", options: [{ label: "x" }] }] },
+    "/"
+  );
+  const p = await open(html);
+  expect(p.doc.querySelectorAll(".q-sec, .q-noreply, .opt-desc").length).toBe(0);
+  expect(p.output()).toContain("  Answer: (none)");
+  expect(p.output()).not.toContain("With no reply");
+  p.check("q-0-idk");
+  expect(p.output()).toMatch(/ {2}Answer: I don't know$/m);
 });
 
 test("each question shows its background and no-reply outcome, and unanswered ones carry it into the block", async () => {
@@ -119,11 +104,8 @@ test("each question shows its background and no-reply outcome, and unanswered on
   );
   expect(bg.length).toBe(4);
   const shown = [...p.doc.querySelectorAll(".q-noreply")].map((el) => el.textContent ?? "");
-  // A question shows its own no_reply; without one it falls back to idk.
-  expect(shown.length).toBe(4);
+  expect(shown.length).toBe(1);
   expect(shown[0]).toContain(spec.questions[0].no_reply);
-  expect(shown[1]).toContain(spec.questions[1].idk);
-  expect(shown[3]).toContain(spec.questions[3].idk);
   expect(p.doc.getElementById("q-card-0")?.classList.contains("is-blocking")).toBe(true);
 
   p.check("q-2-opt-0"); // targets: Chrome; the rest stay open
@@ -132,8 +114,7 @@ test("each question shows its background and no-reply outcome, and unanswered on
   expect(out).toContain(
     "[blocking]\n  Answer: (none). With no reply: " + spec.questions[0].no_reply
   );
-  expect(out).toContain("names?\n  Answer: (none). With no reply: " + spec.questions[3].idk);
-  expect(out).not.toContain("With no reply: " + spec.questions[2].idk);
+  expect(out).toMatch(/names\?\n {2}Answer: \(none\)$/m);
 });
 
 test("remote images are refused", () => {
@@ -169,7 +150,7 @@ test("every answer, note and I don't know reaches the answer block", async () =>
   // Multi-select keeps the spec's order, not the click order.
   expect(out).toContain("  Answer: Chrome [chrome]; Firefox [firefox]");
   expect(out).toContain("  Note: Firefox is for the partner demo.");
-  expect(out).toContain("  Answer: I don't know. Default applies: " + sample().questions[3].idk);
+  expect(out).toContain("  Answer: I don't know. Then: " + sample().questions[3].idk);
   expect(out).toContain("  Note: Ask the writer.");
   expect(out).not.toContain("Ratings:");
   // The plain-text view shows the same block.
@@ -182,16 +163,16 @@ test("I don't know and options exclude each other", async () => {
   const p = await open(html);
   p.check("q-2-opt-0");
   p.check("q-2-idk");
-  expect(p.output()).toContain("Default applies: We test Chrome and Safari");
+  expect(p.output()).toContain("Then: We test Chrome and Safari");
   expect(p.output()).not.toContain("Chrome [chrome]");
   p.check("q-2-opt-1");
   expect(p.output()).toContain("  Answer: Safari [safari]");
-  expect(p.output()).not.toContain("Default applies: We test");
+  expect(p.output()).not.toContain("Then: We test");
   expect((p.doc.getElementById("q-2-idk") as unknown as HTMLInputElement).checked).toBe(false);
 
   p.check("q-0-opt-0");
   p.check("q-0-idk");
-  expect(p.output()).toContain("Default applies: We use Variant A");
+  expect(p.output()).toContain("Then: We use Variant A");
 });
 
 test("a refused clipboard leaves the text selected and says how to copy", async () => {
@@ -271,8 +252,7 @@ test("options show their own images, and enlarging one does not pick the option"
   (p.doc.querySelector(".opt:has(#q-1-opt-1) .zoom") as unknown as HTMLButtonElement).click();
   expect((p.doc.getElementById("q-1-opt-1") as unknown as HTMLInputElement).checked).toBe(false);
   expect(p.output()).toContain(
-    "chart. Which chart style should the weekly report use?\n  Answer: (none). With no reply: " +
-      sample().questions[1].idk
+    "chart. Which chart style should the weekly report use?\n  Answer: (none)\n"
   );
 
   const box = p.doc.getElementById("q-box") as unknown as HTMLDialogElement;
