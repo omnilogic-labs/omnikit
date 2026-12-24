@@ -16,6 +16,8 @@ export function startHidden(cmd: string[], cwd: string, env: Record<string, stri
   const CREATE_NEW_PROCESS_GROUP = 0x200;
   const CREATE_UNICODE_ENVIRONMENT = 0x400;
   const CREATE_NO_WINDOW = 0x8000000;
+  // A terminal, tmux included, can have Windows end everything started in it when it closes. This steps out of that, where it is allowed.
+  const CREATE_BREAKAWAY_FROM_JOB = 0x1000000;
   const line = wide(cmd.map((a) => `"${a}"`).join(" "));
   const vars = Object.entries(env).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a.toUpperCase() < b.toUpperCase() ? -1 : 1));
   const block = wide(vars.map(([k, v]) => `${k}=${v}\0`).join(""));
@@ -24,7 +26,8 @@ export function startHidden(cmd: string[], cwd: string, env: Record<string, stri
   startup.writeUInt32LE(startup.length, 0);
   const started = Buffer.alloc(24);
   const flags = CREATE_NEW_PROCESS_GROUP | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW;
-  if (!kernel32.CreateProcessW(null, ptr(line), null, null, 0, flags, ptr(block), ptr(folder), ptr(startup), ptr(started))) {
+  const start = (how: number) => kernel32.CreateProcessW(null, ptr(line), null, null, 0, how, ptr(block), ptr(folder), ptr(startup), ptr(started));
+  if (!start(flags | CREATE_BREAKAWAY_FROM_JOB) && !start(flags)) {
     throw new Error(`the agent's process didn't start (Windows error ${kernel32.GetLastError()})`);
   }
   kernel32.CloseHandle(started.readBigUInt64LE(0));

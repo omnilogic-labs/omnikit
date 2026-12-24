@@ -1,3 +1,4 @@
+import { devNull } from "node:os";
 import { join } from "node:path";
 import { install } from "./addon";
 import { read } from "./chirp";
@@ -48,7 +49,7 @@ export function kept(s: Settings, path: string, options: string[]): string[] {
     "status-right": "close the window and it keeps going, /exit ends it",
     "status-right-length": "60",
   }).flatMap(([option, value]) => [";", "set", "-g", option, value]);
-  return ["tmux", "-L", `tower-${s.name}`, "-f", "/dev/null", "new-session", "-A", "-s", "tower", ...again, ...set];
+  return ["tmux", "-L", `tower-${s.name}`, "-f", devNull, "new-session", "-A", "-s", "tower", ...again, ...set];
 }
 
 if (import.meta.main) {
