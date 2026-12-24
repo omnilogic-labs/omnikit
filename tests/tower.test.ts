@@ -513,6 +513,24 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     expect((await w.board()).match(/demo leaves this/g)).toHaveLength(2);
   });
 
+  test.concurrent("Tower is told when it posts to an agent that has finished, and how to bring it back", async () => {
+    const w = workspace();
+    await w.send("good-1", "--model", "sonnet", "--effort", "medium");
+    await w.until("good-1", "ready");
+    await w.send("waits");
+    const post = (name: string, topic: string) => Bun.spawnSync(["chirp", "post", topic, "one more thing"], { env: { ...w.env, CHIRP_NAME: name } }).stdout.toString().trim();
+    const { path } = w.state("good-1");
+    const back = (tree: string) => `The agent on good-1 has finished and won't see this. To bring it back with what it remembers and what was posted since: claude good-1 ${tree} demo/good-1 --model sonnet --effort medium`;
+    expect(post("tower", "demo/good-1").split("\n")[1]).toBe(back(path));
+    for (const [name, topic] of [["tower", "demo/waits"], ["tower", "demo"], ["tower", "demo/nobody"], ["demo-good-1", "demo/good-1"]]) {
+      expect(post(name, topic)).toMatch(/^posted #\d+ in \S+$/);
+    }
+    sh(w.repo, "git", "worktree", "remove", path);
+    expect(post("tower", "demo/good-1").split("\n")[1]).toBe(back("<a free worktree>"));
+    await w.run("logic-dispatch", "agents", "stop", "waits");
+    await w.until("waits", "stopped");
+  });
+
   test.concurrent("a thread's page is left alone when the board doesn't answer", async () => {
     const w = workspace({ logins: { tower: "one" } });
     await w.send("good-1");

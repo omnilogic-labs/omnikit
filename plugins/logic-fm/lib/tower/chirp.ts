@@ -162,6 +162,12 @@ async function main(argv: string[]) {
       ...(process.env.CHIRP_TOWER && { tower: process.env.CHIRP_TOWER }),
     });
     console.log(`posted #${p.seq} in ${topic}`);
+    // Only Tower and what it starts for itself have this. Its agents don't.
+    if (process.env.TOWER_SETTINGS && process.env.CHIRP_NAME === "tower") {
+      const [{ unheard }, { load }] = await Promise.all([import("./dispatch"), import("./settings")]);
+      const note = unheard(load(process.env.TOWER_SETTINGS), topic);
+      if (note) console.log(note);
+    }
   } else {
     console.log(USAGE);
     if (command && !["help", "--help", "-h"].includes(command)) process.exitCode = 2;

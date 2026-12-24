@@ -123,6 +123,17 @@ function earlier(s: Settings, id: string, cli: string): Run["back"] {
 /** Whether an agent has finished, and could be brought back. */
 export const resting = (r: Run) => r.kind === "task" && r.status !== "running" && Boolean(CLIS[r.cli]?.back);
 
+/** What Tower has to know when it posts in the thread of an agent that has finished: nobody is listening there. */
+export function unheard(s: Settings, topic: string): string | undefined {
+  const runs = all(s);
+  const r = runs.findLast((r) => r.kind === "task" && threadsOf(s, r).some((t) => topic === t || topic.startsWith(`${t}/`)));
+  if (!r || r.status === "running") return;
+  const free = existsSync(r.path) && !runs.some((o) => o.status === "running" && o.path === r.path) && git(r.path, "branch", "--show-current").out === r.branch;
+  const again = [r.cli, tickets(r).join(","), free ? r.path : "<a free worktree>", r.thread, ...r.options].join(" ");
+  const how = resting(r) ? "To bring it back with what it remembers and what was posted since" : "To have an agent on it again";
+  return `The agent on ${tickets(r).join(" and ")} has finished and won't see this. ${how}: ${again}`;
+}
+
 /** Brings an agent back because {owner} wrote to it. They are waiting for an answer, so this doesn't wait for a lane. */
 export async function wake(s: Settings, settingsPath: string, r: Run): Promise<Run> {
   const busy = all(s).some((o) => o.status === "running" && o.path === r.path);
