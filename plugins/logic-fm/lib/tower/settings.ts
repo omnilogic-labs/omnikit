@@ -28,10 +28,10 @@ export interface Settings {
     field?: string[];
     /** That choice, as the CLI and options it means. An empty list means nobody is sent. */
     map: Record<string, string[]>;
-    /** Decides when the ticket doesn't say. Gets the question on stdin. */
+    /** Decides when that doesn't. Gets the question on stdin. */
     ask: string[];
-    /** What the decider is told about each CLI. */
-    about: Record<string, string>;
+    /** The list it decides by: what each model is for. */
+    models: string;
   };
   /** Each chirp login, by CLI. */
   logins: Record<string, string>;
@@ -42,21 +42,19 @@ const DEFAULTS = {
   main: "main",
   lanes: { task: 3, landing: 1 },
   land: { min: 3, max: 7 },
-  ticket: ["gh", "issue", "view", "{ticket}", "--comments"],
+  // Outside a terminal, --comments prints the comments without the ticket itself.
+  ticket: ["gh", "issue", "view", "{ticket}", "--json", "title,body,labels,comments"],
   route: {
     map: {},
     ask: ["claude", "-p", "--model", "sonnet", "--tools", "", "--strict-mcp-config", "--no-session-persistence"],
-    about: {
-      claude: "Claude Code. Options: --model <opus|sonnet|haiku>, --effort <low|medium|high|xhigh|max>.",
-      agy: "Antigravity, which runs Gemini. Option: --model <name>, from `agy models`.",
-    },
+    models: join(import.meta.dir, "models.md"),
   },
   logins: { tower: "claude", claude: "claude", agy: "agy" },
   tools: {
     gh: { run: ["gh"], about: "GitHub's CLI." },
     chirp: { run: ["chirp"], about: "The message board where agents and their owner talk." },
     wt: { run: ["logic-wt"], about: "Worktrees of this repo." },
-    route: { run: ["logic-route"], about: "Says which CLI should take a ticket." },
+    route: { run: ["logic-route"], about: "Picks the CLI, model and effort for a ticket." },
     claude: { run: ["logic-dispatch", "claude"], about: "Starts Claude on a ticket." },
     agy: { run: ["logic-dispatch", "agy"], about: "Starts Antigravity on a ticket." },
     land: { run: ["logic-dispatch", "land"], about: "Starts an agent that merges finished tickets together." },
@@ -71,7 +69,8 @@ export function load(path: string): Settings {
   for (const key of ["repo", "topic", "owner"]) {
     if (typeof s[key] !== "string" || !s[key]) throw new Error(`${path}: "${key}" is missing`);
   }
-  const repo = realpathSync(s.repo.replace(/^~(?=\/|$)/, homedir()));
+  const home = (path: string) => path.replace(/^~(?=\/|$)/, homedir());
+  const repo = realpathSync(home(s.repo));
   return {
     ...DEFAULTS,
     ...s,
@@ -79,7 +78,7 @@ export function load(path: string): Settings {
     repo,
     lanes: { ...DEFAULTS.lanes, ...s.lanes },
     land: { ...DEFAULTS.land, ...s.land },
-    route: { ...DEFAULTS.route, ...s.route, about: { ...DEFAULTS.route.about, ...s.route?.about } },
+    route: { ...DEFAULTS.route, ...s.route, models: s.route?.models ? home(s.route.models) : DEFAULTS.route.models },
     logins: { ...DEFAULTS.logins, ...s.logins },
     tools: { ...DEFAULTS.tools, ...s.tools },
   };

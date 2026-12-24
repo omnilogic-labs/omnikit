@@ -31,27 +31,27 @@ const WORKING = seconds("TOWER_WORKING", 1200);
 
 function usage(s: Settings, command?: string): string {
   if (command === "land") {
-    return `Usage: land <worktree> <thread> <ticket> <ticket> <ticket>... [-- options]
+    return `Usage: land <worktree> <thread> <ticket> <ticket> <ticket>... -- <options>
 
 Starts one ${s.lanes.landing > 1 ? "" : "and only one "}agent that merges finished tickets' branches together, tests the result once and puts it on ${s.main}.
 Takes ${s.land.min} to ${s.land.max} tickets. \`agents\` shows which are ready.
 
   <worktree>  the path of a free worktree
   <thread>    a chirp topic under ${s.topic}
-  options     go to claude as they are, for example --model opus`;
+  options     go to claude as they are. They have to name a --model, and \`route land\` picks one`;
   }
   if (command === "agents") {
     return `Usage: agents                 what is running, ready to land, or stopped
        agents stop <ticket>   stop the agent on a ticket. Its worktree stays as it is`;
   }
-  return `Usage: ${command ?? "claude|agy"} <ticket> <worktree> <thread> [options]
+  return `Usage: ${command ?? "claude|agy"} <ticket> <worktree> <thread> <options>
 
 Starts ${command ?? "an agent"} on a ticket and returns at once. ${s.lanes.task} can run at a time.
 
   <ticket>    its number. Everything the agent should know is in the ticket or the thread
   <worktree>  the path of a free worktree
   <thread>    a chirp topic under ${s.topic}. The agent posts there, and posts there reach it while it works
-  options     go to ${command ?? "the CLI"} as they are, for example --model <name>`;
+  options     go to ${command ?? "the CLI"} as they are. They have to name a --model, and \`route <ticket>\` picks one`;
 }
 
 function git(cwd: string, ...args: string[]): { ok: boolean; out: string } {
@@ -115,6 +115,10 @@ async function start(s: Settings, settingsPath: string, draft: Pick<Run, "id" | 
   if (!s.tools[draft.cli]) throw new Error(`${draft.cli} is turned off in ${settingsPath}`);
   if (rest.thread !== s.topic && !rest.thread.startsWith(`${s.topic}/`)) {
     throw new Error(`the thread has to be under ${s.topic}, or nobody would hear the agent`);
+  }
+  // Otherwise it would get whatever its CLI happens to default to.
+  if (!rest.options.some((o) => /^--model(=|$)/.test(o))) {
+    throw new Error(`say which model, with ${rest.kind === "landing" ? "-- " : ""}--model. \`route ${rest.kind === "landing" ? "land" : rest.id}\` picks one`);
   }
   const where = checkWorktree(s, worktree);
   // Under the agent's own login, so that one that can't post isn't started.
@@ -328,9 +332,9 @@ function describe(s: Settings): string {
   const running = (kind: string) => by("running").filter((r) => r.kind === kind);
   const lines = [
     `Task lanes: ${running("task").length} of ${s.lanes.task} in use`,
-    ...running("task").map((r) => `  ${r.id}: ${r.cli}, ${minutes(r)}, ${r.path}, ${r.thread}`),
+    ...running("task").map((r) => `  ${r.id}: ${[r.cli, ...r.options].join(" ")}, ${minutes(r)}, ${r.path}, ${r.thread}`),
     `Landing lanes: ${running("landing").length} of ${s.lanes.landing} in use`,
-    ...running("landing").map((r) => `  ${r.tickets?.join(", ")}: ${minutes(r)}, ${r.path}, ${r.thread}`),
+    ...running("landing").map((r) => `  ${r.tickets?.join(", ")}: ${[r.cli, ...r.options].join(" ")}, ${minutes(r)}, ${r.path}, ${r.thread}`),
     `Ready to land: ${by("ready").map((r) => r.id).join(", ") || "none"} (${s.land.min} to ${s.land.max} land together)`,
   ];
   const ended = runs.filter((r) => ["stuck", "stopped", "gone"].includes(r.status));

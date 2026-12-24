@@ -4,9 +4,9 @@ import { writeFileSync } from "node:fs";
 
 const argv = process.argv.slice(2);
 if (!argv.includes("stream-json")) {
-  // Asked to route a ticket.
-  await Bun.stdin.text();
-  console.log('Sure. {"cli": "agy", "options": ["--model", "gemini"], "why": "it is about looks"}');
+  // Asked who should do a job. It takes the last on offer, whatever the job is.
+  const offered = (await Bun.stdin.text()).match(/{"command": (.*), "why"/)?.[1].split(" or ") ?? [];
+  console.log(`Sure. {"command": ${offered.at(-1)}, "why": "it is about looks"}`);
   process.exit(0);
 }
 const run = (...cmd: string[]) => {

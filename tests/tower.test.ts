@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { landText, taskText } from "../plugins/logic-fm/lib/tower/dispatch";
 import { command, kept, prompt } from "../plugins/logic-fm/lib/tower/launch";
+import { commands, parseAnswer } from "../plugins/logic-fm/lib/tower/route";
 import type { Run } from "../plugins/logic-fm/lib/tower/runs";
 import { load } from "../plugins/logic-fm/lib/tower/settings";
 
@@ -66,7 +67,8 @@ function workspace(extra: object = {}) {
     sh(repo, "git", "worktree", "add", "-q", "-b", `wt/${name}`, path, "main");
     return path;
   };
-  const send = (ticket: string, ...options: string[]) => run("logic-dispatch", "claude", ticket, tree(ticket), `demo/${ticket}`, ...options);
+  const send = (ticket: string, ...options: string[]) =>
+    run("logic-dispatch", "claude", ticket, tree(ticket), `demo/${ticket}`, ...(options.length ? options : ["--model", "sonnet"]));
   const state = (id: string): Run => JSON.parse(readFileSync(join(dir, "state/demo/runs", `${id}.json`), "utf8"));
   const until = async (id: string, status: string) => {
     for (let i = 0; i < 150 && state(id).status !== status; i++) await Bun.sleep(100);
@@ -83,6 +85,8 @@ describe.skipIf(process.platform === "win32")("tower", () => {
       const sent = await w.send("good-1", "--model", "opus");
       expect(sent.text).toContain("claude is on good-1");
       await w.until("good-1", "ready");
+      const unsaid = await w.run("logic-dispatch", "claude", "good-2", w.tree("good-2"), "demo/good-2", "--effort", "high");
+      expect(unsaid.text).toBe("say which model, with --model. `route good-2` picks one");
       expect(sh(w.repo, "git", "show", "origin/wt/good-1:good-1.txt")).toContain("--model opus");
       expect(await w.board()).toContain("claude (demo-good-1) in demo/good-1");
       expect((await w.run("logic-dispatch", "agents")).text).toContain("Ready to land: good-1 (3 to 7");
@@ -123,7 +127,7 @@ describe.skipIf(process.platform === "win32")("tower", () => {
       expect((await w.send("good-1")).text).toContain("all 1 task lane is in use: waits");
       await w.run("logic-dispatch", "agents", "stop", "waits");
       await w.until("waits", "stopped");
-      expect((await w.run("logic-dispatch", "claude", "good-1", join(w.dir, "good-1"), "demo/good-1")).code).toBe(0);
+      expect((await w.run("logic-dispatch", "claude", "good-1", join(w.dir, "good-1"), "demo/good-1", "--model", "sonnet")).code).toBe(0);
       await w.until("good-1", "ready");
     });
 
@@ -131,7 +135,7 @@ describe.skipIf(process.platform === "win32")("tower", () => {
       const w = workspace({ lanes: { task: 2 } });
       // These never finish, so no lane comes free while the others are asking.
       const trees = ["waits-1", "waits-2", "waits-3", "waits-4"].map((t) => [t, w.tree(t)]);
-      const all = await Promise.all(trees.map(([t, path]) => w.run("logic-dispatch", "claude", t, path, `demo/${t}`)));
+      const all = await Promise.all(trees.map(([t, path]) => w.run("logic-dispatch", "claude", t, path, `demo/${t}`, "--model", "sonnet")));
       expect(all.filter((r) => r.code === 0).length, JSON.stringify(all, null, 1)).toBe(2);
       const started = trees.map(([t]) => t).filter((_, i) => all[i].code === 0);
       for (const t of started) await w.run("logic-dispatch", "agents", "stop", t);
@@ -140,7 +144,7 @@ describe.skipIf(process.platform === "win32")("tower", () => {
 
     test.concurrent("the wrong folder or thread is refused", async () => {
       const w = workspace();
-      const send = async (path: string, thread: string) => (await w.run("logic-dispatch", "claude", "good-1", path, thread)).text;
+      const send = async (path: string, thread: string) => (await w.run("logic-dispatch", "claude", "good-1", path, thread, "--model", "sonnet")).text;
       expect(await send(w.repo, "demo/x")).toContain("main checkout");
       expect(await send(tmp, "demo/x")).toContain("isn't a worktree");
       expect(await send(w.tree("t"), "elsewhere/x")).toContain("has to be under demo");
@@ -152,7 +156,7 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     const tickets = ["good-1", "good-2", "broken"];
     for (const t of tickets) await w.send(t);
     for (const t of tickets) await w.until(t, "ready");
-    const land = (...t: string[]) => w.run("logic-dispatch", "land", join(w.dir, "land"), "demo/land", ...t);
+    const land = (...t: string[]) => w.run("logic-dispatch", "land", join(w.dir, "land"), "demo/land", ...t, "--", "--model", "opus");
     w.tree("land");
     expect((await land("good-1", "good-2")).text).toContain("3 to 7 tickets land together, and that is 2");
     expect((await land("good-1", "good-2", "good-2")).text).toContain("that is 2");
@@ -164,12 +168,24 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     expect(sh(w.repo, "git", "ls-tree", "--name-only", "origin/main").split("\n")).toEqual(["good-1.txt", "good-2.txt"]);
   });
 
-  test.concurrent("route follows the ticket, and asks when it doesn't say", async () => {
+  test.concurrent("route goes by how the ticket is marked, and then by the list", async () => {
     const map = { Neon: ["agy", "--model", "neon"], Owner: [] };
-    const route = async (value: string) => (await workspace({ route: { field: ["echo", value], map } }).run("logic-route", "#12")).text;
+    const w = (value: string, extra = {}) => workspace({ route: { field: ["echo", value], map, models: join(tmp, "models.md"), ...extra } });
+    writeFileSync(join(tmp, "models.md"), "- `claude --model opus` for a\n- `claude --model sonnet` for b\n- `agy --model gemini` for c\n\nNot now: `neon` in `agy`");
+    const route = async (value: string, job = "#12") => (await w(value).run("logic-route", job)).text;
     expect(await route("Neon")).toStartWith("agy --model neon");
     expect(await route("Owner")).toStartWith("nobody");
     expect(await route("Mixed")).toBe("agy --model gemini\nit is about looks");
+    // Only Claude lands, and how a ticket is marked has nothing to do with it.
+    expect(await route("Neon", "land")).toBe("claude --model sonnet\nit is about looks");
+    expect(() => parseAnswer(["claude --model opus"], '{"command": "claude --model haiku"}')).toThrow("isn't on the list");
+    const silent = workspace({ ticket: ["true"] });
+    expect((await silent.run("logic-route", "12")).text).toContain("`true` printed nothing");
+  });
+
+  test("the list that comes with Tower has commands to pick, and none for what isn't used", () => {
+    const s = load(workspace().settings);
+    expect(commands(s, readFileSync(s.route.models, "utf8"))).toEqual(["claude --model opus --effort xhigh", "claude --model sonnet --effort medium"]);
   });
 
   test.concurrent("the tool server runs one program per tool, without a shell, and passes posts on", async () => {
