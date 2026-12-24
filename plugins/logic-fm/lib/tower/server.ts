@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { author, firstLine, read } from "./chirp";
-import { locked, reap } from "./runs";
+import { alone, reap } from "./runs";
 import { load, output, type Settings, stateDir, toolEnv } from "./settings";
 
 /** Everything Tower reads stays in its context, so no answer is longer than this. */
@@ -46,7 +46,7 @@ async function listen(s: Settings) {
       const lines = got.items
         .filter((p) => p.meta?.from !== "tower")
         .map((p) => `#${p.seq} ${author(p)} in ${p.topic}: ${firstLine(p.body)}`);
-      const lost = await locked(s, () => reap(s));
+      const lost = await alone(s, () => reap(s));
       lines.push(...lost.map((r) => `The agent on ${r.id} has disappeared. Its worktree is ${r.path}`));
       if (lines.length) push(lines.join("\n"));
       cursor = Math.max(cursor, got.cursor);

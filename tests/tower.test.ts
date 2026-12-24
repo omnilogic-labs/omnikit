@@ -42,6 +42,8 @@ function workspace(extra: object = {}) {
   sh(repo, "git", "push", "-q", "-u", "origin", "main");
   // Landing moves main, which git refuses while it is checked out.
   sh(repo, "git", "checkout", "-q", "--detach");
+  mkdirSync(join(dir, ".config/chirp"), { recursive: true });
+  writeFileSync(join(dir, ".config/chirp/config.json"), JSON.stringify({ command: ["board-helper", "--as", "{login}"] }));
   const settings = join(dir, "demo.json");
   writeFileSync(settings, JSON.stringify({ repo, topic: "demo", owner: "Sam", ticket: ["echo", "ticket {ticket}"], ...extra }));
   const env = {
@@ -212,6 +214,14 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     const mentioned = await wait((m) => m.params?.content?.startsWith("#3"));
     expect(mentioned.params.content).toBe("#3 claude in elsewhere: @tower look at this");
     p.kill();
+  });
+
+  test.concurrent("Tower and its agents don't start without a chirp login, and say how to get one", async () => {
+    const w = workspace();
+    rmSync(join(w.dir, ".config/chirp/config.json"));
+    const help = "chirp join <your board's address> --as claude";
+    expect((await w.send("good-1")).text).toContain(help);
+    expect((await w.run("logic-tower")).text).toContain(help);
   });
 
   test("the texts carry what was decided, and Tower's says nothing about using gh", () => {

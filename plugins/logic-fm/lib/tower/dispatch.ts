@@ -3,7 +3,7 @@ import { closeSync, existsSync, openSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { author, firstLine, type Post, post, read } from "./chirp";
-import { all, alive, bornAt, get, locked, logFile, reap, release, type Run, save } from "./runs";
+import { all, alive, alone, bornAt, get, logFile, reap, release, type Run, save } from "./runs";
 import { find, load, type Settings, toolEnv } from "./settings";
 
 /** How each CLI is started so that it keeps listening on stdin, and which events show it at work (false) or done with a turn (true). */
@@ -116,8 +116,9 @@ async function start(s: Settings, settingsPath: string, draft: Pick<Run, "id" | 
     throw new Error(`the thread has to be under ${s.topic}, or nobody would hear the agent`);
   }
   const where = checkWorktree(s, worktree);
-  const { cursor } = await read({ topic: rest.thread, newest: 1, limit: 1 }, s.logins.tower);
-  return locked(s, () => {
+  // Under the agent's own login, so that one that can't post isn't started.
+  const { cursor } = await read({ topic: rest.thread, newest: 1, limit: 1 }, s.logins[draft.cli] ?? draft.cli);
+  return alone(s, () => {
     reap(s);
     const running = all(s).filter((r) => r.status === "running");
     const busy = running.filter((r) => r.kind === rest.kind);
@@ -233,7 +234,7 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
   });
 
   const finish = async (status: Run["status"]) => {
-    await locked(s, () => {
+    await alone(s, () => {
       if (r.kind === "landing") {
         for (const t of landed(s, r)) save(s, { ...(get(s, t) as Run), status: "landed" });
         release(s, r);
@@ -339,7 +340,7 @@ async function main(argv: string[]) {
 
   if (command === "agents") {
     if (args.length && help) return console.log(usage(s, command));
-    await locked(s, () => reap(s));
+    await alone(s, () => reap(s));
     if (!args.length) return console.log(describe(s));
     if (args[0] !== "stop" || !args[1]) throw new Error(usage(s, command));
     const r = get(s, args[1].replace("#", ""));

@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Stands in for the real chirp-board. Posts are lines in $FAKE_BOARD, and a post's number is its line.
+// Stands in for a board, as the command chirp is told to use. Posts are lines in $FAKE_BOARD, and a post's number is its line.
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 
 const [, as, method, path, body] = process.argv.slice(2);

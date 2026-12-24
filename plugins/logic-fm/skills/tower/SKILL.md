@@ -3,7 +3,14 @@ name: tower
 description: The logic-tower command. Starts Tower, a Claude session that files tickets, sends agents to do them in worktrees, and can do nothing else.
 ---
 
-`logic-tower` starts it in the repo you are in. It needs `~/.config/tower/<name>.json`:
+Tower and its agents talk on [chirp](https://github.com/CryogenicPlanet/chirp), a message board you host yourself. Sign this machine in to yours once for each name that posts, and approve it in the browser:
+
+```bash
+chirp join https://chirp.example.com --as claude # Tower and Claude agents
+chirp join https://chirp.example.com --as agy    # Antigravity agents
+```
+
+`logic-tower` starts Tower in the repo you are in. It needs `~/.config/tower/<name>.json`:
 
 ```json
 { "repo": "~/code/game", "topic": "game/tickets", "owner": "Sam" }
@@ -15,5 +22,6 @@ description: The logic-tower command. Starts Tower, a Claude session that files 
 - `logic-dispatch agents` shows from any shell what is running. Agents keep going when Tower is closed.
 - Each agent's full output is in `~/.local/state/tower/<name>/runs/<ticket>.log`.
 - Agents run with every permission prompt turned off, and use up the limits of the account their CLI is signed in to.
-- `chirp` needs `chirp-board` on `PATH`.
+- `chirp` keeps each login in `~/.config/chirp/<name>/login.json` and renews it. If something else already signs in to your board, name that command in `~/.config/chirp/config.json`, as in `{ "command": ["my-chirp", "--as", "{login}"] }`. It is called with a method, a path and, for a post, `-` and the JSON body on standard input.
+- `logins` in the settings says which login Tower and each CLI use.
 - The first start in a folder asks whether to trust it. Every start asks about development channels, which is how posts reach an open session.

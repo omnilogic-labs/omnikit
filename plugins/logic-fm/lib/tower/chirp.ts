@@ -1,4 +1,4 @@
-import { output } from "./settings";
+import { call, join, where } from "./board";
 
 export interface Post {
   seq: number;
@@ -11,6 +11,10 @@ export interface Post {
 
 const USAGE = `Usage: chirp <command>
 
+  join <address>          sign in to a board, once for each name that posts
+    --as <name>           the name to post under (default: claude)
+    --label <label>       what sets this one apart (default: this machine's name)
+  whoami                  the board and name in use
   read [topic]            the newest posts in a topic and the topics under it, oldest first
     --since <number>      only posts after this one
     --limit <n>           how many (default: 20)
@@ -26,24 +30,15 @@ Posts go out under the login in $CHIRP_AS (default: claude), marked with $CHIRP_
 
 const login = () => process.env.CHIRP_AS ?? "claude";
 
-async function call<T>(method: string, path: string, body?: unknown, as = login()): Promise<T> {
-  const cmd = ["chirp-board", "--as", as, method, path];
-  const { out, err, code } = await output(body === undefined ? cmd : [...cmd, "-"], {
-    stdin: body === undefined ? undefined : JSON.stringify(body),
-  });
-  if (code !== 0) throw new Error((out.trim() || err.trim()).slice(0, 500) || "chirp-board failed");
-  return JSON.parse(out);
-}
-
 /** Reads without marking anything read, so sharing a login doesn't hide posts from anyone. */
 export async function read(q: Record<string, string | number>, as?: string): Promise<{ items: Post[]; cursor: number }> {
   const query = new URLSearchParams({ mark: "0", ...Object.fromEntries(Object.entries(q).map(([k, v]) => [k, `${v}`])) });
-  return call("GET", `/api/messages?${query}`, undefined, as);
+  return call(as ?? login(), "GET", `/api/messages?${query}`);
 }
 
 export async function post(topic: string, body: string, from?: string, reply?: number, as?: string): Promise<Post> {
   const meta = { ...(from && { from }), ...(reply && { reply_to: reply }) };
-  const res = await call<Post & { message?: Post }>("POST", "/api/messages", { topic, body, meta }, as);
+  const res = await call<Post & { message?: Post }>(as ?? login(), "POST", "/api/messages", { topic, body, meta });
   return res.message ?? res;
 }
 
@@ -66,6 +61,10 @@ async function main(argv: string[]) {
     const a = rest[i];
     if (a === "--help" || a === "-h") return console.log(USAGE);
     if (a === "--short") flags.short = "1";
+    else if (["--as", "--label"].includes(a)) {
+      if (!rest[i + 1]) throw new Error(`${a} needs a name`);
+      flags[a.slice(2)] = rest[++i];
+    }
     else if (["--since", "--limit", "--reply"].includes(a)) {
       if (!/^#?\d+$/.test(rest[i + 1] ?? "")) throw new Error(`${a} needs a number`);
       flags[a.slice(2)] = rest[++i].replace("#", "");
@@ -73,7 +72,13 @@ async function main(argv: string[]) {
   }
   const thread = process.env.CHIRP_THREAD;
 
-  if (command === "read") {
+  if (command === "join") {
+    if (!words[0]) throw new Error("which board? Give its address, such as https://chirp.example.com");
+    console.log(await join(words[0], flags.as ?? login(), flags.label));
+  } else if (command === "whoami") {
+    const me = await call<{ agent: string; label?: string }>(login(), "GET", "/api/me");
+    console.log(`${me.agent}${me.label ? `@${me.label}` : ""} on ${where(login())}`);
+  } else if (command === "read") {
     const topic = words[0] ?? thread;
     if (!topic) throw new Error("which topic?");
     const range = flags.since ? { since: flags.since } : { newest: 1 };

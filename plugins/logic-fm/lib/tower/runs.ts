@@ -1,6 +1,6 @@
-import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Settings, stateDir } from "./settings";
+import { locked, type Settings, stateDir } from "./settings";
 
 /**
  * running   an agent is on it
@@ -91,23 +91,4 @@ export function release(s: Settings, landing: Run) {
 }
 
 /** One process at a time may check the lanes and take one. */
-export async function locked<T>(s: Settings, fn: () => T | Promise<T>): Promise<T> {
-  const lock = join(stateDir(s), "lock");
-  for (let i = 0; ; i++) {
-    try {
-      mkdirSync(lock);
-      break;
-    } catch {
-      try {
-        if (Date.now() - statSync(lock).mtimeMs > 60_000) rmSync(lock, { recursive: true, force: true });
-      } catch {}
-      if (i > 300) throw new Error(`${lock} is held by something else`);
-      await Bun.sleep(100);
-    }
-  }
-  try {
-    return await fn();
-  } finally {
-    rmSync(lock, { recursive: true, force: true });
-  }
-}
+export const alone = <T>(s: Settings, fn: () => T | Promise<T>) => locked(join(stateDir(s), "lock"), fn);

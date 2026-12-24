@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, join, resolve, sep } from "node:path";
 import { configureEnv } from "../delegate";
@@ -147,4 +147,26 @@ export async function output(cmd: string[], opts: { cwd?: string; env?: Record<s
     proc.exited,
   ]);
   return { out, err, code };
+}
+
+/** Runs something that only one process at a time may do. */
+export async function locked<T>(lock: string, fn: () => T | Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      mkdirSync(lock);
+      break;
+    } catch {
+      try {
+        // Whoever made it is gone: nothing done under a lock takes this long.
+        if (Date.now() - statSync(lock).mtimeMs > 60_000) rmSync(lock, { recursive: true, force: true });
+      } catch {}
+      if (i > 700) throw new Error(`${lock} is held by something else`);
+      await Bun.sleep(100);
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    rmSync(lock, { recursive: true, force: true });
+  }
 }

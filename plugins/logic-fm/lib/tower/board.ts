@@ -1,0 +1,139 @@
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { homedir, hostname } from "node:os";
+import { join as path } from "node:path";
+import { locked, output } from "./settings";
+
+/** One name's access to one board. Each machine's owner makes these with `chirp join`. */
+interface Login {
+  board: string;
+  access: string;
+  refresh: string;
+  /** Sent with a renewal that hasn't been answered yet, so that asking again is safe. */
+  renewal?: string;
+}
+
+const NAME = /^[a-z0-9][a-z0-9._-]*$/;
+const configDir = () => process.env.CHIRP_CONFIG_DIR ?? path(homedir(), ".config", "chirp");
+const loginDir = (name: string) => path(configDir(), name);
+const loginFile = (name: string) => path(loginDir(name), "login.json");
+
+/**
+ * A command that makes the calls instead of this file, from "command" in config.json. For a board
+ * that something else already signs in to. {login} is replaced. It gets METHOD, PATH and, when there
+ * is a body, a - and the body on standard input. It prints the answer, and fails if the board did.
+ */
+function helper(name: string): string[] | undefined {
+  const file = path(configDir(), "config.json");
+  if (!existsSync(file)) return;
+  return JSON.parse(readFileSync(file, "utf8")).command?.map((a: string) => a.replaceAll("{login}", name));
+}
+
+function load(name: string): Login {
+  if (!NAME.test(name)) throw new Error(`"${name}" can't be a login's name`);
+  if (!existsSync(loginFile(name))) {
+    throw new Error(`there is no chirp login called ${name}. Make one with: chirp join <your board's address> --as ${name}`);
+  }
+  return JSON.parse(readFileSync(loginFile(name), "utf8"));
+}
+
+function save(name: string, l: Login) {
+  mkdirSync(loginDir(name), { recursive: true, mode: 0o700 });
+  const tmp = `${loginFile(name)}.${process.pid}`;
+  writeFileSync(tmp, JSON.stringify(l), { mode: 0o600 });
+  renameSync(tmp, loginFile(name));
+}
+
+async function request(board: string, method: string, at: string, opts: { body?: unknown; access?: string; key?: string; timeout?: number } = {}) {
+  const headers: Record<string, string> = { "User-Agent": "chirp-cli" };
+  if (opts.access) headers.Authorization = `Bearer ${opts.access}`;
+  if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+  if (opts.key) headers["Idempotency-Key"] = opts.key;
+  const res = await fetch(board + at, {
+    method,
+    headers,
+    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+    // A login is for the board it was made on, and shouldn't follow a redirect somewhere else.
+    redirect: "error",
+    signal: AbortSignal.timeout(opts.timeout ?? 30_000),
+  }).catch((e) => {
+    throw new Error(`couldn't reach ${board}: ${e.message}`);
+  });
+  const text = await res.text();
+  let json: any;
+  try {
+    json = JSON.parse(text);
+  } catch {}
+  return { status: res.status, json, error: json?.error?.message ?? `${board} answered ${res.status}` };
+}
+
+/** Gets a new pair of tokens. Using an old pair twice ends the login, so only one process does this at a time. */
+function renew(name: string, stale: string): Promise<Login> {
+  return locked(path(loginDir(name), "renewing"), async () => {
+    const l = load(name);
+    if (l.access !== stale) return l;
+    l.renewal ??= crypto.randomUUID();
+    save(name, l);
+    const { status, json, error } = await request(l.board, "POST", "/auth/refresh", { body: { refresh: l.refresh }, key: l.renewal });
+    if (status !== 200) throw new Error(`${name}'s chirp login couldn't be renewed: ${error}. Sign in again with: chirp join ${l.board} --as ${name}`);
+    const next = { board: l.board, access: json.access, refresh: json.refresh };
+    save(name, next);
+    return next;
+  });
+}
+
+/** Calls the board as one of this machine's logins. */
+export async function call<T>(name: string, method: string, at: string, body?: unknown): Promise<T> {
+  const command = helper(name);
+  if (command) {
+    const cmd = [...command, method, at, ...(body === undefined ? [] : ["-"])];
+    const { out, err, code } = await output(cmd, { stdin: body === undefined ? undefined : JSON.stringify(body) });
+    if (code !== 0) throw new Error((out.trim() || err.trim()).slice(0, 500) || `${command[0]} failed`);
+    return JSON.parse(out);
+  }
+  let l = load(name);
+  const key = method === "GET" ? undefined : crypto.randomUUID();
+  let res = await request(l.board, method, at, { body, access: l.access, key });
+  if (res.status === 401 && res.json?.error?.code === "token_expired") {
+    l = await renew(name, l.access);
+    res = await request(l.board, method, at, { body, access: l.access, key });
+  }
+  if (res.status >= 400) throw new Error(res.error);
+  return res.json;
+}
+
+export const where = (name: string) => {
+  const command = helper(name);
+  return command ? `the board that ${command[0]} uses` : load(name).board;
+};
+
+/** Signs in to a board. Its owner approves in the browser. */
+export async function join(address: string, name: string, label?: string): Promise<string> {
+  if (!NAME.test(name)) throw new Error(`a name is lowercase letters, digits, ".", "_" and "-", and "${name}" isn't`);
+  const command = helper(name);
+  if (command) throw new Error(`${path(configDir(), "config.json")} says ${command[0]} looks after chirp here. Sign in with that`);
+  const url = new URL(/^https?:\/\//.test(address) ? address : `https://${address}`);
+  if (url.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+    throw new Error("the address has to begin with https://, or the login could be read on the way");
+  }
+  const board = url.origin;
+  if (existsSync(loginFile(name)) && load(name).board === board) {
+    const works = await call(name, "GET", "/api/me").then(() => true, () => false);
+    if (works) return `${name} is already signed in to ${board}`;
+  }
+
+  const host = (label ?? hostname()).toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
+  const asked = await request(board, "POST", "/auth/enroll", { body: { name, kind: name, host } });
+  if (!asked.json?.device_secret) throw new Error(asked.error);
+  const { id, device_secret, user_code, approve_url, expires_at } = asked.json;
+  console.log(`Approve ${name}@${host} here, and check that the code is ${user_code}:\n\n  ${new URL(approve_url, board)}\n\nWaiting...`);
+  for (;;) {
+    const got = await request(board, "POST", `/auth/enroll/${encodeURIComponent(id)}?wait=60`, { body: { device_secret }, timeout: 90_000 });
+    if (got.status === 200) {
+      save(name, { board, access: got.json.access, refresh: got.json.refresh });
+      return `Signed in to ${board} as ${name}@${host}`;
+    }
+    if (got.status !== 202) throw new Error(got.error);
+    if (Date.now() > new Date(expires_at).getTime()) throw new Error("nobody approved it in time. Run this again");
+    await Bun.sleep(1000);
+  }
+}

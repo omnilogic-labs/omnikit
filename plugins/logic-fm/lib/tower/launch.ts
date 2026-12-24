@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { read } from "./chirp";
 import { find, load, type Settings, stateDir, toolEnv } from "./settings";
 
 const USAGE = `Usage: logic-tower [name] [claude options]
@@ -39,6 +40,8 @@ if (import.meta.main) {
       const path = find(name);
       const s = load(path);
       stateDir(s);
+      // Without the board Tower would hear nothing, so say so now.
+      await read({ topic: s.topic, newest: 1, limit: 1 }, s.logins.tower);
       const [exe, ...args] = command(s, path, argv);
       const proc = Bun.spawn([exe, ...args], { cwd: s.repo, env: toolEnv(path), stdio: ["inherit", "inherit", "inherit"] });
       process.on("SIGINT", () => {});
