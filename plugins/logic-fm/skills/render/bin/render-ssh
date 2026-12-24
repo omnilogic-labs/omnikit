@@ -21,8 +21,7 @@ Key resolution (first that exists wins):
   ~/.ssh/render_ed25519   default
 
 Wrong key symptom: "Permission denied (publickey)" means the key is not
-authorized for the account that owns this service. Use the key whose label
-matches that account; see references/ssh-and-hosting.md.
+authorized for the account that owns this service.
 EOF
   exit 2
 }
