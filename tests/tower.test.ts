@@ -65,6 +65,7 @@ function workspace(extra: object = {}) {
     FAKE_BOARD: join(dir, "board"),
     TOWER_POLL: "0.2",
     TOWER_QUIET: "0.5",
+    TOWER_LEAVING: "5",
   };
   const run = async (...cmd: string[]) => {
     const p = Bun.spawn(cmd, { cwd: repo, env, stdout: "pipe", stderr: "pipe" });
@@ -136,6 +137,13 @@ describe.skipIf(process.platform === "win32")("tower", () => {
       const w = workspace({ lanes: { task: 1 } });
       await w.send("waits");
       expect((await w.send("good-1")).text).toContain("all 1 task lane is in use: waits");
+      // What is written down can be wrong, and a second agent still isn't sent.
+      const file = join(w.dir, "state/demo/runs/waits.json");
+      const down = readFileSync(file, "utf8");
+      writeFileSync(file, down.replace('"running"', '"landed"'));
+      const second = await w.run("logic-dispatch", "claude", "waits", join(w.dir, "good-1"), "demo/waits", "--model", "sonnet");
+      expect(second.text).toBe("an agent is still on waits, though it is down as landed");
+      writeFileSync(file, down);
       await w.run("logic-dispatch", "agents", "stop", "waits");
       await w.until("waits", "stopped");
       expect((await w.run("logic-dispatch", "claude", "good-1", join(w.dir, "good-1"), "demo/good-1", "--model", "sonnet")).code).toBe(0);

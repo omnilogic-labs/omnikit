@@ -33,6 +33,8 @@ const POLL = seconds("TOWER_POLL", 5);
 const QUIET = seconds("TOWER_QUIET", 30);
 /** The same after a working: post, when it may be waiting for something long. */
 const WORKING = seconds("TOWER_WORKING", 1200);
+/** How long one that has finished can take to be gone. */
+const LEAVING = seconds("TOWER_LEAVING", 20);
 
 function usage(s: Settings, command?: string): string {
   if (command === "land") {
@@ -147,6 +149,11 @@ async function start(
   const where = checkWorktree(s, worktree);
   // Under the agent's own login, so that one that can't post isn't started.
   const { cursor } = await read({ topic: rest.thread, newest: 1, limit: 1 }, s.logins[draft.cli] ?? draft.cli);
+  // Whatever is written down about it, two agents on a ticket would undo each other's work.
+  const before = get(s, rest.id);
+  const still = () => before !== undefined && before.status !== "running" && alive(before);
+  for (const until = Date.now() + LEAVING; still() && Date.now() < until; ) await Bun.sleep(200);
+  if (still()) throw new Error(`an agent is still on ${rest.id}, though it is down as ${before?.status}`);
   return alone(s, () => {
     reap(s);
     const running = all(s).filter((r) => r.status === "running");
