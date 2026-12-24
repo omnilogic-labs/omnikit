@@ -2,8 +2,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { author, firstLine, type Post, read } from "./chirp";
-import { describe } from "./dispatch";
-import { alone, reap } from "./runs";
+import { describe, STATUS } from "./dispatch";
+import { all, alone, reap } from "./runs";
 import { load, output, type Settings, stateDir, toolEnv } from "./settings";
 
 /** Everything Tower reads stays in its context, so no answer is longer than this. */
@@ -37,6 +37,12 @@ async function use(s: Settings, path: string, name: string, args: unknown): Prom
 
 const line = (p: Post) => `#${p.seq} ${author(p)} in ${p.topic}: ${firstLine(p.body)}`;
 
+/** In a running agent's thread Tower hears only how the agent stands. What anyone else says there is between them and the agent. */
+function forTower(s: Settings): (p: Post) => boolean {
+  const threads = all(s).flatMap((r) => (r.status === "running" && r.thread !== s.topic ? [r.thread] : []));
+  return (p) => STATUS.test(p.body) || /(^|[^\w/])@tower\b/i.test(p.body) || !threads.some((t) => p.topic === t || p.topic.startsWith(`${t}/`));
+}
+
 /** Tower remembers nothing from the last time it was open, so this tells it where things stood. */
 async function soFar(s: Settings, cursor: number): Promise<string> {
   const last = { recursive: 1, newest: 1, limit: 20 };
@@ -44,7 +50,7 @@ async function soFar(s: Settings, cursor: number): Promise<string> {
     read({ topic: s.topic, ...last }, s.logins.tower),
     read({ topic: "@tower", ...last }, s.logins.tower),
   ]);
-  const posts = [...work.items, ...page.items].filter((p) => p.seq <= cursor).sort((a, b) => a.seq - b.seq);
+  const posts = [...work.items, ...page.items].filter((p) => p.seq <= cursor && forTower(s)(p)).sort((a, b) => a.seq - b.seq);
   return `You have just started. What happened before is in the tickets and on chirp, and agents carried on without you.
 
 ${describe(s)}
@@ -75,6 +81,7 @@ async function listen(s: Settings) {
       const lines = [...posts.values()]
         .sort((a, b) => a.seq - b.seq)
         .filter((p) => !(p.agent === s.logins.tower && p.meta?.from === "tower"))
+        .filter(forTower(s))
         .map(line);
       const lost = await alone(s, () => reap(s));
       lines.push(...lost.map((r) => `The agent on ${r.id} has disappeared. Its worktree is ${r.path}`));

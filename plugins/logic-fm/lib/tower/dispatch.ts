@@ -88,7 +88,7 @@ export function taskText(s: Settings, r: Run): string {
 
 You're in ${r.path}, a worktree of your own on the branch ${r.branch}.
 
-Your thread is ${r.thread} on chirp, the message board. \`chirp read\` and \`chirp post "..."\` use it unless you name another. Read it first, since someone may have worked on this before you. ${s.owner} and Tower, who sent you, follow it, and what they post there reaches you while you work.
+Your thread is ${r.thread} on chirp, the message board. \`chirp read\` and \`chirp post "..."\` use it unless you name another. Read it first, since someone may have worked on this before you. ${s.owner} and Tower, who sent you, follow it, and what they post there reaches you while you work. Tower doesn't hear what ${s.owner} says to you there, so if it changes the ticket, put it on the ticket.
 
 Begin a post with one of these, and make its first line say the main thing, because that line is all Tower sees unless it opens the post:
 - working: something worth knowing along the way
@@ -187,7 +187,7 @@ const landed = (s: Settings, r: Run) =>
     return branch && mains(s, r.path).every((ref) => git(r.path, "merge-base", "--is-ancestor", branch, ref).ok);
   });
 
-const STATUS = /^\W*(working|question|stuck|done)\W*:/i;
+export const STATUS = /^\W*(working|question|stuck|done)\W*:/i;
 
 /** Runs in the background for as long as the agent does. */
 async function supervise(s: Settings, settingsPath: string, id: string) {

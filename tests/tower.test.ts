@@ -268,6 +268,27 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     expect(told).toEndWith("New since then:\n#6 claude in demo: while you were out");
   });
 
+  test.concurrent("Tower doesn't hear what is said to a running agent, unless it is mentioned", async () => {
+    const w = workspace();
+    await w.send("waits");
+    await w.run("chirp", "post", "demo/waits", "working: it moves");
+    writeFileSync(join(w.dir, "state/demo/cursor"), "0");
+    const say = (topic: string, text: string) => w.run("chirp", "post", topic, text);
+    await say("demo/waits", "how is it going?");
+    await say("demo/waits", "@tower what do you think?");
+    await say("demo", "something new");
+    await say("demo/13", "nobody is on this one");
+    const p = Bun.spawn(["bun", join(BIN, "../lib/tower/server.ts")], { cwd: w.repo, env: w.env, stdin: "pipe", stdout: "pipe" });
+    p.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+    p.stdin.flush();
+    const told = JSON.parse(new TextDecoder().decode((await p.stdout.getReader().read()).value)).params.content;
+    p.kill();
+    for (const heard of ["it moves", "what do you think?", "something new", "nobody is on this one"]) expect(told).toContain(heard);
+    expect(told).not.toContain("how is it going?");
+    await w.run("logic-dispatch", "agents", "stop", "waits");
+    await w.until("waits", "stopped");
+  });
+
   test.concurrent("Tower and its agents don't start without a chirp login, and say how to get one", async () => {
     const w = workspace();
     rmSync(join(w.dir, ".config/chirp/config.json"));
