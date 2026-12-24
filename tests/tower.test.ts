@@ -531,6 +531,20 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     await w.until("waits", "stopped");
   });
 
+  test.concurrent("a landing gives up its own thread, but not a ticket's", async () => {
+    const w = workspace();
+    await Promise.all(["good-1", "good-2"].map((id) => w.send(id)));
+    for (const id of ["good-1", "good-2"]) await w.until(id, "ready");
+    for (const [thread, id] of [["demo/good-1", "good-1"], ["demo/landing", "good-2"]]) {
+      const sent = await w.run("logic-dispatch", "land", w.tree(`landing-${id}`), thread, id, "--early", "--", "--model", "sonnet");
+      expect(sent.text).toContain(`landing ${id}`);
+      await w.until(id, "landed");
+      for (let i = 0; i < 100 && (await w.run("logic-dispatch", "agents")).text.includes("Landing lanes: 1"); i++) await Bun.sleep(100);
+    }
+    const left = readFileSync(join(w.dir, "board"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((p) => p.meta?.claim === "leave");
+    expect(left.map((p) => p.topic)).toEqual(["demo/landing"]);
+  });
+
   test.concurrent("a thread's page is left alone when the board doesn't answer", async () => {
     const w = workspace({ logins: { tower: "one" } });
     await w.send("good-1");

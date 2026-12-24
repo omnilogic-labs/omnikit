@@ -354,8 +354,9 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
       const branch = git(r.path, "branch", "--show-current").out || r.branch;
       save(s, { ...r, branch, status, ended: Date.now() });
     });
-    // Nobody comes back to a landing, and its thread may be used for the next one.
-    if (r.kind === "landing") await leave(s, threadsOf(s, r)).catch((e) => log(`couldn't leave its thread: ${e.message}`));
+    // Nobody comes back to a landing, and its thread may be used for the next one. When that is a ticket's thread, the ticket keeps it.
+    const kept = new Set(all(s).filter((o) => o.kind === "task").flatMap((o) => threadsOf(s, o)));
+    if (r.kind === "landing") await leave(s, threadsOf(s, r).filter((t) => !kept.has(t))).catch((e) => log(`couldn't leave its thread: ${e.message}`));
     if (own) await endPass(s.logins.tower, name).catch((e) => log(`couldn't end its pass: ${e.message}`));
     agent.stdin?.end();
     for (let i = 0; i < 100 && !exited && !stopping; i++) await Bun.sleep(100);
