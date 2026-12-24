@@ -18,7 +18,11 @@ if (method === "PUT") {
   writeFileSync(other, await Bun.stdin.bytes());
   console.log("{}");
 } else if (other) {
-  if (!existsSync(other)) process.exit(1);
+  if (process.env.FAKE_BOARD_FAILS) process.exit(1);
+  if (!existsSync(other)) {
+    console.log('{"error":{"message":"The topic does not exist."}}');
+    process.exit(1);
+  }
   process.stdout.write(Buffer.concat([readFileSync(other), Buffer.from("\n")]));
 } else if (method === "POST") {
   const id = crypto.randomUUID();

@@ -8,7 +8,7 @@ export interface Post {
   topic: string;
   agent: string;
   body: string;
-  meta: { from?: string; reply_to?: number; claim?: "take" | "leave" };
+  meta: { from?: string; reply_to?: number; claim?: "take" | "leave"; tower?: string };
   created_at: number;
 }
 
@@ -157,7 +157,10 @@ async function main(argv: string[]) {
     if (answers && answers.topic !== topic) throw new Error(`#${answers.seq} is in ${answers.topic}, not ${topic}`);
     if (text === "-") text = await Bun.stdin.text();
     if (!text.trim()) throw new Error("the text is empty");
-    const p = await post(topic, await withPictures(topic, text), process.env.CHIRP_NAME, answers?.seq);
+    const p = await post(topic, await withPictures(topic, text), process.env.CHIRP_NAME, answers?.seq, undefined, {
+      // Which Tower sent the agent that is posting, whatever thread it posts in.
+      ...(process.env.CHIRP_TOWER && { tower: process.env.CHIRP_TOWER }),
+    });
     console.log(`posted #${p.seq} in ${topic}`);
   } else {
     console.log(USAGE);

@@ -10,8 +10,15 @@ import type { Settings } from "./settings";
  */
 const PAGE = 100;
 
-const page = async (s: Settings, thread: string) =>
-  (await call<{ meta?: Record<string, string> }>(s.logins.tower, "GET", `/api/topics/${thread}?mark=0`).catch(() => undefined))?.meta ?? {};
+/** What a thread's page says about it. A thread without one says nothing, but a board that doesn't answer is no reason to think so. */
+export const page = (s: Settings, thread: string) =>
+  call<{ meta?: Record<string, string> }>(s.logins.tower, "GET", `/api/topics/${thread}?mark=0`).then(
+    (t) => t.meta ?? {},
+    (e: Error): Record<string, string> => {
+      if (/does not exist/i.test(e.message)) return {};
+      throw e;
+    },
+  );
 
 /** The login of the Tower that has a thread, if one does. */
 export async function holder(s: Settings, thread: string): Promise<string | undefined> {
@@ -28,9 +35,9 @@ export async function holder(s: Settings, thread: string): Promise<string | unde
   }
 }
 
-/** What has to be claimed for a ticket: its own thread, whatever thread the agent is given, so that two Towers can't miss each other. */
-export const threadsOf = (s: Settings, r: { id: string; kind: string; thread: string }) =>
-  [...new Set([...(r.kind === "task" ? [`${s.topic}/${r.id}`] : []), r.thread])].filter((t) => t !== s.topic);
+/** What has to be claimed for a run: the thread of each of its tickets, whatever thread the agent is given, so that two Towers can't miss each other. */
+export const threadsOf = (s: Settings, r: { id: string; kind: string; thread: string; also?: string[] }) =>
+  [...new Set([...(r.kind === "task" ? [r.id, ...(r.also ?? [])].map((id) => `${s.topic}/${id}`) : []), r.thread])].filter((t) => t !== s.topic);
 
 /** Claims threads, or throws if another Tower has one. Returns the ones that weren't claimed before. */
 export async function claim(s: Settings, threads: string[]): Promise<string[]> {
@@ -68,7 +75,7 @@ export async function markOld(s: Settings) {
         const now = get(s, r.id);
         if (now) save(s, { ...now, claimed: true });
       });
-    }),
+    }).map((marking) => marking.catch((e: Error) => console.error(`tower: couldn't mark an old thread: ${e.message}`))),
   );
 }
 
@@ -78,12 +85,17 @@ export async function leave(s: Settings, threads: string[]) {
   }
 }
 
-/** Which of these posts are in a thread that another Tower has, or are claims themselves. */
+/** Which of these posts are by another Tower's agent or in a thread that Tower has, or are claims themselves. */
 export async function elsewhere(s: Settings, posts: Post[]): Promise<Set<number>> {
   const known = new Map<string, Promise<string | undefined>>();
   const found = new Set<number>();
   for (const p of posts) {
     if (p.meta?.claim) found.add(p.seq);
+    // An agent belongs to the Tower that sent it, also when it posts somewhere else.
+    if (p.meta?.tower) {
+      if (p.meta.tower !== s.logins.tower) found.add(p.seq);
+      continue;
+    }
     if (!p.topic.startsWith(`${s.topic}/`)) continue;
     // An agent can also post in topics under its thread.
     const parts = p.topic.slice(s.topic.length + 1).split("/");

@@ -474,6 +474,62 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     expect(start).toContain("#1 two (tower) in demo/tower: 12 is ready to land\n#2 one (tower) in demo/tower: said by itself\n#6 sam in demo/tickets: for Tower\n\nPick up");
   });
 
+  test.concurrent("one agent takes tickets that belong together, hears all their threads, and is its own Tower's wherever it posts", async () => {
+    const w = workspace({ logins: { tower: "one" }, lanes: { task: 1 } });
+    const second = join(w.dir, "two.json");
+    writeFileSync(second, JSON.stringify({ ...JSON.parse(readFileSync(w.settings, "utf8")), name: "two", logins: { tower: "two" } }));
+    const two = { ...w.env, TOWER_SETTINGS: second };
+    const sent = await w.run("logic-dispatch", "claude", "asks,extra", w.tree("asks"), "demo/asks", "--model", "sonnet");
+    expect(sent.text).toContain("claude is on asks and extra");
+    const refused = Bun.spawnSync(["logic-dispatch", "claude", "extra", w.tree("extra"), "demo/extra", "--model", "sonnet"], { cwd: w.repo, env: two });
+    expect(refused.stderr.toString()).toContain("one has demo/extra. Leave it");
+    expect((await w.run("logic-dispatch", "claude", "extra", join(w.dir, "extra"), "demo/extra", "--model", "sonnet")).text).toBe("an agent is already on extra");
+    // Without a lane it says nothing on the board.
+    expect((await w.run("logic-dispatch", "claude", "later", join(w.dir, "extra"), "demo/later", "--model", "sonnet")).text).toContain("all 1 task lane is in use: asks and extra");
+    expect(await w.board()).not.toContain("demo/later");
+    for (let i = 0; i < 100 && !(await w.board()).includes("red or blue"); i++) await Bun.sleep(100);
+
+    const towers = [w.env, two].map((env) => {
+      const p = Bun.spawn(["bun", join(BIN, "../lib/tower/server.ts")], { cwd: w.repo, env, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+      p.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+      p.stdin.flush();
+      return p;
+    });
+    for (let i = 0; i < 100 && !["demo", "two"].every((name) => existsSync(join(w.dir, "state", name, "cursor"))); i++) await Bun.sleep(100);
+    // As the agent, in a thread that nobody has.
+    Bun.spawnSync(["chirp", "post", "demo/elsewhere", "question: which one?"], { env: { ...w.env, CHIRP_NAME: "demo-asks", CHIRP_TOWER: "one" } });
+    Bun.spawnSync(["chirp", "post", "demo", "for you both"], { env: { ...w.env, CHIRP_AS: "sam" } });
+    await Bun.sleep(1500);
+    const [one, other] = await Promise.all(towers.map((p) => (p.kill(), new Response(p.stdout).text())));
+    expect(one).toContain("which one?");
+    expect(other).not.toContain("which one?");
+    for (const told of [one, other]) expect(told).toContain("for you both");
+
+    // The answer is in the other ticket's thread.
+    Bun.spawnSync(["chirp", "post", "demo/extra", "make it blue"], { env: { ...w.env, CHIRP_AS: "sam" } });
+    await w.until("asks", "answered");
+    expect(await w.board()).toContain("done: blue");
+    await w.run("logic-dispatch", "agents", "leave", "asks");
+    expect((await w.board()).match(/demo leaves this/g)).toHaveLength(2);
+  });
+
+  test.concurrent("a thread's page is left alone when the board doesn't answer", async () => {
+    const w = workspace({ logins: { tower: "one" } });
+    await w.send("good-1");
+    await w.until("good-1", "ready");
+    const { claimed, ...run } = w.state("good-1");
+    writeFileSync(join(w.dir, "state/demo/runs/good-1.json"), JSON.stringify(run));
+    const page = readFileSync(join(w.dir, "board.d/api/topics/demo/good-1"), "utf8");
+    const p = Bun.spawn(["bun", join(BIN, "../lib/tower/server.ts")], { cwd: w.repo, env: { ...w.env, FAKE_BOARD_FAILS: "1" }, stdin: "pipe", stdout: "ignore", stderr: "pipe" });
+    p.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+    p.stdin.flush();
+    await Bun.sleep(1500);
+    p.kill();
+    expect(await new Response(p.stderr).text()).toContain("couldn't mark an old thread");
+    expect(readFileSync(join(w.dir, "board.d/api/topics/demo/good-1"), "utf8")).toBe(page);
+    expect(w.state("good-1").claimed).toBeUndefined();
+  });
+
   test.concurrent("threads from before there were claims are marked on their pages, without a post", async () => {
     const w = workspace({ logins: { tower: "one" } });
     await w.send("good-1");
@@ -527,7 +583,7 @@ describe.skipIf(process.platform === "win32")("tower", () => {
         }
         if (pathname === "/api/tower/seen" && agent !== "tower") return Response.json({ seen: read.push(...body.seqs) });
         if (req.method === "DELETE") return Response.json({ ended: passes.delete("pass-1") });
-        if (pathname !== (agent === "tower" ? "/api/messages" : "/api/tower/messages")) return Response.json({}, { status: 404 });
+        if (pathname !== (agent === "tower" ? "/api/messages" : "/api/tower/messages")) return Response.json({ error: { message: "The topic does not exist." } }, { status: 404 });
         if (req.method === "POST") {
           const post = { ...body, seq: posts.length + 1, agent, created_at: Date.now() };
           posts.push(post);

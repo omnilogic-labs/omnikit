@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { author, firstLine, haveRead, type Post, read } from "./chirp";
-import { elsewhere, markOld } from "./claims";
+import { elsewhere, markOld, threadsOf } from "./claims";
 import { describe, resting, STATUS, wake } from "./dispatch";
 import { all, alone, reap, type Run } from "./runs";
 import { load, output, type Settings, stateDir, toolEnv } from "./settings";
@@ -55,8 +55,8 @@ const toTower = (s: Settings, p: Post) => new RegExp(`(^|[^\\w/])${page(s).repla
 
 /** The agent whose thread a post is in, whether it is still at work or has finished. */
 function agentIn(s: Settings): (p: Post) => Run | undefined {
-  const runs = all(s).filter((r) => r.thread !== s.topic);
-  return (p) => runs.findLast((r) => p.topic === r.thread || p.topic.startsWith(`${r.thread}/`));
+  const runs = all(s).map((r) => ({ r, threads: threadsOf(s, r) }));
+  return (p) => runs.findLast(({ threads }) => threads.some((t) => p.topic === t || p.topic.startsWith(`${t}/`)))?.r;
 }
 
 const fromTower = (s: Settings, p: Post) => p.agent === s.logins.tower && p.meta?.from === "tower";

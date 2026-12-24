@@ -23,6 +23,8 @@ export interface Run {
   thread: string;
   /** The last post on the thread when this began. */
   cursor: number;
+  /** Tickets it does together with its own, on the same branch. */
+  also?: string[];
   /** Tickets being landed, and the branch each had then. */
   tickets?: string[];
   branches?: string[];
