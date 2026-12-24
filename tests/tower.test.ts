@@ -331,6 +331,7 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     const cmd = command(s, ["--continue"]);
     expect(JSON.parse(cmd[cmd.indexOf("--agents") + 1]).tower.tools).toEqual(["mcp__tower__*"]);
     expect(cmd.at(-1)).toBe("--continue");
+    expect(cmd[cmd.indexOf("--name") + 1]).toBe("Tower");
     expect(kept(s, settings, ["--continue"]).join(" ")).toContain(`--here ${settings} --continue ;`);
   });
 

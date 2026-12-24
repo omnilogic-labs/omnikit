@@ -32,6 +32,8 @@ export function command(s: Settings, options: string[]): string[] {
   const agent = { description: "Files tickets and sends agents to do them.", prompt: prompt(s), tools: ["mcp__tower__*"] };
   return [
     "claude",
+    // What it is called in Claude's lists of sessions, its app included.
+    ...["--name", "Tower"],
     ...["--agents", JSON.stringify({ tower: agent }), "--agent", "tower"],
     ...["--mcp-config", JSON.stringify({ mcpServers: { tower: server } }), "--strict-mcp-config"],
     ...["--allowedTools", "mcp__tower__*"],
