@@ -5,6 +5,7 @@ import { createInterface } from "node:readline";
 import { call, endPass, issue, type Pass, seen } from "./board";
 import { claim, leave, page, threadsOf } from "./claims";
 import { author, firstLine, type Post, post, read } from "./chirp";
+import { freshMain } from "./fresh";
 import { startHidden } from "./hidden";
 import { all, alive, alone, askedToStop, askToStop, bornAt, forgetStop, get, logFile, reap, release, type Run, save } from "./runs";
 import { told } from "./roles";
@@ -141,6 +142,8 @@ export async function wake(s: Settings, settingsPath: string, r: Run): Promise<R
   let worktree = r.path;
   if (busy || !existsSync(r.path) || git(r.path, "branch", "--show-current").out !== r.branch) {
     const name = `${r.id}-again-${Date.now().toString(36).slice(-5)}`.toLowerCase();
+    const stale = await freshMain(s, settingsPath);
+    if (stale) console.error(stale);
     const made = await output(s.claim.map((a) => a.replaceAll("{name}", name)), { cwd: s.repo, env: toolEnv(settingsPath), timeout: 300_000 });
     worktree = made.out.trim().split("\n").at(-1) ?? "";
     if (made.code !== 0 || !existsSync(worktree)) throw new Error(`no worktree for it: ${(made.err || made.out).trim().slice(0, 300)}`);

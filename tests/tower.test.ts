@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { landText, taskText } from "../plugins/logic-fm/lib/tower/dispatch";
+import { freshMain } from "../plugins/logic-fm/lib/tower/fresh";
 import { command, kept } from "../plugins/logic-fm/lib/tower/launch";
 import { commands, models, told } from "../plugins/logic-fm/lib/tower/roles";
 import { parseAnswer } from "../plugins/logic-fm/lib/tower/route";
@@ -233,6 +234,49 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     expect((await w.run("logic-tickets", "file #1")).text).toBe("tools: chirp, gh\nTitles are short.\ngh issue create\nthe lamp flickers\nonly Tower posts. Put it in your answer");
     expect(readFileSync(join(w.dir, "state/demo/tickets.log"), "utf8")).toContain("file #1\n\ntools: chirp, gh");
     expect((await w.run("logic-tickets")).text).toStartWith("Usage: tickets");
+  });
+
+  test.concurrent("main here catches up with origin before a worktree is made, and nothing here is lost", async () => {
+    const w = workspace();
+    const s = load(w.settings);
+    const other = join(w.dir, "other");
+    sh(w.dir, "git", "clone", "-q", "origin.git", "other");
+    const lands = (file: string) => {
+      writeFileSync(join(other, file), "theirs");
+      sh(other, "git", "add", ".");
+      sh(other, "git", "-c", "user.name=o", "-c", "user.email=o@example.com", "commit", "-qm", file);
+      sh(other, "git", "push", "-q", "origin", "main");
+    };
+    const at = (ref: string) => sh(w.repo, "git", "rev-parse", ref);
+
+    // Checked out nowhere.
+    lands("one");
+    expect(await freshMain(s, w.settings)).toBeUndefined();
+    expect(at("main")).toBe(at("origin/main"));
+
+    // Checked out, with work in it that isn't committed.
+    sh(w.repo, "git", "checkout", "-q", "main");
+    writeFileSync(join(w.repo, "one"), "mine");
+    writeFileSync(join(w.repo, "notes"), "mine");
+    lands("two");
+    expect(await Promise.all([freshMain(s, w.settings), freshMain(s, w.settings)])).toEqual([undefined, undefined]);
+    expect(at("main")).toBe(at("origin/main"));
+    expect(readFileSync(join(w.repo, "two"), "utf8")).toBe("theirs");
+    expect(readFileSync(join(w.repo, "one"), "utf8")).toBe("mine");
+
+    // What would be overwritten stays, and Tower is told.
+    lands("notes");
+    const before = at("main");
+    expect(await freshMain(s, w.settings)).toContain("notes");
+    expect(at("main")).toBe(before);
+    expect(readFileSync(join(w.repo, "notes"), "utf8")).toBe("mine");
+
+    // Commits that are only here stay too.
+    rmSync(join(w.repo, "notes"));
+    sh(w.repo, "git", "commit", "-q", "--allow-empty", "-m", "only here");
+    const mine = at("main");
+    expect(await freshMain(s, w.settings)).toContain("[main here may be older than on origin");
+    expect(at("main")).toBe(mine);
   });
 
   test.concurrent("the tool server runs one program per tool, without a shell, and passes posts on", async () => {

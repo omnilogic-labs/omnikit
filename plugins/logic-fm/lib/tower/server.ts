@@ -4,6 +4,7 @@ import { createInterface } from "node:readline";
 import { author, firstLine, haveRead, type Post, read } from "./chirp";
 import { elsewhere, markOld, threadsOf } from "./claims";
 import { describe, resting, STATUS, wake } from "./dispatch";
+import { freshMain } from "./fresh";
 import { all, alone, reap, type Run } from "./runs";
 import { load, output, type Settings, stateDir, toolEnv } from "./settings";
 
@@ -41,8 +42,9 @@ async function use(s: Settings, path: string, name: string, args: unknown): Prom
   if (!Array.isArray(args) || args.some((a) => typeof a !== "string")) throw new Error("args has to be a list of strings");
   if (role === "tickets" && name === "chirp" && args[0] === "post") throw new Error("only Tower posts. Put it in your answer");
   const env = toolEnv(path, { CHIRP_AS: s.logins.tower, CHIRP_NAME: "tower" });
+  const stale = name === "wt" && !args.includes("--help") ? await freshMain(s, path) : undefined;
   const { out, err, code } = await output([...tool.run, ...args], { cwd: s.repo, env, timeout: 600_000 });
-  const text = [out.trim(), err.trim()].filter(Boolean).join("\n");
+  const text = [out.trim(), err.trim(), stale].filter(Boolean).join("\n");
   return cut(code === 0 ? text || "ok" : `${text}\n[failed with ${code}]`);
 }
 
