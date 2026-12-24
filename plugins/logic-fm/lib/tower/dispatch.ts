@@ -2,21 +2,22 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { call, endPass, issue, type Pass } from "./board";
+import { call, endPass, issue, type Pass, seen } from "./board";
 import { author, firstLine, type Post, post, read } from "./chirp";
 import { all, alive, alone, bornAt, get, logFile, reap, release, type Run, save } from "./runs";
 import { told } from "./roles";
 import { find, load, output, type Settings, toolEnv } from "./settings";
 
 /**
- * How each CLI is started so that it keeps listening on stdin, how it carries on an earlier conversation, and which events
- * show it at work (false) or done with a turn (true).
+ * How each CLI is started so that it keeps listening on stdin, how it carries on an earlier conversation, which event says
+ * that it has taken in a message, by its id, and which ones show it at work (false) or done with a turn (true).
  */
-const CLIS: Record<string, { cmd: (options: string[]) => string[]; back?: (session: string) => string[]; message: (text: string) => object; over: (e: any) => boolean | undefined }> = {
+const CLIS: Record<string, { cmd: (options: string[]) => string[]; back?: (session: string) => string[]; message: (text: string, id: string) => object; got?: (e: any) => string | undefined; over: (e: any) => boolean | undefined }> = {
   claude: {
-    cmd: (o) => ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions", ...o],
+    cmd: (o) => ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--replay-user-messages", "--dangerously-skip-permissions", ...o],
     back: (session) => ["--resume", session],
-    message: (text) => ({ type: "user", message: { role: "user", content: [{ type: "text", text }] } }),
+    message: (text, id) => ({ type: "user", uuid: id, message: { role: "user", content: [{ type: "text", text }] } }),
+    got: (e) => (e.isReplay ? e.uuid : undefined),
     over: (e) => (e.type === "result" ? true : e.type === "assistant" ? false : undefined),
   },
   agy: {
@@ -219,7 +220,7 @@ async function introduce(s: Settings, settingsPath: string, r: Run) {
   if (code !== 0) throw new Error(err.trim().slice(0, 300));
   const { title, url } = JSON.parse(out);
   const at = `/api/topics/${r.thread}`;
-  const { meta } = await call<{ meta?: object }>(s.logins.tower, "GET", at).catch(() => ({ meta: {} }));
+  const { meta } = await call<{ meta?: object }>(s.logins.tower, "GET", `${at}?mark=0`).catch(() => ({ meta: {} }));
   await call(s.logins.tower, "PUT", at, { meta: { description: title, link: url, ...meta } });
 }
 
@@ -274,7 +275,10 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
       console.log(line);
       last = Date.now();
       try {
-        const at = cli.over(JSON.parse(line));
+        const event = JSON.parse(line);
+        const read = relayed.get(cli.got?.(event) ?? "");
+        if (own && read) seen(own, read).catch((e) => log(`couldn't mark what it read: ${e.message}`));
+        const at = cli.over(event);
         if (at === false) heard = true;
         over = at ?? over;
       } catch {}
@@ -282,12 +286,16 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
   };
 
   let said: string | undefined;
-  const tell = (text: string) => {
+  /** The posts in each message to the agent, which may be busy for a while before it takes one in. */
+  const relayed = new Map<string, number[]>();
+  const tell = (text: string, posts: Post[] = []) => {
     log(`told it: ${firstLine(text)}`);
     over = false;
     said = undefined;
     last = Date.now();
-    agent.stdin?.write(`${JSON.stringify(cli.message(text))}\n`);
+    const id = crypto.randomUUID();
+    if (posts.length) relayed.set(id, posts.map((p) => p.seq));
+    agent.stdin?.write(`${JSON.stringify(cli.message(text, id))}\n`);
   };
   const announce = (text: string) => post(r.thread, text, "dispatch", undefined, s.logins.tower).catch((e) => log(`couldn't post: ${e.message}`));
 
@@ -340,7 +348,8 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
     const got = await read({ topic: r.thread, recursive: 1, newest: 1, limit: 100 }, login);
     cursor = got.cursor;
     open(cli.back?.(session));
-    tell(backText(s, r, relay(others(got.items).filter((p) => p.created_at > since))));
+    const missed = others(got.items).filter((p) => p.created_at > since);
+    tell(backText(s, r, relay(missed)), missed);
   } else {
     open();
     tell(taskText(s, r));
@@ -368,7 +377,7 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
 
     if (stopping) await finish("stopped");
     if (toIt.length && !wasExited) {
-      tell(relay(toIt));
+      tell(relay(toIt), toIt);
       continue;
     }
     if (!wasOver && !wasExited) continue;

@@ -26,6 +26,8 @@ const NewPost = Schema.Struct({
   tags: Schema.optionalKey(Schema.Array(Schema.String)),
   meta: Schema.optionalKey(Schema.JsonObject),
 });
+const Read = Schema.Struct({ seqs: Schema.Array(Schema.Int) });
+const Where = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ seq: Schema.Int, topic: Schema.String })));
 const Pass = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
@@ -183,6 +185,25 @@ export const passes = (api: Api) =>
             const limit = Math.min(Math.max(numbers.limit ?? 50, 1), 200);
             const newest = one("newest") === "1";
             return Response.json(yield* ctx.messages.query({ ...numbers, topic, recursive: true, limit, ...(newest && { newest }) }));
+          }),
+        ),
+    });
+
+    api.route("POST", "/api/tower/seen", {
+      description: "Say with a pass which posts its agent has read: {seqs}, up to 200. The board shows them as seen under the pass's name.",
+      access: "application-managed",
+      handler: (request, ctx) =>
+        orRefuse(
+          Effect.gen(function* () {
+            const who = yield* holder(request, ctx);
+            if (!who) return noPass();
+            const given = yield* body(request, Read);
+            if (given._tag === "Failure" || given.success.seqs.length > 200) return refuse(400, "seen_invalid", "That isn't a list of posts.", "Send {seqs}, up to 200.");
+            const { seqs } = given.success;
+            const posts = seqs.length ? yield* ctx.db`SELECT seq,topic FROM messages WHERE ${ctx.db.in("seq", seqs)}`.pipe(Effect.flatMap(Where)) : [];
+            const read = posts.filter((p) => under(p.topic, who.read_topic)).map((p) => p.seq);
+            yield* ctx.messages.markSeen(read, { agent: who.name, instance: who.id });
+            return Response.json({ seen: read });
           }),
         ),
     });

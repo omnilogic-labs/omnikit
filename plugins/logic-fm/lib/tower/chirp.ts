@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join as path } from "node:path";
-import { bytes, call, join, where } from "./board";
+import { bytes, call, join, seen, where } from "./board";
 
 export interface Post {
   seq: number;
@@ -40,6 +40,15 @@ const login = () => process.env.CHIRP_AS ?? "claude";
 export async function read(q: Record<string, string | number>, as?: string): Promise<{ items: Post[]; cursor: number }> {
   const query = new URLSearchParams({ mark: "0", ...Object.fromEntries(Object.entries(q).map(([k, v]) => [k, `${v}`])) });
   return call(as ?? login(), "GET", `/api/messages?${query}`);
+}
+
+/** Lets whoever wrote a post see that this login has read it, which the board notes when it gives one out. */
+export const haveRead = (p: Post, as: string) => call(as, "GET", `/api/messages?since=${p.seq - 1}&limit=1`);
+
+/** The same for an agent with a pass. Without one it shares a login, which says nothing about who read what. */
+async function agentRead(posts: Post[]) {
+  const { CHIRP_BOARD: board, CHIRP_PASS: pass } = process.env;
+  if (board && pass && posts.length) await seen({ board, pass }, posts.map((p) => p.seq)).catch(() => {});
 }
 
 export async function post(topic: string, body: string, from?: string, reply?: number, as?: string): Promise<Post> {
@@ -132,10 +141,12 @@ async function main(argv: string[]) {
     const range = flags.since ? { since: flags.since } : { newest: 1 };
     const { items } = await read({ topic, recursive: 1, limit: flags.limit ?? 20, ...range });
     console.log(items.map((p) => show(p, Boolean(flags.short))).join("\n") || "nothing there");
+    if (!flags.short) await agentRead(items);
   } else if (command === "show") {
     const p = await numbered(words[0]);
     console.log(show(p, false));
     if (flags.pictures) console.log((await savePictures(p.body)).join("\n") || "it has no pictures");
+    await agentRead([p]);
   } else if (command === "post") {
     if (words.length > 2) throw new Error("the text has to be one argument, in quotes");
     const answers = flags.reply ? await numbered(flags.reply) : undefined;

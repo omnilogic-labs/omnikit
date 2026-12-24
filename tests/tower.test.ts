@@ -373,6 +373,7 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     const posts: any[] = [];
     const passes = new Map<string, string>();
     const asked: any[] = [];
+    const read: number[] = [];
     const server = Bun.serve({
       port: 0,
       async fetch(req) {
@@ -386,6 +387,7 @@ describe.skipIf(process.platform === "win32")("tower", () => {
           passes.set("pass-1", body.name);
           return Response.json({ pass: "pass-1" });
         }
+        if (pathname === "/api/tower/seen" && agent !== "tower") return Response.json({ seen: read.push(...body.seqs) });
         if (req.method === "DELETE") return Response.json({ ended: passes.delete("pass-1") });
         if (pathname !== (agent === "tower" ? "/api/messages" : "/api/tower/messages")) return Response.json({}, { status: 404 });
         if (req.method === "POST") {
@@ -393,7 +395,8 @@ describe.skipIf(process.platform === "win32")("tower", () => {
           posts.push(post);
           return Response.json(post);
         }
-        return Response.json({ items: posts.filter((p) => p.seq > Number(q.get("since") ?? 0)), cursor: posts.length });
+        const topic = q.get("topic");
+        return Response.json({ items: posts.filter((p) => p.seq > Number(q.get("since") ?? 0) && (!topic || p.topic === topic)), cursor: posts.length });
       },
     });
     const w = workspace({ logins: { tower: "tower", claude: "tower" } });
@@ -409,6 +412,17 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     expect(posts.map((p) => [p.agent, p.topic, p.body])).toEqual([["demo-good-1", "demo/good-1", "done: made it"]]);
     expect(passes.size).toBe(0);
     expect(readFileSync(join(w.dir, "state/demo/runs/good-1.log"), "utf8")).not.toContain("pass-1");
+
+    // It shows what it has read: a topic it opened, and an answer that was passed on to it once it took it in.
+    const sam = (topic: string, body: string) => posts.push({ topic, body, seq: posts.length + 1, agent: "sam", created_at: Date.now() });
+    sam("demo/notes", "look here first");
+    sam("demo/other", "not for it");
+    await w.send("asks");
+    for (let i = 0; i < 100 && posts.length < 4; i++) await Bun.sleep(100);
+    expect(read).toEqual([2]);
+    sam("demo/asks", "make it red");
+    await w.until("asks", "answered");
+    expect(read).toEqual([2, 5]);
     server.stop(true);
   });
 

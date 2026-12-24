@@ -46,7 +46,9 @@ const back = argv.includes("--resume") ? argv[argv.indexOf("--resume") + 1] : un
 if (back === "session-lost") process.exit(1);
 let ticket = "";
 for await (const line of console) {
-  const text: string = JSON.parse(line).message.content[0].text;
+  const { uuid, message } = JSON.parse(line);
+  const text: string = message.content[0].text;
+  if (argv.includes("--replay-user-messages")) console.log(JSON.stringify({ type: "user", isReplay: true, uuid }));
   console.log(JSON.stringify({ type: "assistant", session_id: ticket || back ? back : `session-${text.match(/^Do ticket (\S+)\./)?.[1].split("-")[0]}` }));
   if (back && !ticket) {
     ticket = "back";
@@ -69,6 +71,7 @@ for await (const line of console) {
     else if (text.includes("uncommitted changes")) commit("messy");
     say("done: made it");
   } else if (ticket === "asks") {
+    if (first) run("chirp", "read", "demo/notes");
     say(first ? "question: red or blue?" : `done: ${text.match(/make it (\w+)/)?.[1]}`);
   } else if (ticket === "dies") process.exit(1);
   else if (ticket.startsWith("waits")) {

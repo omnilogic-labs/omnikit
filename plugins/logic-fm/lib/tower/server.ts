@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { author, firstLine, type Post, read } from "./chirp";
+import { author, firstLine, haveRead, type Post, read } from "./chirp";
 import { describe, resting, STATUS, wake } from "./dispatch";
 import { all, alone, reap, type Run } from "./runs";
 import { load, output, type Settings, stateDir, toolEnv } from "./settings";
@@ -116,15 +116,16 @@ async function listen(s: Settings, path: string) {
       const upTo = Math.min(work.cursor, page.cursor);
       const posts = new Map([...work.items, ...page.items].filter((p) => p.seq <= upTo).map((p) => [p.seq, p]));
       answer([...posts.values()]);
-      const lines = [...posts.values()]
+      const heard = [...posts.values()]
         .sort((a, b) => a.seq - b.seq)
         .filter((p) => !(p.agent === s.logins.tower && p.meta?.from === "tower"))
-        .filter(forTower(s))
-        .map(line);
+        .filter(forTower(s));
+      const lines = heard.map(line);
       const lost = await alone(s, () => reap(s));
       lines.push(...lost.map((r) => `The agent on ${r.id} has disappeared. Its worktree is ${r.path}`));
       if (!toldSoFar) lines.unshift(`${await soFar(s, cursor)}${lines.length ? "\n\nNew since then:" : ""}`);
       if (lines.length) push(lines.join("\n"));
+      for (const p of heard.filter((p) => fromOwner(s, p))) haveRead(p, s.logins.tower).catch(() => {});
       toldSoFar = true;
       cursor = Math.max(cursor, upTo);
       writeFileSync(file, `${cursor}`);

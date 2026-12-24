@@ -143,6 +143,9 @@ export interface Pass {
   pass: string;
 }
 
+/** Has the board show these posts as read by the agent whose pass it is. */
+export const seen = ({ board, pass }: Pass, seqs: number[]) => withPass(board, pass, "POST", "/api/tower/seen", { seqs });
+
 /**
  * Asks the board for a pass, so that an agent can post under a name of its own. Throws on a board
  * without Tower's add-on, or one that doesn't let it answer.
