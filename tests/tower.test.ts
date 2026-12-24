@@ -541,8 +541,10 @@ describe.skipIf(process.platform === "win32")("tower", () => {
       await w.until(id, "landed");
       for (let i = 0; i < 100 && (await w.run("logic-dispatch", "agents")).text.includes("Landing lanes: 1"); i++) await Bun.sleep(100);
     }
-    const left = readFileSync(join(w.dir, "board"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((p) => p.meta?.claim === "leave");
-    expect(left.map((p) => p.topic)).toEqual(["demo/landing"]);
+    // It leaves a thread just after it is down as landed.
+    const left = () => readFileSync(join(w.dir, "board"), "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((p) => p.meta?.claim === "leave");
+    for (let i = 0; i < 100 && !left().length; i++) await Bun.sleep(100);
+    expect(left().map((p) => p.topic)).toEqual(["demo/landing"]);
   });
 
   test.concurrent("a thread's page is left alone when the board doesn't answer", async () => {
@@ -637,6 +639,7 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     expect(asked).toEqual([{ name: "demo-good-1", topic: "demo", reads: "demo" }]);
     expect(posts[0]).toMatchObject({ agent: "tower", topic: "demo/good-1", meta: { claim: "take" } });
     expect(posts.slice(1).map((p) => [p.agent, p.topic, p.body])).toEqual([["demo-good-1", "demo/good-1", "done: made it"]]);
+    for (let i = 0; i < 100 && passes.size; i++) await Bun.sleep(100);
     expect(passes.size).toBe(0);
     expect(readFileSync(join(w.dir, "state/demo/runs/good-1.log"), "utf8")).not.toContain("pass-1");
 
