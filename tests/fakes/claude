@@ -42,10 +42,16 @@ const commit = (name: string) => {
   run("git", "push", "-q", "origin", "HEAD");
 };
 
+const back = argv.includes("--resume") ? argv[argv.indexOf("--resume") + 1] : undefined;
+if (back === "session-lost") process.exit(1);
 let ticket = "";
 for await (const line of console) {
   const text: string = JSON.parse(line).message.content[0].text;
-  console.log(JSON.stringify({ type: "assistant" }));
+  console.log(JSON.stringify({ type: "assistant", session_id: ticket || back ? back : `session-${text.match(/^Do ticket (\S+)\./)?.[1].split("-")[0]}` }));
+  if (back && !ticket) {
+    ticket = "back";
+    say(`done: ${back} is back in ${process.cwd().split("/").at(-1)} and read: ${text.split("\n").at(-1)}`);
+  }
   const first = !ticket;
   ticket ||= text.match(/^Do ticket (\S+)\./)?.[1] ?? "landing";
   if (ticket === "landing" && first) {

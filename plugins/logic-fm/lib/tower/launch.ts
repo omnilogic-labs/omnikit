@@ -65,7 +65,8 @@ if (import.meta.main) {
       // Without the board Tower would hear nothing, so say so now.
       await read({ topic: s.topic, newest: 1, limit: 1 }, s.logins.tower);
       // Claude's own way of putting a session in the background drops the options above, so it is turned off here.
-      const env: Record<string, string> = { ...toolEnv(path), CLAUDE_CODE_DISABLE_AGENT_VIEW: "1" };
+      // Connectors from claude.ai would add their instructions to a session that can't use them.
+      const env: Record<string, string> = { ...toolEnv(path), CLAUDE_CODE_DISABLE_AGENT_VIEW: "1", ENABLE_CLAUDEAI_MCP_SERVERS: "false" };
       delete env.NO_COLOR;
       delete env.TMUX;
       const tmux = !here && Bun.which("tmux");

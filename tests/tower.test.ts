@@ -312,6 +312,47 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     await w.until("waits", "stopped");
   });
 
+  test.concurrent("a finished agent comes back when the owner writes in its thread, and Tower stays out of it", async () => {
+    const w = workspace({ lanes: { task: 1 }, claim: ["bash", "-c", "git worktree add -q -b wt/$1 ../$1 && realpath ../$1", "-", "{name}"] });
+    await w.send("good-1");
+    await w.until("good-1", "ready");
+    // Its lane and its worktree have both gone to another.
+    sh(w.repo, "git", "worktree", "remove", join(w.dir, "good-1"));
+    await w.send("waits");
+    const p = Bun.spawn(["bun", join(BIN, "../lib/tower/server.ts")], { cwd: w.repo, env: w.env, stdin: "pipe", stdout: "pipe" });
+    p.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+    p.stdin.flush();
+    for (let i = 0; i < 100 && !existsSync(join(w.dir, "state/demo/cursor")); i++) await Bun.sleep(100);
+    const sam = (text: string) => Bun.spawnSync(["chirp", "post", "demo/good-1", text], { env: { ...w.env, CHIRP_AS: "sam" } });
+    sam("why green?");
+    for (let i = 0; i < 100 && !(await w.board()).includes("is back"); i++) await Bun.sleep(100);
+    expect(await w.board()).toMatch(/claude \(demo-good-1\) in demo\/good-1.*\ndone: session-good is back in good-1-again-\w+ and read: why green\?/);
+    await w.until("good-1", "ready");
+    expect(w.state("good-1").branch).toStartWith("wt/good-1-again-");
+    // Its earlier work came along.
+    expect(sh(w.state("good-1").path, "git", "ls-files")).toBe("good-1.txt");
+    sam("@tower which is next?");
+    await Bun.sleep(1000);
+    p.kill();
+    const told = await new Response(p.stdout).text();
+    expect(told).not.toContain("sam in demo/good-1: why green?");
+    expect(told).toContain("which is next?");
+    expect((await w.board()).match(/is back/g)).toHaveLength(1);
+    await w.run("logic-dispatch", "agents", "stop", "waits");
+    await w.until("waits", "stopped");
+
+    // Sent to the ticket again, it also comes back. When its conversation is gone, a new one starts.
+    const log = join(w.dir, "state/demo/runs/good-1.log");
+    const again = (model: string) => w.run("logic-dispatch", "claude", "good-1", w.state("good-1").path, "demo/good-1", "--model", model);
+    await again("sonnet");
+    await w.until("good-1", "ready");
+    expect((await w.board()).match(/is back/g)).toHaveLength(2);
+    writeFileSync(log, readFileSync(log, "utf8").replaceAll("session-good", "session-lost"));
+    await again("opus");
+    await w.until("good-1", "ready");
+    expect(readFileSync(log, "utf8")).toContain("it starts afresh");
+  });
+
   test.concurrent("Tower and its agents don't start without a chirp login, and say how to get one", async () => {
     const w = workspace();
     rmSync(join(w.dir, ".config/chirp/config.json"));

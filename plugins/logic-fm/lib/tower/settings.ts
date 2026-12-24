@@ -25,6 +25,8 @@ export interface Settings {
   land: { min: number; max: number };
   /** Prints a ticket. {ticket} is replaced. */
   ticket: string[];
+  /** Makes a worktree called {name}, and prints its path last. */
+  claim: string[];
   /** Prints a ticket's title and address, as JSON, for its thread to show. */
   about: string[];
   route: {
@@ -48,6 +50,7 @@ const DEFAULTS = {
   land: { min: 3, max: 7 },
   // Outside a terminal, --comments prints the comments without the ticket itself.
   ticket: ["gh", "issue", "view", "{ticket}", "--json", "title,body,labels,comments"],
+  claim: ["logic-wt", "create", "{name}"],
   about: ["gh", "issue", "view", "{ticket}", "--json", "title,url"],
   route: {
     map: {},

@@ -2,8 +2,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { author, firstLine, type Post, read } from "./chirp";
-import { describe, STATUS } from "./dispatch";
-import { all, alone, reap } from "./runs";
+import { describe, resting, STATUS, wake } from "./dispatch";
+import { all, alone, reap, type Run } from "./runs";
 import { load, output, type Settings, stateDir, toolEnv } from "./settings";
 
 /** Tower's own, or the ones for whoever looks after the tickets, which `logic-tickets` starts this with. */
@@ -47,10 +47,24 @@ async function use(s: Settings, path: string, name: string, args: unknown): Prom
 
 const line = (p: Post) => `#${p.seq} ${author(p)} in ${p.topic}: ${firstLine(p.body)}`;
 
-/** In a running agent's thread Tower hears only how the agent stands. What anyone else says there is between them and the agent. */
+const toTower = (p: Post) => /(^|[^\w/])@tower\b/i.test(p.body);
+
+/** The agent whose thread a post is in, whether it is still at work or has finished. */
+function agentIn(s: Settings): (p: Post) => Run | undefined {
+  const runs = all(s).filter((r) => r.thread !== s.topic);
+  return (p) => runs.findLast((r) => p.topic === r.thread || p.topic.startsWith(`${r.thread}/`));
+}
+
+const fromOwner = (s: Settings, p: Post) => p.agent.toLowerCase() === s.owner.toLowerCase();
+
+/** In an agent's thread Tower hears only how the agent stands. What the owner says there is between them and the agent, which comes back for it if it had finished. */
 function forTower(s: Settings): (p: Post) => boolean {
-  const threads = all(s).flatMap((r) => (r.status === "running" && r.thread !== s.topic ? [r.thread] : []));
-  return (p) => STATUS.test(p.body) || /(^|[^\w/])@tower\b/i.test(p.body) || !threads.some((t) => p.topic === t || p.topic.startsWith(`${t}/`));
+  const agent = agentIn(s);
+  return (p) => {
+    if (STATUS.test(p.body) || toTower(p)) return true;
+    const r = agent(p);
+    return !r || (r.status !== "running" && !(resting(r) && fromOwner(s, p)));
+  };
 }
 
 /** Tower remembers nothing from the last time it was open, so this tells it where things stood. */
@@ -72,9 +86,22 @@ Pick up what was left open. ${s.owner} doesn't need to hear that you restarted.`
 }
 
 /** Tells Tower about new posts, by their first line, for as long as it is open. */
-async function listen(s: Settings) {
+async function listen(s: Settings, path: string) {
   const file = join(stateDir(s), "cursor");
   const push = (content: string) => send({ method: "notifications/claude/channel", params: { content } });
+  const waking = new Set<string>();
+  /** Brings back the agents that have finished and that the owner has written to. What was written reaches them from the thread. */
+  const answer = (posts: Post[]) => {
+    const agent = agentIn(s);
+    for (const p of posts.filter((p) => fromOwner(s, p) && !toTower(p) && !STATUS.test(p.body))) {
+      const r = agent(p);
+      if (!r || !resting(r) || waking.has(r.id)) continue;
+      waking.add(r.id);
+      wake(s, path, r)
+        .catch((e) => push(`${line(p)}\nThat was for the agent that finished ${r.id}, which couldn't be brought back: ${e.message}`))
+        .finally(() => waking.delete(r.id));
+    }
+  };
   let cursor = existsSync(file) ? Number(readFileSync(file, "utf8")) : undefined;
   let toldSoFar = cursor === undefined;
   for (;;) {
@@ -88,6 +115,7 @@ async function listen(s: Settings) {
       // One can have read further than the other. What is past the nearer one comes with the next look.
       const upTo = Math.min(work.cursor, page.cursor);
       const posts = new Map([...work.items, ...page.items].filter((p) => p.seq <= upTo).map((p) => [p.seq, p]));
+      answer([...posts.values()]);
       const lines = [...posts.values()]
         .sort((a, b) => a.seq - b.seq)
         .filter((p) => !(p.agent === s.logins.tower && p.meta?.from === "tower"))
@@ -119,7 +147,7 @@ if (import.meta.main) {
   createInterface({ input: process.stdin })
     .on("line", async (line) => {
       const m = JSON.parse(line);
-      if (m.method === "notifications/initialized" && role === "tower") listen(s);
+      if (m.method === "notifications/initialized" && role === "tower") listen(s, path);
       if (m.id === undefined) return;
       if (m.method === "initialize") {
         const capabilities = { tools: {}, experimental: { "claude/channel": {} } };

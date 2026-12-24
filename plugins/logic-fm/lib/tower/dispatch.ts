@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { closeSync, existsSync, openSync, realpathSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { call, endPass, issue, type Pass } from "./board";
@@ -8,10 +8,14 @@ import { all, alive, alone, bornAt, get, logFile, reap, release, type Run, save 
 import { told } from "./roles";
 import { find, load, output, type Settings, toolEnv } from "./settings";
 
-/** How each CLI is started so that it keeps listening on stdin, and which events show it at work (false) or done with a turn (true). */
-const CLIS: Record<string, { cmd: (options: string[]) => string[]; message: (text: string) => object; over: (e: any) => boolean | undefined }> = {
+/**
+ * How each CLI is started so that it keeps listening on stdin, how it carries on an earlier conversation, and which events
+ * show it at work (false) or done with a turn (true).
+ */
+const CLIS: Record<string, { cmd: (options: string[]) => string[]; back?: (session: string) => string[]; message: (text: string) => object; over: (e: any) => boolean | undefined }> = {
   claude: {
     cmd: (o) => ["claude", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions", ...o],
+    back: (session) => ["--resume", session],
     message: (text) => ({ type: "user", message: { role: "user", content: [{ type: "text", text }] } }),
     over: (e) => (e.type === "result" ? true : e.type === "assistant" ? false : undefined),
   },
@@ -48,7 +52,8 @@ Takes ${s.land.min} to ${s.land.max} tickets, or fewer with --early. \`agents\` 
   }
   return `Usage: ${command ?? "claude|agy"} <ticket> <worktree> <thread> <options>
 
-Starts ${command ?? "an agent"} on a ticket and returns at once. ${s.lanes.task} can run at a time.
+Starts ${command ?? "an agent"} on a ticket and returns at once. ${s.lanes.task} can run at a time. On a ticket it has
+worked on before, it comes back with what it remembers.
 
   <ticket>    its number. Everything the agent should know is in the ticket or the thread
   <worktree>  the path of a free worktree
@@ -83,12 +88,53 @@ export function taskText(s: Settings, r: Run): string {
   return told(s, "worker", { ticket: r.id, show, path: r.path, branch: r.branch, thread: r.thread });
 }
 
+export function backText(s: Settings, r: Run, posts: string): string {
+  const show = s.ticket.map((a) => a.replaceAll("{ticket}", r.id)).join(" ");
+  const text = told(s, "back", { ticket: r.id, show, path: r.path, branch: r.branch, thread: r.thread });
+  return posts ? `${text}\n\nPosted there since you finished:\n\n${posts}` : text;
+}
+
 export function landText(s: Settings, r: Run, finished: Run[]): string {
   const tickets = finished.map((f) => `- ${f.id}: branch ${f.branch}, thread ${f.thread}`).join("\n");
   return told(s, "lander", { tickets, path: r.path, branch: r.branch, thread: r.thread });
 }
 
-async function start(s: Settings, settingsPath: string, draft: Pick<Run, "id" | "kind" | "cli" | "options" | "thread" | "tickets"> & { worktree: string }) {
+/** The conversation of the agent that was on a ticket before, for it to carry on. */
+function earlier(s: Settings, id: string, cli: string): Run["back"] {
+  const r = get(s, id);
+  if (r?.kind !== "task" || r.cli !== cli || !CLIS[cli]?.back || !existsSync(logFile(s, id))) return;
+  const session = [...readFileSync(logFile(s, id), "utf8").matchAll(/"session_id":"([\w-]+)"/g)].at(-1)?.[1];
+  return session ? { session, since: r.ended ?? r.started } : undefined;
+}
+
+/** Whether an agent has finished, and could be brought back. */
+export const resting = (r: Run) => r.kind === "task" && r.status !== "running" && Boolean(CLIS[r.cli]?.back);
+
+/** Brings an agent back because {owner} wrote to it. They are waiting for an answer, so this doesn't wait for a lane. */
+export async function wake(s: Settings, settingsPath: string, r: Run): Promise<Run> {
+  const busy = all(s).some((o) => o.status === "running" && o.path === r.path);
+  let worktree = r.path;
+  if (busy || !existsSync(r.path) || git(r.path, "branch", "--show-current").out !== r.branch) {
+    const name = `${r.id}-again-${Date.now().toString(36).slice(-5)}`.toLowerCase();
+    const made = await output(s.claim.map((a) => a.replaceAll("{name}", name)), { cwd: s.repo, env: toolEnv(settingsPath), timeout: 300_000 });
+    worktree = made.out.trim().split("\n").at(-1) ?? "";
+    if (made.code !== 0 || !existsSync(worktree)) throw new Error(`no worktree for it: ${(made.err || made.out).trim().slice(0, 300)}`);
+    // What it finished may not have landed yet.
+    const { branch } = checkWorktree(s, worktree);
+    if (branch !== r.branch && git(worktree, "rev-parse", "-q", "--verify", r.branch).ok && !git(worktree, "merge-base", "--is-ancestor", r.branch, "HEAD").ok) {
+      git(worktree, "reset", "-q", "--hard", r.branch);
+    }
+  }
+  const { id, kind, cli, options, thread } = r;
+  return start(s, settingsPath, { id, kind, cli, options, thread, worktree }, true);
+}
+
+async function start(
+  s: Settings,
+  settingsPath: string,
+  draft: Pick<Run, "id" | "kind" | "cli" | "options" | "thread" | "tickets"> & { worktree: string },
+  now = false,
+) {
   const { worktree, ...rest } = draft;
   if (!s.tools[draft.cli]) throw new Error(`${draft.cli} is turned off in ${settingsPath}`);
   if (rest.thread !== s.topic && !rest.thread.startsWith(`${s.topic}/`)) {
@@ -110,14 +156,15 @@ async function start(s: Settings, settingsPath: string, draft: Pick<Run, "id" | 
     if (running.some((r) => r.id === rest.id)) throw new Error(`an agent is already on ${rest.id}`);
     const same = running.find((r) => r.path === where.path);
     if (same) throw new Error(`the agent on ${on(same)} is using ${where.path}`);
-    if (busy.length >= limit) {
+    if (busy.length >= limit && !now) {
       throw new Error(`all ${limit} ${rest.kind} lane${limit > 1 ? "s are" : " is"} in use: ${busy.map(on).join("; ")}`);
     }
     for (const id of rest.tickets ?? []) {
       const r = get(s, id);
       if (r?.status !== "ready") throw new Error(`${id} isn't ready to land (${r?.status ?? "no agent has been on it"})`);
     }
-    const run: Run = { ...rest, ...where, cursor, status: "running", started: Date.now() };
+    const branches = rest.tickets?.map((id) => (get(s, id) as Run).branch);
+    const run: Run = { ...rest, ...where, branches, cursor, status: "running", started: Date.now(), back: earlier(s, rest.id, rest.cli) };
     const log = openSync(logFile(s, run.id), "a");
     const child = spawn(process.execPath, [import.meta.path, "_run", run.id], {
       detached: true,
@@ -146,16 +193,16 @@ function unfinished(s: Settings, r: Run): string | undefined {
   const branch = git(r.path, "branch", "--show-current").out;
   if (!branch) return `${r.path} isn't on a branch any more.`;
   if (ahead(s, r) && git(r.path, "remote").out.split("\n").includes("origin")) {
-    const pushed = git(r.path, "rev-parse", `refs/remotes/origin/${branch}`);
-    if (!pushed.ok || pushed.out !== git(r.path, "rev-parse", "HEAD").out) return `The branch ${branch} hasn't been pushed.`;
+    // An agent that came back can have a new branch, with nothing on it that isn't already there under the old one.
+    if (!git(r.path, "for-each-ref", "--contains", "HEAD", "refs/remotes/origin").out) return `The branch ${branch} hasn't been pushed.`;
   }
 }
 
 const ahead = (s: Settings, r: Run) => Number(git(r.path, "rev-list", "--count", "HEAD", "--not", ...mains(s, r.path)).out) > 0;
 
 const landed = (s: Settings, r: Run) =>
-  (r.tickets ?? []).filter((id) => {
-    const branch = get(s, id)?.branch;
+  (r.tickets ?? []).filter((id, i) => {
+    const branch = r.branches?.[i] ?? get(s, id)?.branch;
     return branch && mains(s, r.path).every((ref) => git(r.path, "merge-base", "--is-ancestor", branch, ref).ok);
   });
 
@@ -195,26 +242,37 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
   delete env.TOWER_SETTINGS;
 
   const [exe, ...args] = cli.cmd(r.options);
-  const agent: ChildProcess = spawn(Bun.which(exe, { PATH: env.PATH }) ?? exe, args, { cwd: r.path, env, detached: true, stdio: ["pipe", "pipe", "inherit"] });
+  let agent: ChildProcess;
   let exited = false;
   let over = false;
   let last = Date.now();
-  agent.on("error", (e) => {
-    log(`${exe} didn't start: ${e.message}`);
-    exited = true;
-  });
-  agent.on("exit", (code) => {
-    log(`${exe} ended with ${code}`);
-    exited = true;
-  });
-  agent.stdin?.on("error", () => {});
-  createInterface({ input: agent.stdout! }).on("line", (line) => {
-    console.log(line);
-    last = Date.now();
-    try {
-      over = cli.over(JSON.parse(line)) ?? over;
-    } catch {}
-  });
+  const open = (back: string[] = []) => {
+    let heard = false;
+    agent = spawn(Bun.which(exe, { PATH: env.PATH }) ?? exe, [...args, ...back], { cwd: r.path, env, detached: true, stdio: ["pipe", "pipe", "inherit"] });
+    agent.on("error", (e) => {
+      log(`${exe} didn't start: ${e.message}`);
+      exited = true;
+    });
+    agent.on("exit", (code) => {
+      log(`${exe} ended with ${code}`);
+      if (!back.length || heard || stopping) exited = true;
+      else {
+        log("its earlier conversation is gone, so it starts afresh");
+        open();
+        tell(taskText(s, r));
+      }
+    });
+    agent.stdin?.on("error", () => {});
+    createInterface({ input: agent.stdout! }).on("line", (line) => {
+      console.log(line);
+      last = Date.now();
+      try {
+        const at = cli.over(JSON.parse(line));
+        if (at === false) heard = true;
+        over = at ?? over;
+      } catch {}
+    });
+  };
 
   let said: string | undefined;
   const tell = (text: string) => {
@@ -234,7 +292,8 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
   const finish = async (status: Run["status"]) => {
     await alone(s, () => {
       if (r.kind === "landing") {
-        for (const t of landed(s, r)) save(s, { ...(get(s, t) as Run), status: "landed" });
+        // One whose agent has come back meanwhile has more to land.
+        for (const t of landed(s, r).map((id) => get(s, id) as Run)) if (t.status === "landing") save(s, { ...t, status: "landed" });
         release(s, r);
       }
       const branch = git(r.path, "branch", "--show-current").out || r.branch;
@@ -261,8 +320,24 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
   let cursor = r.cursor;
   let asked = 0;
   let sentBack = 0;
-  const finished = (r.tickets ?? []).map((t) => get(s, t) as Run);
-  tell(r.kind === "landing" ? landText(s, r, finished) : taskText(s, r));
+  // The agent can also post with its login directly, and then its name is missing.
+  const mine = (p: Post) => (own ? p.agent === name : p.meta?.from === name) || (p.agent === login && !p.meta?.from && STATUS.test(p.body));
+  const others = (posts: Post[]) => posts.filter((p) => !mine(p) && !(p.agent === s.logins.tower && p.meta?.from === "dispatch"));
+  const relay = (posts: Post[]) => posts.map((p) => `${author(p)} posted #${p.seq} in ${p.topic}:\n\n${p.body}`).join("\n\n---\n\n");
+
+  if (r.kind === "landing") {
+    open();
+    tell(landText(s, r, (r.tickets ?? []).map((t) => get(s, t) as Run)));
+  } else if (r.back) {
+    const { session, since } = r.back;
+    const got = await read({ topic: r.thread, recursive: 1, newest: 1, limit: 100 }, login);
+    cursor = got.cursor;
+    open(cli.back?.(session));
+    tell(backText(s, r, relay(others(got.items).filter((p) => p.created_at > since))));
+  } else {
+    open();
+    tell(taskText(s, r));
+  }
 
   for (;;) {
     await Bun.sleep(POLL);
@@ -277,9 +352,7 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
       log(`couldn't read the thread: ${(e as Error).message}`);
       if (!wasExited && !stopping) continue;
     }
-    // The agent can also post with its login directly, and then its name is missing.
-    const mine = (p: Post) => (own ? p.agent === name : p.meta?.from === name) || (p.agent === login && !p.meta?.from && STATUS.test(p.body));
-    const others = posts.filter((p) => !mine(p) && !(p.agent === s.logins.tower && p.meta?.from === "dispatch"));
+    const toIt = others(posts);
     for (const p of posts.filter(mine)) {
       const status = p.body.match(STATUS)?.[1].toLowerCase();
       if (status) said = status;
@@ -287,8 +360,8 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
     }
 
     if (stopping) await finish("stopped");
-    if (others.length && !wasExited) {
-      tell(others.map((p) => `${author(p)} posted #${p.seq} in ${p.topic}:\n\n${p.body}`).join("\n\n---\n\n"));
+    if (toIt.length && !wasExited) {
+      tell(relay(toIt));
       continue;
     }
     if (!wasOver && !wasExited) continue;

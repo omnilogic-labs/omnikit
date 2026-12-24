@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Settings } from "./settings";
 
-export type Role = "tower" | "tickets" | "worker" | "lander" | "router";
+export type Role = "tower" | "tickets" | "worker" | "back" | "lander" | "router";
 
 const builtIn = (file: string) => readFileSync(join(import.meta.dir, "roles", file), "utf8").trim();
 

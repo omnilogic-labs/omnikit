@@ -22,8 +22,11 @@ export interface Run {
   thread: string;
   /** The last post on the thread when this began. */
   cursor: number;
-  /** Tickets being landed. */
+  /** Tickets being landed, and the branch each had then. */
   tickets?: string[];
+  branches?: string[];
+  /** The conversation this carries on, and when that one ended. */
+  back?: { session: string; since: number };
   status: Status;
   pid?: number;
   born?: string;
