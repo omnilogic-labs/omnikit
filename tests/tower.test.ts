@@ -103,7 +103,7 @@ describe.skipIf(process.platform === "win32")("tower", () => {
       expect(await w.board()).toContain("claude (demo-good-1) in demo/good-1");
       expect((await w.run("logic-dispatch", "agents")).text).toContain("Ready to land: good-1 (3 to 7");
       const page = JSON.parse(readFileSync(join(w.dir, "board.d/api/topics/demo/good-1"), "utf8"));
-      expect(page).toEqual({ meta: { description: "Ticket good-1", link: "https://example.com/good-1" } });
+      expect(page).toMatchObject({ meta: { description: "Ticket good-1", link: "https://example.com/good-1" } });
     });
 
     test.concurrent("done is sent back while there are uncommitted changes", async () => {
@@ -668,20 +668,50 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     w.say({ CHIRP_NAME: "two-12", CHIRP_TOWER: "two" }, "demo/notes", "an agent's note");
     w.sam("demo/notes", "a note of Sam's");
     w.sam("demo/tickets", "for Tower");
+    // It says that it has that one, which is #7.
+    expect(await w.taken("for Tower")).toBe("one");
     w.tower("one", "demo/notes", "is 13 yours?");
-    w.say({ CHIRP_NAME: "tower", CHIRP_TOWER: "two" }, "demo/notes", "it is", "--reply", "7");
+    w.say({ CHIRP_NAME: "tower", CHIRP_TOWER: "two" }, "demo/notes", "it is", "--reply", "8");
     w.say({ CHIRP_NAME: "tower", CHIRP_TOWER: "two" }, "demo/notes", "thanks, Sam", "--reply", "5");
-    await until(9);
+    await until(10);
     const told = await one("for Tower", "it is");
     expect(told).toContain("#1 tower/two in demo/towers: 12 is ready to land");
     expect(told).toContain("#6 sam in demo/tickets: for Tower");
-    expect(told).toContain("#8 tower/two in demo/notes: it is");
-    for (const n of [2, 3, 4, 5, 7, 9]) expect(told).not.toContain(`#${n} `);
+    expect(told).toContain("#9 tower/two in demo/notes: it is");
+    for (const n of [2, 3, 4, 5, 7, 8, 10]) expect(told).not.toContain(`#${n} `);
 
     // The next time it opens, it knows what was said between them.
     expect(JSON.parse((await (await w.open("one"))("You have just started")).split("\n")[0]).params.content).toContain(
-      "#1 tower/two in demo/towers: 12 is ready to land\n#2 tower/one in demo/towers: said by itself\n#6 sam in demo/tickets: for Tower\n#7 tower/one in demo/notes: is 13 yours?\n#8 tower/two in demo/notes: it is\n\nPick up",
+      "#1 tower/two in demo/towers: 12 is ready to land\n#2 tower/one in demo/towers: said by itself\n#6 sam in demo/tickets: for Tower\n#8 tower/one in demo/notes: is 13 yours?\n#9 tower/two in demo/notes: it is\n\nPick up",
     );
+  });
+
+  test.concurrent("an agent's thread shows its owner which agent is on it, what it was told, and how it stands", async () => {
+    const w = pair();
+    const one = await w.open("one");
+    const page = (ticket: string) => {
+      const at = join(w.dir, "board.d/api/topics/demo", ticket);
+      return existsSync(at) ? JSON.parse(readFileSync(at, "utf8")).meta : undefined;
+    };
+    const stands = async (ticket: string, status: string) => {
+      for (let i = 0; i < 100 && page(ticket)?.agent?.status !== status; i++) await Bun.sleep(100);
+      return page(ticket);
+    };
+    await w.run("logic-dispatch", "claude", "waits-1,extra", w.tree("waits-1"), "demo/waits-1", "--model", "opus", "--effort=xhigh");
+    const shown = await stands("waits-1", "running");
+    expect(shown).toMatchObject({
+      description: "Ticket waits-1",
+      agent: { cli: "claude", model: "opus", effort: "xhigh", tower: "one", worktree: "waits-1", branch: "wt/waits-1", status: "running" },
+    });
+    expect((await stands("extra", "running")).agent).toEqual(shown.agent);
+    const told = w.posts()[shown.agent.prompt - 1];
+    expect(told).toMatchObject({ topic: "demo/waits-1", meta: { from: "dispatch", prompt: true } });
+    expect(told.body).toStartWith("claude --model opus --effort=xhigh\n\nDo ticket waits-1.");
+    // Only its owner has a use for it.
+    expect((await w.run("chirp", "read", "demo/waits-1")).text).not.toContain("Do ticket");
+    await w.run("logic-dispatch", "agents", "stop", "waits-1");
+    expect((await stands("waits-1", "stopped")).agent.ended).toBeNumber();
+    expect(await one()).not.toContain("Do ticket");
   });
 
   test.concurrent("a Tower that gets a name keeps what it claimed by its login", async () => {
@@ -809,7 +839,7 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     for (let i = 0; i < 100 && !w.state("good-1").claimed; i++) await Bun.sleep(100);
     p.kill();
     const page = JSON.parse(readFileSync(join(w.dir, "board.d/api/topics/demo/good-1"), "utf8"));
-    expect(page).toEqual({ meta: { description: "Ticket good-1", link: "https://example.com/good-1", tower: "one" } });
+    expect(page).toMatchObject({ meta: { description: "Ticket good-1", link: "https://example.com/good-1", tower: "one" } });
     expect(readFileSync(board, "utf8")).toBe(before);
     expect(w.state("good-1").status).toBe("ready");
     const second = join(w.dir, "two.json");
@@ -828,6 +858,8 @@ describe.skipIf(process.platform === "win32")("tower", () => {
 
   test.concurrent("on a board with Tower's add-on, an agent posts under its own name until it finishes", async () => {
     const posts: any[] = [];
+    // What the agents were told, apart from the rest.
+    const prompts: any[] = [];
     const passes = new Map<string, string>();
     const asked: any[] = [];
     const read: number[] = [];
@@ -849,6 +881,7 @@ describe.skipIf(process.platform === "win32")("tower", () => {
         if (pathname !== (agent === "tower" ? "/api/messages" : "/api/tower/messages")) return Response.json({ error: { message: "The topic does not exist." } }, { status: 404 });
         if (req.method === "POST") {
           const post = { ...body, seq: posts.length + 1, agent, created_at: Date.now() };
+          if (body.meta?.prompt) return Response.json({ ...post, seq: 1000 + prompts.push(post) });
           posts.push(post);
           return Response.json(post);
         }
@@ -868,6 +901,7 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     expect(asked).toEqual([{ name: "demo-good-1", topic: "demo", reads: "demo" }]);
     expect(posts[0]).toMatchObject({ agent: "tower", topic: "demo/good-1", meta: { claim: "take" } });
     expect(posts.slice(1).map((p) => [p.agent, p.topic, p.body])).toEqual([["demo-good-1", "demo/good-1", "done: made it"]]);
+    expect(prompts).toMatchObject([{ agent: "tower", topic: "demo/good-1", body: expect.stringContaining("claude --model sonnet\n\nDo ticket good-1.") }]);
     for (let i = 0; i < 100 && passes.size; i++) await Bun.sleep(100);
     expect(passes.size).toBe(0);
     expect(readFileSync(join(w.dir, "state/demo/runs/good-1.log"), "utf8")).not.toContain("pass-1");

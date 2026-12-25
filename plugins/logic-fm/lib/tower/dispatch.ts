@@ -13,6 +13,7 @@ import { bring, isOurs, pick, settle, take, type Work, work } from "./ready";
 import { all, alive, alone, askedToStop, askToStop, bornAt, forgetStop, get, logFile, reap, release, type Run, save, tickets } from "./runs";
 import { told } from "./roles";
 import { find, load, output, type Settings, toolEnv } from "./settings";
+import { showAgents, showPrompt } from "./shown";
 
 /**
  * How each CLI is started so that it keeps listening on stdin, how it carries on an earlier conversation, which event says
@@ -371,6 +372,7 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
       const problem = settle(s);
       if (problem) log(problem);
     });
+    await showAgents(s).catch((e) => log(`couldn't show how it stands: ${e.message}`));
     // The Tower whose agent made it can't see what happened here.
     for (const w of (r.work ?? []).filter((w) => !isOurs(s, w))) {
       const text = on.includes(w) ? `${s.name} landed this on ${s.main}.` : `${s.name} was landing this, and it isn't on ${s.main}. It is ready to land again.`;
@@ -399,7 +401,18 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
   };
 
   const pages = r.kind === "task" ? [[r.id, r.thread], ...(r.also ?? []).map((id) => [id, `${s.topic}/${id}`])] : [];
-  for (const [id, thread] of pages) introduce(s, settingsPath, id, thread).catch((e) => log(`couldn't put the ticket on its thread's page: ${e.message}`));
+  const introduced = Promise.all(
+    pages.map(([id, thread]) => introduce(s, settingsPath, id, thread).catch((e) => log(`couldn't put the ticket on its thread's page: ${e.message}`))),
+  );
+  /** Tells it what it is there for, and shows that to its owner. The page is written again after that, so the ticket goes on it first. */
+  const begin = (text: string, posts: Post[] = [], missed = "") => {
+    tell(missed || text, posts);
+    const also = posts.length ? `\n\nWith it came what was posted since it finished: ${posts.map((p) => `#${p.seq}`).join(", ")}` : "";
+    introduced
+      .then(() => showPrompt(s, r, text + also))
+      .then(() => showAgents(s))
+      .catch((e) => log(`couldn't show what it was told: ${e.message}`));
+  };
 
   const threads = [...new Set([r.thread, ...threadsOf(s, r)])];
   /** Reads all its threads. One can have read further than another, and what is past the nearest comes with the next look. */
@@ -420,17 +433,17 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
 
   if (r.kind === "landing") {
     open();
-    tell(landText(s, r));
+    begin(landText(s, r));
   } else if (r.back) {
     const { session, since } = r.back;
     const got = await readAll({ newest: 1 });
     cursor = got.cursor;
     open(cli.back?.(session));
     const missed = others(got.items).filter((p) => p.created_at > since);
-    tell(backText(s, r, relay(missed)), missed);
+    begin(backText(s, r, ""), missed, backText(s, r, relay(missed)));
   } else {
     open();
-    tell(taskText(s, r));
+    begin(taskText(s, r));
   }
 
   for (;;) {

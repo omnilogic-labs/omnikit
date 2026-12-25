@@ -8,6 +8,7 @@ import { freshMain } from "./fresh";
 import { between, byTower, calls, isMe, me, own, page, project, shares, towerOf, under } from "./names";
 import { all, alone, reap, type Run } from "./runs";
 import { load, output, type Settings, stateDir, toolEnv } from "./settings";
+import { showAgents } from "./shown";
 
 /** Tower's own, or the ones for whoever looks after the tickets, which `logic-tickets` starts this with. */
 const role = process.argv[2] === "tickets" ? "tickets" : "tower";
@@ -78,7 +79,7 @@ const callsOne = (s: Settings, p: Post) => new RegExp(`(^|[^\\w/])${page(s)}(?![
 function reader(s: Settings, whose: Map<number, string>): (p: Post) => "me" | "any" | undefined {
   const agent = agentIn(s);
   return (p) => {
-    if (p.meta?.claim) return;
+    if (p.meta?.claim || p.meta?.prompt) return;
     if (own(s).some((name) => calls(p, name) || (shares(s) && under(p, name)))) return "me";
     // To a Tower, @tower is the others.
     if (byTower(p) && (calls(p, page(s)) || under(p, between(s)))) return "me";
@@ -183,6 +184,7 @@ async function listen(s: Settings, path: string) {
       cursor = Math.max(cursor, upTo);
       // If it closes now, it looks again at what nobody has.
       writeFileSync(file, `${Math.min(cursor, ...[...open.keys()].map((seq) => seq - 1))}`);
+      await showAgents(s);
     } catch (e) {
       console.error(`tower: ${(e as Error).message}`);
     }

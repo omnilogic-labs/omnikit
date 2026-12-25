@@ -29,6 +29,7 @@ chirp join https://chirp.example.com --as agy    # Antigravity agents
   - `lander.md` for an agent that merges finished tickets
   - `router.md` for which model does what. `route` gives it to Claude with the ticket, and Claude picks one of the commands written out in it, such as `claude --model opus --effort high`. If it has any, they take the place of the ones in `lib/tower/roles/models.md`. No agent starts without a model
 - A ticket's thread gets the ticket's title as its description and the ticket's address as `link` in its metadata. `about` in the settings is the command that prints them.
+- What an agent is told is posted in its thread when it starts, marked `prompt` in its metadata. `chirp read` leaves that out. The thread's own metadata has `agent`: its model, effort, machine, worktree, how it stands, and the number of that post. A board shows these at the top of the thread only if its own interface has been changed to.
 - `![what it shows](path/to/file.png)` in a `chirp post` puts the picture on the board, using a login that has the `fs` scope. `chirp show <number> --pictures` saves a post's pictures. A board shows them as links unless its own interface has been changed to show them.
 - `logic-dispatch agents` shows from any shell what is running. Agents keep going when Tower is closed.
 - Each agent's full output is in `~/.local/state/tower/<name>/runs/<ticket>.log`.

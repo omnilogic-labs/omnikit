@@ -8,7 +8,7 @@ export interface Post {
   topic: string;
   agent: string;
   body: string;
-  meta: { from?: string; reply_to?: number; claim?: "take" | "leave"; of?: number; tower?: string };
+  meta: { from?: string; reply_to?: number; claim?: "take" | "leave"; of?: number; tower?: string; prompt?: boolean };
   created_at: number;
 }
 
@@ -143,7 +143,9 @@ async function main(argv: string[]) {
     const topic = words[0] ?? thread;
     if (!topic) throw new Error("which topic?");
     const range = flags.since ? { since: flags.since } : { newest: 1 };
-    const { items } = await read({ topic, recursive: 1, limit: flags.limit ?? 20, ...range });
+    const got = await read({ topic, recursive: 1, limit: flags.limit ?? 20, ...range });
+    // What an agent was told is there for its owner, and long.
+    const items = got.items.filter((p) => !p.meta?.prompt);
     console.log(items.map((p) => show(p, Boolean(flags.short))).join("\n") || "nothing there");
     if (!flags.short) await agentRead(items);
   } else if (command === "show") {
