@@ -72,7 +72,8 @@ const callsOne = (s: Settings, p: Post) => new RegExp(`(^|[^\\w/])${page(s)}(?![
  *
  * What is in another Tower's threads is that one's, and so is what its agents say anywhere, unless this one is mentioned by
  * its own name. In an agent's thread Tower hears only how the agent stands and what mentions it. What the owner says there is
- * between them and the agent, which comes back for it if it had finished. Towers hear each other where they talk.
+ * between them and the agent, which comes back for it if it had finished. Towers hear each other where they talk,
+ * and what one answers another anywhere.
  */
 function reader(s: Settings, whose: Map<number, string>): (p: Post) => "me" | "any" | undefined {
   const agent = agentIn(s);
@@ -83,6 +84,7 @@ function reader(s: Settings, whose: Map<number, string>): (p: Post) => "me" | "a
     if (byTower(p) && (calls(p, page(s)) || under(p, between(s)))) return "me";
     const has = whose.get(p.seq);
     if (has ? !isMe(s, has) : byTower(p)) return;
+    if (byTower(p) && p.meta.reply_to) return "me";
     const r = agent(p);
     const to = has || r || !shares(s) ? "me" : "any";
     if (calls(p, page(s))) return to;

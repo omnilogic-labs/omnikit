@@ -668,15 +668,19 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     w.say({ CHIRP_NAME: "two-12", CHIRP_TOWER: "two" }, "demo/notes", "an agent's note");
     w.sam("demo/notes", "a note of Sam's");
     w.sam("demo/tickets", "for Tower");
-    await until(6);
-    const told = await one("for Tower");
+    w.tower("one", "demo/notes", "is 13 yours?");
+    w.say({ CHIRP_NAME: "tower", CHIRP_TOWER: "two" }, "demo/notes", "it is", "--reply", "7");
+    w.say({ CHIRP_NAME: "tower", CHIRP_TOWER: "two" }, "demo/notes", "thanks, Sam", "--reply", "5");
+    await until(9);
+    const told = await one("for Tower", "it is");
     expect(told).toContain("#1 tower/two in demo/towers: 12 is ready to land");
     expect(told).toContain("#6 sam in demo/tickets: for Tower");
-    for (const n of [2, 3, 4, 5]) expect(told).not.toContain(`#${n} `);
+    expect(told).toContain("#8 tower/two in demo/notes: it is");
+    for (const n of [2, 3, 4, 5, 7, 9]) expect(told).not.toContain(`#${n} `);
 
     // The next time it opens, it knows what was said between them.
     expect(JSON.parse((await (await w.open("one"))("You have just started")).split("\n")[0]).params.content).toContain(
-      "#1 tower/two in demo/towers: 12 is ready to land\n#2 tower/one in demo/towers: said by itself\n#6 sam in demo/tickets: for Tower\n\nPick up",
+      "#1 tower/two in demo/towers: 12 is ready to land\n#2 tower/one in demo/towers: said by itself\n#6 sam in demo/tickets: for Tower\n#7 tower/one in demo/notes: is 13 yours?\n#8 tower/two in demo/notes: it is\n\nPick up",
     );
   });
 

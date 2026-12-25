@@ -86,7 +86,14 @@ export async function leave(s: Settings, threads: string[]) {
   }
 }
 
-/** The Tower that each of these posts belongs to, for the ones that belong to one. */
+/** The post that this one answers. */
+async function answered(s: Settings, p: Post): Promise<Post | undefined> {
+  if (!p.meta?.reply_to) return;
+  const { items } = await read({ since: p.meta.reply_to - 1, limit: 1 }, s.logins.tower);
+  return items.find((q) => q.seq === p.meta.reply_to);
+}
+
+/** The Tower that each of these posts belongs to, for the ones that belong to one. What a Tower answers another is the other's. */
 export async function whose(s: Settings, posts: Post[]): Promise<Map<number, string>> {
   const known = new Map<string, Promise<string | undefined>>();
   const found = new Map<number, string>();
@@ -95,6 +102,13 @@ export async function whose(s: Settings, posts: Post[]): Promise<Map<number, str
     if (p.meta?.tower && !byTower(p)) {
       found.set(p.seq, p.meta.tower);
       continue;
+    }
+    if (byTower(p) && !isMe(s, towerOf(p))) {
+      const to = await answered(s, p);
+      if (to && byTower(to)) {
+        found.set(p.seq, towerOf(to));
+        continue;
+      }
     }
     if (!p.topic.startsWith(`${s.topic}/`)) continue;
     // An agent can also post in topics under its thread.
@@ -112,11 +126,8 @@ export async function whose(s: Settings, posts: Post[]): Promise<Map<number, str
 /** The Tower that was being talked to when a post was made, if one was: what is said to all of them is most likely for that one. */
 export async function spokenTo(s: Settings, p: Post): Promise<string | undefined> {
   const from = (q?: Post) => (q && (q.meta?.tower || byTower(q)) ? towerOf(q) : undefined);
-  if (p.meta?.reply_to) {
-    const { items } = await read({ since: p.meta.reply_to - 1, limit: 1 }, s.logins.tower);
-    const answered = from(items.find((q) => q.seq === p.meta.reply_to));
-    if (answered) return answered;
-  }
+  const to = from(await answered(s, p));
+  if (to) return to;
   const { items } = await read({ topic: p.topic, newest: 1, before: p.seq, limit: 50 }, s.logins.tower);
   return from(items.findLast(byTower));
 }
