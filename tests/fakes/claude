@@ -52,6 +52,7 @@ for await (const line of console) {
   console.log(JSON.stringify({ type: "assistant", session_id: ticket || back ? back : `session-${text.match(/^Do ticket (\S+)\./)?.[1].split("-")[0]}` }));
   if (back && !ticket) {
     ticket = "back";
+    console.log(text);
     say(`done: ${back} is back in ${process.cwd().split("/").at(-1)} and read: ${text.split("\n").at(-1)}`);
   }
   const first = !ticket;

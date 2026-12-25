@@ -1,5 +1,5 @@
 import { dlopen } from "bun:ffi";
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Work } from "./ready";
 import { locked, type Settings, stateDir } from "./settings";
@@ -31,8 +31,8 @@ export interface Run {
   /** Tickets being landed, and the work that goes with them. */
   tickets?: string[];
   work?: Work[];
-  /** The conversation this carries on, and when that one ended. */
-  back?: { session: string; since: number };
+  /** The conversation this carries on, how and when that one ended, and the last post it had read. */
+  back?: { session: string; status?: Status; since: number; read?: number };
   status: Status;
   /** Its thread says which Tower it belongs to. */
   claimed?: boolean;
@@ -48,11 +48,17 @@ export const tickets = (r: Pick<Run, "id" | "also">) => [r.id, ...(r.also ?? [])
 const file = (s: Settings, id: string) => join(stateDir(s), "runs", `${id}.json`);
 export const logFile = (s: Settings, id: string) => join(stateDir(s), "runs", `${id}.log`);
 
-export function save(s: Settings, run: Run) {
-  const path = file(s, run.id);
-  writeFileSync(`${path}.${process.pid}`, JSON.stringify(run, null, 2));
+function replace(path: string, text: string) {
+  writeFileSync(`${path}.${process.pid}`, text);
   renameSync(`${path}.${process.pid}`, path);
 }
+
+export const save = (s: Settings, run: Run) => replace(file(s, run.id), JSON.stringify(run, null, 2));
+
+/** The last post an agent has read. It is written down all along, because an agent can be cut off at any time. */
+const readFile = (s: Settings, id: string) => join(stateDir(s), "runs", `${id}.read`);
+export const saveRead = (s: Settings, id: string, seq: number) => replace(readFile(s, id), `${seq}`);
+export const lastRead = (s: Settings, id: string) => (existsSync(readFile(s, id)) && Number(readFileSync(readFile(s, id), "utf8"))) || undefined;
 
 export function get(s: Settings, id: string): Run | undefined {
   try {
@@ -121,7 +127,9 @@ export const forgetStop = (s: Settings, id: string) => rmSync(stopFile(s, id), {
 export function reap(s: Settings): Run[] {
   const lost = all(s).filter((r) => r.status === "running" && r.pid && !alive(r));
   for (const r of lost) {
-    save(s, { ...r, status: "gone", ended: Date.now() });
+    // It may have been gone for a while. Its log was written to for as long as it was there.
+    const ended = statSync(logFile(s, r.id), { throwIfNoEntry: false })?.mtimeMs ?? Date.now();
+    save(s, { ...r, status: "gone", ended: Math.round(ended) });
     if (r.kind === "landing") release(s, r);
   }
   return lost;

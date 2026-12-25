@@ -10,7 +10,7 @@ import { git } from "./git";
 import { startHidden } from "./hidden";
 import { isMe, me } from "./names";
 import { bring, isOurs, pick, settle, take, type Work, work } from "./ready";
-import { all, alive, alone, askedToStop, askToStop, bornAt, forgetStop, get, logFile, reap, release, type Run, save, tickets } from "./runs";
+import { all, alive, alone, askedToStop, askToStop, bornAt, forgetStop, get, lastRead, logFile, reap, release, type Run, save, saveRead, tickets } from "./runs";
 import { told } from "./roles";
 import { find, load, output, type Settings, toolEnv } from "./settings";
 import { showAgents, showPrompt } from "./shown";
@@ -103,8 +103,10 @@ export function taskText(s: Settings, r: Run): string {
 
 export function backText(s: Settings, r: Run, posts: string): string {
   const show = s.ticket.map((a) => a.replaceAll("{ticket}", r.id)).join(" ");
-  const text = told(s, "back", { ticket: r.id, show, path: r.path, branch: r.branch, thread: r.thread });
-  return posts ? `${text}\n\nPosted there since you finished:\n\n${posts}` : text;
+  const how = r.back?.status;
+  const earlier = how === "gone" ? "hadn't finished when you were cut off" : how === "stuck" || how === "stopped" ? "hadn't finished when you stopped" : "finished earlier";
+  const text = told(s, "back", { ticket: r.id, earlier, show, path: r.path, branch: r.branch, thread: r.thread });
+  return posts ? `${text}\n\nPosted there since:\n\n${posts}` : text;
 }
 
 export function landText(s: Settings, r: Run): string {
@@ -120,7 +122,7 @@ function earlier(s: Settings, id: string, cli: string): Run["back"] {
   const r = get(s, id);
   if (r?.kind !== "task" || r.cli !== cli || !CLIS[cli]?.back || !existsSync(logFile(s, id))) return;
   const session = [...readFileSync(logFile(s, id), "utf8").matchAll(/"session_id":"([\w-]+)"/g)].at(-1)?.[1];
-  return session ? { session, since: r.ended ?? r.started } : undefined;
+  return session ? { session, status: r.status, since: r.ended ?? r.started, read: lastRead(s, id) } : undefined;
 }
 
 /** Whether an agent has finished, and could be brought back. */
@@ -318,6 +320,7 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
       if (!back.length || heard || stopping) exited = true;
       else {
         log("its earlier conversation is gone, so it starts afresh");
+        relayed.clear();
         open();
         tell(taskText(s, r));
       }
@@ -328,8 +331,10 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
       last = Date.now();
       try {
         const event = JSON.parse(line);
-        const read = relayed.get(cli.got?.(event) ?? "");
+        const taken = cli.got?.(event) ?? "";
+        const read = relayed.get(taken);
         if (own && read) seen(own, read).catch((e) => log(`couldn't mark what it read: ${e.message}`));
+        if (relayed.delete(taken)) noteRead();
         const at = cli.over(event);
         if (at === false) heard = true;
         over = at ?? over;
@@ -340,13 +345,26 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
   let said: string | undefined;
   /** The posts in each message to the agent, which may be busy for a while before it takes one in. */
   const relayed = new Map<string, number[]>();
+  /** The last post that has been passed on to it, or didn't need to be. */
+  let passed = r.cursor;
+  let noted: number | undefined;
+  const noteRead = () => {
+    const read = Math.min(passed, ...[...relayed.values()].flat().map((seq) => seq - 1));
+    if (read === noted) return;
+    try {
+      saveRead(s, id, read);
+      noted = read;
+    } catch (e) {
+      log(`couldn't write down what it read: ${(e as Error).message}`);
+    }
+  };
   const tell = (text: string, posts: Post[] = []) => {
     log(`told it: ${firstLine(text)}`);
     over = false;
     said = undefined;
     last = Date.now();
     const id = crypto.randomUUID();
-    if (posts.length) relayed.set(id, posts.map((p) => p.seq));
+    if (posts.length && cli.got) relayed.set(id, posts.map((p) => p.seq));
     agent.stdin?.write(`${JSON.stringify(cli.message(text, id))}\n`);
   };
   const announce = (text: string) => post(r.thread, text, "dispatch", undefined, s.logins.tower).catch((e) => log(`couldn't post: ${e.message}`));
@@ -407,7 +425,7 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
   /** Tells it what it is there for, and shows that to its owner. The page is written again after that, so the ticket goes on it first. */
   const begin = (text: string, posts: Post[] = [], missed = "") => {
     tell(missed || text, posts);
-    const also = posts.length ? `\n\nWith it came what was posted since it finished: ${posts.map((p) => `#${p.seq}`).join(", ")}` : "";
+    const also = posts.length ? `\n\nWith it came what was posted since: ${posts.map((p) => `#${p.seq}`).join(", ")}` : "";
     introduced
       .then(() => showPrompt(s, r, text + also))
       .then(() => showAgents(s))
@@ -435,16 +453,18 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
     open();
     begin(landText(s, r));
   } else if (r.back) {
-    const { session, since } = r.back;
+    const { session, since, read } = r.back;
     const got = await readAll({ newest: 1 });
     cursor = got.cursor;
     open(cli.back?.(session));
-    const missed = others(got.items).filter((p) => p.created_at > since);
+    const missed = others(got.items).filter((p) => (read ? p.seq > read : p.created_at > since));
+    passed = cursor;
     begin(backText(s, r, ""), missed, backText(s, r, relay(missed)));
   } else {
     open();
     begin(taskText(s, r));
   }
+  noteRead();
 
   for (;;) {
     await Bun.sleep(POLL);
@@ -468,10 +488,12 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
     }
 
     if (stopping) await finish("stopped");
-    if (toIt.length && !wasExited) {
-      tell(relay(toIt), toIt);
-      continue;
+    if (toIt.length && !wasExited) tell(relay(toIt), toIt);
+    if (!toIt.length || !wasExited) {
+      passed = cursor;
+      noteRead();
     }
+    if (toIt.length && !wasExited) continue;
     if (!wasOver && !wasExited) continue;
 
     if (said === "done") {

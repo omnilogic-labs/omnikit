@@ -478,6 +478,37 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     expect(readFileSync(log, "utf8")).toContain("it starts afresh");
   });
 
+  test.concurrent("an agent that was cut off is told so, and gets what it hadn't read", async () => {
+    const w = workspace();
+    await w.send("waits");
+    for (let i = 0; i < 100 && !(await w.board()).includes("takes a while"); i++) await Bun.sleep(100);
+    const sam = (text: string) => Bun.spawnSync(["chirp", "post", "demo/waits", text], { env: { ...w.env, CHIRP_AS: "sam" } });
+    const log = () => readFileSync(join(w.dir, "state/demo/runs/waits.log"), "utf8");
+    // It is busy, so this only waits for it.
+    sam("make it red");
+    for (let i = 0; i < 100 && !log().includes("told it: sam posted"); i++) await Bun.sleep(100);
+    const pid = w.state("waits").pid as number;
+    // Besides the agent there can be something else that is about to end.
+    const under = sh(w.dir, "pgrep", "-P", `${pid}`).split("\n");
+    Bun.spawnSync(["kill", "-9", `${pid}`, ...under]);
+    sam("or rather blue");
+    await Bun.sleep(300);
+
+    const again = async () => {
+      const before = log().length;
+      const sent = await w.run("logic-dispatch", "claude", "waits", w.state("waits").path, "demo/waits", "--model", "sonnet");
+      expect(sent.text).toContain("claude is on waits");
+      await w.until("waits", "answered");
+      return log().slice(before);
+    };
+    const first = await again();
+    expect(first).toContain("back on ticket waits, which you hadn't finished when you were cut off.");
+    expect(first).toMatch(/Posted there since:\n\nsam posted #\d+ in demo\/waits:\n\nmake it red\n\n---\n\nsam posted #\d+ in demo\/waits:\n\nor rather blue/);
+    const second = await again();
+    expect(second).toContain("back on ticket waits, which you finished earlier.");
+    expect(second).not.toContain("Posted there since");
+  });
+
   test.concurrent("two Towers share a topic: one takes a ticket, and each hears only its own agents and what is said to it", async () => {
     const w = workspace({ name: "one", names: ["one"] });
     const second = join(w.dir, "two.json");
