@@ -53,7 +53,20 @@ const line = (p: Post) => `#${p.seq} ${author(p)} in ${p.topic}: ${firstLine(p.b
 /** Its page on the board, and what mentions it. Each Tower on a board has a login of its own, and with it a page. */
 const page = (s: Settings) => `@${s.logins.tower === "claude" ? "tower" : s.logins.tower}`;
 
-const toTower = (s: Settings, p: Post) => new RegExp(`(^|[^\\w/])${page(s).replaceAll(".", "\\.")}(?![\\w-])`, "i").test(p.body);
+const calls = (p: Post, name: string) => new RegExp(`(^|[^\\w/])${name.replaceAll(".", "\\.")}(?![\\w-])`, "i").test(p.body);
+
+/**
+ * Whether a post calls this Tower. In an agent's thread, `@tower` is the Tower that sent the agent, also when its login is
+ * another and even when that is another Tower's login. Towers call each other by login wherever they are.
+ */
+function toTower(s: Settings, others: Set<number>): (p: Post) => boolean {
+  const agent = agentIn(s);
+  return (p) => {
+    if (p.meta?.from === "tower") return calls(p, page(s));
+    if (others.has(p.seq)) return page(s) !== "@tower" && calls(p, page(s));
+    return calls(p, page(s)) || (calls(p, "@tower") && (p.meta?.tower === s.logins.tower || !!agent(p)));
+  };
+}
 
 /** The agent whose thread a post is in, whether it is still at work or has finished. */
 function agentIn(s: Settings): (p: Post) => Run | undefined {
@@ -73,9 +86,10 @@ const under = (p: Post, topic: string) => p.topic === topic || p.topic.startsWit
 /** What is in another Tower's threads is that one's to hear, unless it mentions this one. In an agent's thread Tower hears only how the agent stands. What the owner says there is between them and the agent, which comes back for it if it had finished. Outside the tickets it hears what another Tower says, mentioned or not. */
 function forTower(s: Settings, others: Set<number>): (p: Post) => boolean {
   const agent = agentIn(s);
+  const called = toTower(s, others);
   return (p) => {
     if (p.meta?.claim) return false;
-    if (toTower(s, p)) return true;
+    if (called(p)) return true;
     if (others.has(p.seq)) return false;
     if (!under(p, s.topic) && !under(p, page(s))) return p.meta?.from === "tower" && p.agent !== s.logins.tower;
     if (STATUS.test(p.body)) return true;
@@ -110,9 +124,10 @@ async function listen(s: Settings, path: string) {
   const push = (content: string) => send({ method: "notifications/claude/channel", params: { content } });
   const waking = new Set<string>();
   /** Brings back the agents that have finished and that the owner has written to. What was written reaches them from the thread. */
-  const answer = (posts: Post[]) => {
+  const answer = (posts: Post[], others: Set<number>) => {
     const agent = agentIn(s);
-    for (const p of posts.filter((p) => fromOwner(s, p) && !toTower(s, p) && !STATUS.test(p.body))) {
+    const called = toTower(s, others);
+    for (const p of posts.filter((p) => !others.has(p.seq) && fromOwner(s, p) && !called(p) && !STATUS.test(p.body))) {
       const r = agent(p);
       if (!r || !resting(r) || waking.has(r.id)) continue;
       waking.add(r.id);
@@ -140,7 +155,7 @@ async function listen(s: Settings, path: string) {
       const upTo = Math.min(work.cursor, own.cursor);
       const posts = new Map([...work.items, ...own.items].filter((p) => p.seq <= upTo).map((p) => [p.seq, p]));
       const others = await elsewhere(s, [...posts.values()]);
-      answer([...posts.values()].filter((p) => !others.has(p.seq)));
+      answer([...posts.values()], others);
       const heard = [...posts.values()]
         .sort((a, b) => a.seq - b.seq)
         .filter((p) => !fromTower(s, p))

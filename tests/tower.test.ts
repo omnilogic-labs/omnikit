@@ -551,6 +551,42 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     await until(not, "waits-1", "stopped");
   });
 
+  test.concurrent("in an agent's thread @tower is the Tower that sent it, whatever its login", async () => {
+    const w = workspace({ name: "one", logins: { tower: "tower" } });
+    const second = join(w.dir, "two.json");
+    writeFileSync(second, JSON.stringify({ ...JSON.parse(readFileSync(w.settings, "utf8")), name: "two", logins: { tower: "tower-two" } }));
+    const envs = { tower: w.env, "tower-two": { ...w.env, TOWER_SETTINGS: second } };
+    const run = (...cmd: string[]) => Bun.spawnSync(cmd, { cwd: w.repo, env: envs["tower-two"] });
+    run("logic-dispatch", "claude", "waits-1", w.tree("waits-1"), "demo/waits-1", "--model", "sonnet");
+    const towers = (["tower", "tower-two"] as const).map((who) => {
+      const p = Bun.spawn(["bun", join(BIN, "../lib/tower/server.ts")], { cwd: w.repo, env: envs[who], stdin: "pipe", stdout: "pipe", stderr: "ignore" });
+      p.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+      p.stdin.flush();
+      return { who, p };
+    });
+    for (let i = 0; i < 100 && !["one", "two"].every((n) => existsSync(join(w.dir, "state", n, "cursor"))); i++) await Bun.sleep(100);
+    const say = (env: object, topic: string, text: string) => Bun.spawnSync(["chirp", "post", topic, text], { env: { ...w.env, ...env } });
+    const agent = { CHIRP_AS: "tower-two", CHIRP_NAME: "two-waits-1", CHIRP_TOWER: "tower-two" };
+    say(agent, "demo/waits-1", "question: @tower who saw it first?");
+    say(agent, "demo/waits-1", "@tower here is a picture");
+    say({ CHIRP_AS: "sam" }, "demo/waits-1", "@tower is that enough?");
+    say({ CHIRP_AS: "tower-two", CHIRP_NAME: "tower" }, "demo/waits-1", "@tower what did yours see?");
+    say({ CHIRP_AS: "sam" }, "demo", "for you both");
+    const told: Record<string, string> = {};
+    await Bun.sleep(2500);
+    for (const { who, p } of towers) {
+      p.kill();
+      told[who] = await new Response(p.stdout).text();
+    }
+    for (const text of ["who saw it first?", "here is a picture", "is that enough?"]) {
+      expect(told["tower-two"]).toContain(text);
+      expect(told.tower).not.toContain(text);
+    }
+    expect(told.tower).toContain("what did yours see?");
+    for (const who of ["tower", "tower-two"]) expect(told[who]).toContain("for you both");
+    run("logic-dispatch", "agents", "stop", "waits-1");
+  });
+
   test.concurrent("a Tower hears what another one says anywhere in the project, without being mentioned", async () => {
     const w = workspace({ topic: "demo/tickets", logins: { tower: "one" } });
     const says = (as: string, topic: string, text: string, name?: string) =>
