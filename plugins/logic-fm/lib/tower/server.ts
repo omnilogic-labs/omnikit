@@ -9,6 +9,7 @@ import { between, byTower, calls, isMe, me, own, page, project, shares, towerOf,
 import { all, alone, reap, type Run } from "./runs";
 import { load, output, type Settings, stateDir, toolEnv } from "./settings";
 import { showAgents } from "./shown";
+import { update } from "./update";
 
 /** Tower's own, or the ones for whoever looks after the tickets, which `logic-tickets` starts this with. */
 const role = process.argv[2] === "tickets" ? "tickets" : "tower";
@@ -23,6 +24,8 @@ export function cut(text: string): string {
 
 /** How long the Tower that was being talked to has for something said to all of them, before another one takes it. */
 const FIRST = 1000 * Number(process.env.TOWER_FIRST ?? 30);
+/** How often the clone this runs from is brought up to date. */
+const UPDATE = 600_000;
 
 /** Both read chirp. Only Tower speaks there. */
 const allowed = (s: Settings, name: string) => {
@@ -142,7 +145,12 @@ async function listen(s: Settings, path: string) {
   let cursor = existsSync(file) ? Number(readFileSync(file, "utf8")) : undefined;
   let toldSoFar = cursor === undefined;
   let marked = false;
+  let updated = Date.now();
   for (;;) {
+    if (s.update && Date.now() - updated > UPDATE) {
+      updated = Date.now();
+      update().then(({ why }) => why && console.error(`tower: couldn't update itself: ${why}`)).catch(() => {});
+    }
     try {
       if (!marked) {
         await markOld(s);

@@ -189,8 +189,12 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     expect(sh(w.repo, "git", "ls-tree", "--name-only", "origin/main").split("\n")).toEqual(["good-1.txt", "good-2.txt"]);
     await w.send("good-3");
     await w.until("good-3", "ready");
+    // The main branch here can't be moved, and that doesn't matter once it is on origin.
+    sh(w.repo, "git", "checkout", "-q", "main");
+    const before = sh(w.repo, "git", "rev-parse", "main");
     expect((await land("--early", "good-3")).text).toContain("landing good-3 in");
     await w.until("good-3", "landed");
+    expect(sh(w.repo, "git", "rev-parse", "main")).toBe(before);
   });
 
   test.concurrent("finished work can be landed from any machine, and only by one of them", async () => {
@@ -296,6 +300,71 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     expect(models(s)).toEndWith("Shaders are complex work.");
     adds(repo, "router", "- `claude --model haiku` for all of it\n");
     expect(models(s)).toBe("- `claude --model haiku` for all of it");
+  });
+
+  test.concurrent("an agent starts from the latest main even when main here is stuck, and work that is there already stays", async () => {
+    const w = workspace();
+    sh(w.repo, "git", "checkout", "-q", "main");
+    writeFileSync(join(w.repo, ".git/index.lock"), "");
+    const other = join(w.dir, "other");
+    sh(w.dir, "git", "clone", "-q", "origin.git", "other");
+    writeFileSync(join(other, "theirs"), "x");
+    sh(other, "git", "add", ".");
+    sh(other, "git", "-c", "user.name=o", "-c", "user.email=o@example.com", "commit", "-qm", "theirs");
+    sh(other, "git", "push", "-q", "origin", "main");
+    const files = (branch: string) => sh(w.repo, "git", "ls-tree", "--name-only", `origin/${branch}`).split("\n");
+
+    await w.send("good-1");
+    const begun = w.tree("good-2");
+    writeFileSync(join(begun, "mine"), "x");
+    sh(begun, "git", "add", ".");
+    sh(begun, "git", "commit", "-qm", "mine");
+    await w.run("logic-dispatch", "claude", "good-2", begun, "demo/good-2", "--model", "sonnet");
+    for (const id of ["good-1", "good-2"]) await w.until(id, "ready");
+    expect(files("wt/good-1")).toEqual(["good-1.txt", "theirs"]);
+    expect(files("wt/good-2")).toEqual(["good-2.txt", "mine"]);
+
+    // Without origin it can't know.
+    sh(w.dir, "mv", "origin.git", "away.git");
+    expect((await w.send("good-3")).text).toContain("good-3 couldn't be brought up to main on origin");
+  });
+
+  test.concurrent("Tower updates the clone it runs from when it starts, and then runs the new version", async () => {
+    const w = workspace();
+    const code = join(w.dir, "code");
+    const lib = join(import.meta.dir, "../plugins/logic-fm");
+    mkdirSync(join(code, "plugins/logic-fm"), { recursive: true });
+    for (const part of ["bin", "lib"]) sh(w.dir, "cp", "-r", join(lib, part), join(code, "plugins/logic-fm", part));
+    const commit = (what: string) => {
+      sh(code, "git", "add", "-A");
+      sh(code, "git", "-c", "user.name=o", "-c", "user.email=o@example.com", "commit", "-qm", what);
+    };
+    sh(code, "git", "init", "-q", "-b", "main");
+    commit("old");
+    const mine = join(w.dir, "clone");
+    sh(w.dir, "git", "clone", "-q", "code", "clone");
+    // It stops at the board, which is after it has updated.
+    rmSync(join(w.dir, ".config/chirp/config.json"));
+    const start = () => w.run(join(mine, "plugins/logic-fm/bin/logic-tower"));
+    const launch = join(code, "plugins/logic-fm/lib/tower/launch.ts");
+    const says = (text: string) => writeFileSync(launch, readFileSync(launch, "utf8").replace(/console\.error\(`[^$]*\$\{\(e as Error\)/, `console.error(\`${text}: \${(e as Error)`));
+    expect((await start()).text).toStartWith("logic-tower: ");
+    says("newer");
+    commit("newer");
+    writeFileSync(join(mine, "notes"), "mine");
+    expect((await start()).text).toStartWith("newer: ");
+    expect(readFileSync(join(mine, "notes"), "utf8")).toBe("mine");
+
+    // Turned off, and with something of its own in the way.
+    says("latest");
+    commit("latest");
+    writeFileSync(w.settings, JSON.stringify({ ...JSON.parse(readFileSync(w.settings, "utf8")), update: false }));
+    expect((await start()).text).toStartWith("newer: ");
+    writeFileSync(w.settings, JSON.stringify({ ...JSON.parse(readFileSync(w.settings, "utf8")), update: true }));
+    writeFileSync(join(mine, "plugins/logic-fm/lib/tower/launch.ts"), readFileSync(launch, "utf8").replace("latest: ", "changed here: "));
+    const { text } = await start();
+    expect(text).toContain("couldn't update itself");
+    expect(text).toContain("changed here: ");
   });
 
   test.concurrent("a request about tickets goes to someone with gh, who can read chirp but not post", async () => {

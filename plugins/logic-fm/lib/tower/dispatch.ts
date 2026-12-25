@@ -6,7 +6,7 @@ import { call, endPass, issue, type Pass, seen } from "./board";
 import { claim, leave, page, threadsOf } from "./claims";
 import { author, firstLine, type Post, post, read } from "./chirp";
 import { freshMain } from "./fresh";
-import { git } from "./git";
+import { git, gitFor } from "./git";
 import { startHidden } from "./hidden";
 import { isMe, me } from "./names";
 import { bring, isOurs, pick, settle, take, type Work, work } from "./ready";
@@ -74,9 +74,12 @@ worked on before, it comes back with what it remembers.
   options     go to ${command ?? "the CLI"} as they are. They have to name a --model, and \`route <ticket>\` picks one`;
 }
 
-/** Where finished work has to be: the main branch here, and on origin if there is one. */
+/** The main branch here, and on origin if there is one. */
 const mains = (s: Settings, cwd: string) =>
   [`refs/heads/${s.main}`, `refs/remotes/origin/${s.main}`].filter((ref) => git(cwd, "show-ref", "-q", "--verify", ref).ok);
+
+/** Where landed work has to be. When that is origin, the branch here is brought up to it before each new worktree. */
+const goal = (s: Settings, cwd: string) => mains(s, cwd).at(-1) ?? s.main;
 
 /** A folder as this system writes it. Git on Windows says D:/x for D:\x. */
 const folder = (path: string) => (existsSync(path) ? realpathSync(path) : path);
@@ -166,6 +169,20 @@ async function gone(r: Run): Promise<boolean> {
   return !alive(r);
 }
 
+/**
+ * Brings a worktree with nothing of its own in it up to origin's main branch, because the one here, which it was made from, can be
+ * behind. One with work in it stays as it is. Returns why it couldn't, if so.
+ */
+function catchUp(s: Settings, path: string): string | undefined {
+  if (!git(path, "remote").out.split("\n").includes("origin")) return;
+  const tip = `refs/remotes/origin/${s.main}`;
+  const fetched = gitFor(300_000, path, "fetch", "-q", "origin", `+refs/heads/${s.main}:${tip}`);
+  if (!fetched.ok) return fetched.out || "git fetch took too long";
+  if (git(path, "status", "--porcelain", "-uno").out || !git(path, "merge-base", "--is-ancestor", "HEAD", tip).ok) return;
+  const moved = git(path, "merge", "-q", "--ff-only", tip);
+  return moved.ok ? undefined : moved.out;
+}
+
 /** Throws if something here is in the way of starting this. */
 function check(s: Settings, rest: Pick<Run, "id" | "kind" | "also" | "tickets">, path: string, now: boolean) {
   const running = all(s).filter((r) => r.status === "running");
@@ -219,6 +236,9 @@ async function start(
     // Before anything is said on the board, and again below, when nobody else can take the lane.
     check(s, rest, where.path, now);
   });
+  const behind = catchUp(s, where.path);
+  // Someone the owner is waiting for starts anyway.
+  if (behind && !now) throw new Error(`${where.path} couldn't be brought up to ${s.main} on origin: ${behind}`);
   if (rest.tickets) bring(s, rest.tickets);
   const claimed = await claim(s, threadsOf(s, rest));
   return alone(s, () => {
@@ -244,7 +264,7 @@ async function start(
 function unfinished(s: Settings, r: Run): string | undefined {
   if (r.kind === "landing") {
     git(r.path, "fetch", "-q", "origin", s.main);
-    if (landed(s, r).length === 0) return `None of those branches are on ${mains(s, r.path).join(" and ")} yet.`;
+    if (landed(s, r).length === 0) return `None of those branches are on ${goal(s, r.path)} yet.`;
     return;
   }
   const dirty = git(r.path, "status", "--porcelain").out;
@@ -260,7 +280,7 @@ function unfinished(s: Settings, r: Run): string | undefined {
 const ahead = (s: Settings, r: Run) => Number(git(r.path, "rev-list", "--count", "HEAD", "--not", ...mains(s, r.path)).out) > 0;
 
 const landed = (s: Settings, r: Run) =>
-  (r.work ?? []).filter((w) => mains(s, r.path).every((ref) => git(r.path, "merge-base", "--is-ancestor", w.commit, ref).ok));
+  (r.work ?? []).filter((w) => git(r.path, "merge-base", "--is-ancestor", w.commit, goal(s, r.path)).ok);
 
 /** Has the thread's page say what the ticket is and link to it. What someone has put there stays. */
 async function introduce(s: Settings, settingsPath: string, id: string, thread: string) {

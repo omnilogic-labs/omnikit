@@ -4,6 +4,7 @@ import { install } from "./addon";
 import { read } from "./chirp";
 import { told } from "./roles";
 import { find, load, type Settings, stateDir, toolEnv } from "./settings";
+import { update } from "./update";
 
 const USAGE = `Usage: logic-tower [name] [claude options]
 
@@ -52,30 +53,43 @@ export function kept(s: Settings, path: string, options: string[]): string[] {
   return ["tmux", "-L", `tower-${s.name}`, "-f", devNull, "new-session", "-A", "-s", "tower", ...again, ...set];
 }
 
+/** Runs something in this terminal, and ends the way it does. */
+async function wait(cmd: string[], opts: { cwd?: string; env?: Record<string, string> } = {}) {
+  const proc = Bun.spawn(cmd, { ...opts, stdio: ["inherit", "inherit", "inherit"] });
+  process.on("SIGINT", () => {});
+  process.exitCode = await proc.exited;
+}
+
+async function start(argv: string[]) {
+  const here = argv[0] === "--here" && argv.shift();
+  const name = argv[0]?.startsWith("-") ? undefined : argv.shift();
+  const path = here ? name! : find(name);
+  const s = load(path);
+  if (!here && s.update) {
+    const { changed, why } = await update();
+    if (why) console.error(`logic-tower: couldn't update itself: ${why}`);
+    // What is running now is still the old one.
+    if (changed) return wait([process.execPath, import.meta.path, ...process.argv.slice(2)]);
+  }
+  stateDir(s);
+  // Without the board Tower would hear nothing, so say so now.
+  await read({ topic: s.topic, newest: 1, limit: 1 }, s.logins.tower);
+  // Claude's own way of putting a session in the background drops the options above, so it is turned off here.
+  // Connectors from claude.ai would add their instructions to a session that can't use them.
+  const env: Record<string, string> = { ...toolEnv(path), CLAUDE_CODE_DISABLE_AGENT_VIEW: "1", ENABLE_CLAUDEAI_MCP_SERVERS: "false" };
+  delete env.NO_COLOR;
+  delete env.TMUX;
+  const tmux = !here && Bun.which("tmux");
+  if (!here && !tmux) console.error("logic-tower: without tmux, Tower stops when you close this window.");
+  await wait(tmux ? kept(s, path, argv) : command(s, argv), { cwd: s.repo, env });
+}
+
 if (import.meta.main) {
   try {
     const argv = process.argv.slice(2);
     if (["--help", "-h", "help"].includes(argv[0])) console.log(USAGE);
     else if (argv[0] === "addon") await install(argv[1] === "--as" && argv[2] ? argv[2] : "claude");
-    else {
-      const here = argv[0] === "--here" && argv.shift();
-      const name = argv[0]?.startsWith("-") ? undefined : argv.shift();
-      const path = here ? name! : find(name);
-      const s = load(path);
-      stateDir(s);
-      // Without the board Tower would hear nothing, so say so now.
-      await read({ topic: s.topic, newest: 1, limit: 1 }, s.logins.tower);
-      // Claude's own way of putting a session in the background drops the options above, so it is turned off here.
-      // Connectors from claude.ai would add their instructions to a session that can't use them.
-      const env: Record<string, string> = { ...toolEnv(path), CLAUDE_CODE_DISABLE_AGENT_VIEW: "1", ENABLE_CLAUDEAI_MCP_SERVERS: "false" };
-      delete env.NO_COLOR;
-      delete env.TMUX;
-      const tmux = !here && Bun.which("tmux");
-      if (!here && !tmux) console.error("logic-tower: without tmux, Tower stops when you close this window.");
-      const proc = Bun.spawn(tmux ? kept(s, path, argv) : command(s, argv), { cwd: s.repo, env, stdio: ["inherit", "inherit", "inherit"] });
-      process.on("SIGINT", () => {});
-      process.exitCode = await proc.exited;
-    }
+    else await start(argv);
   } catch (e) {
     console.error(`logic-tower: ${(e as Error).message}`);
     process.exitCode = 1;

@@ -61,7 +61,8 @@ for await (const line of console) {
     const work = [...text.matchAll(/branch (\S+), at commit (\w+), thread/g)].filter((m) => !m[1].includes("broken"));
     for (const [, , commit] of work) run("git", "merge", "-q", "--no-edit", commit);
     run("git", "push", "-q", "origin", "HEAD:main");
-    run("git", "push", "-q", ".", "HEAD:main");
+    // Git refuses this while main is checked out.
+    Bun.spawnSync(["git", "push", "-q", ".", "HEAD:main"], { stderr: "ignore" });
     say("done: landed");
   } else if (ticket.startsWith("good") || ticket.startsWith("broken")) {
     writeFileSync(`${ticket}.txt`, argv.join(" "));

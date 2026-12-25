@@ -3,13 +3,13 @@ import { output, type Settings, toolEnv } from "./settings";
 let running: Promise<string | undefined> | undefined;
 
 /**
- * Brings the main branch here up to what is on origin, because new worktrees start from it and work also lands from other machines.
+ * Brings the main branch here up to what is on origin, because work also lands from other machines.
  * It only ever moves forward, and whatever is uncommitted in the checkout stays. Returns why it couldn't, if so.
  */
 export function freshMain(s: Settings, path: string): Promise<string | undefined> {
   running ??= update(s, path)
     .catch((e) => (e as Error).message)
-    .then((why) => why && `[${s.main} here may be older than on origin, and new worktrees start from it: ${why}]`)
+    .then((why) => why && `[${s.main} here may be older than on origin: ${why}]`)
     .finally(() => (running = undefined));
   return running;
 }

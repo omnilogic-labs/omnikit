@@ -23,6 +23,8 @@ export interface Settings {
   owner: string;
   /** The branch finished work lands on. */
   main: string;
+  /** Whether the clone Tower runs from is kept up to date. */
+  update: boolean;
   lanes: { task: number; landing: number };
   land: { min: number; max: number };
   /** Prints a ticket. {ticket} is replaced. */
@@ -48,6 +50,7 @@ export interface Settings {
 
 const DEFAULTS = {
   main: "main",
+  update: true,
   lanes: { task: 3, landing: 1 },
   land: { min: 3, max: 7 },
   // Outside a terminal, --comments prints the comments without the ticket itself.
