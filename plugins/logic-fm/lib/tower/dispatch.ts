@@ -3,7 +3,7 @@ import { appendFileSync, closeSync, existsSync, openSync, readFileSync, realpath
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { call, endPass, issue, type Pass, seen } from "./board";
-import { claim, leave, page, threadsOf } from "./claims";
+import { claim, leave, page, takeOver, threadsOf } from "./claims";
 import { author, firstLine, type Post, post, read } from "./chirp";
 import { freshMain } from "./fresh";
 import { git, gitFor } from "./git";
@@ -60,7 +60,8 @@ which machine they were done on.
   if (command === "agents") {
     return `Usage: agents                 what is running, ready to land, or stopped
        agents stop <ticket>   stop the agent on a ticket. Its worktree stays as it is
-       agents leave <ticket>  give up a ticket, so that another Tower can take it`;
+       agents leave <ticket>  give up a ticket, so that another Tower can take it
+       agents take <ticket>   take a ticket from a Tower whose machine is off. If an agent is still on it there, two will be`;
   }
   return `Usage: ${command ?? "claude|agy"} <ticket> <worktree> <thread> <options>
 
@@ -588,6 +589,11 @@ async function main(argv: string[]) {
       if (r && (r.status === "running" ? alive(r) : !(await gone(r)))) throw new Error(`an agent is still on ${id}. Stop it first`);
       await leave(s, threadsOf(s, r ?? { id, kind: "task", thread: s.topic }));
       return console.log(`${id} is free for another Tower`);
+    }
+    if (args[0] === "take" && args[1]) {
+      const id = args[1].replace("#", "");
+      const had = await takeOver(s, `${s.topic}/${id}`);
+      return console.log(!had ? `nobody has ${id}, so it is free to start` : isMe(s, had) ? `${id} is yours already` : `${id} is yours now, and ${had} no longer has it`);
     }
     if (args[0] !== "stop" || !args[1]) throw new Error(usage(s, command));
     const r = get(s, args[1].replace("#", ""));

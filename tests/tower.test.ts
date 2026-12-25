@@ -578,6 +578,34 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     expect(second).not.toContain("Posted there since");
   });
 
+  test.concurrent("a Tower can take a ticket over from one whose machine is off, which then no longer has it", async () => {
+    const w = workspace({ name: "one", names: ["one"] });
+    const as = async (who: string, ...cmd: string[]) => {
+      const settings = join(w.dir, `${who}.json`);
+      writeFileSync(settings, JSON.stringify({ ...JSON.parse(readFileSync(w.settings, "utf8")), name: who, names: [who] }));
+      const p = Bun.spawn(["logic-dispatch", ...cmd], { cwd: w.repo, env: { ...w.env, TOWER_SETTINGS: settings }, stdout: "pipe", stderr: "pipe" });
+      const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+      return (out + err).trim();
+    };
+    const start = (who: string) => as(who, "claude", "good-1", w.tree(`${who}-${made++}`), "demo/good-1", "--model", "sonnet");
+    const until = async (who: string) => {
+      const file = join(w.dir, "state", who, "runs/good-1.json");
+      for (let i = 0; i < 150 && JSON.parse(readFileSync(file, "utf8")).status !== "ready"; i++) await Bun.sleep(100);
+    };
+    expect(await as("two", "agents", "take", "good-1")).toBe("nobody has good-1, so it is free to start");
+    expect(await start("one")).toContain("claude is on good-1");
+    await until("one");
+    expect(await start("two")).toContain("one has demo/good-1. Leave it, or ask on chirp for it to be handed over. Only if its machine is off and Sam wants it done here: agents take good-1");
+    expect(await as("two", "agents", "take", "good-1")).toBe("good-1 is yours now, and one no longer has it");
+    expect(await as("two", "agents", "take", "#good-1")).toBe("good-1 is yours already");
+    expect(await start("one")).toContain("two has demo/good-1");
+    expect(await start("two")).toContain("claude is on good-1");
+    await until("two");
+    // Given up, it is free again and doesn't go back to the first.
+    await as("two", "agents", "leave", "good-1");
+    expect(await as("one", "agents", "take", "good-1")).toBe("nobody has good-1, so it is free to start");
+  });
+
   test.concurrent("two Towers share a topic: one takes a ticket, and each hears only its own agents and what is said to it", async () => {
     const w = workspace({ name: "one", names: ["one"] });
     const second = join(w.dir, "two.json");

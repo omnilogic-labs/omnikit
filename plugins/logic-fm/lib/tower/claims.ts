@@ -28,7 +28,8 @@ export async function holder(s: Settings, thread: string): Promise<string | unde
     const { items } = await read({ topic: thread, since, limit: PAGE }, s.logins.tower);
     for (const p of items) {
       if (p.topic !== thread) continue;
-      if (p.meta?.claim === "take") has ??= towerOf(p);
+      // One can also take it from another that is gone. If two do, that again goes to the first.
+      if (p.meta?.claim === "take" && (!has || p.meta.over === has)) has = towerOf(p);
       else if (p.meta?.claim === "leave" && towerOf(p) === has) has = undefined;
     }
     if (items.length < PAGE) return has;
@@ -51,7 +52,9 @@ export async function claim(s: Settings, threads: string[]): Promise<string[]> {
         taken.push(thread);
         has = await holder(s, thread);
       }
-      if (!isMe(s, has)) throw new Error(`${has} has ${thread}. Leave it, or ask on chirp for it to be handed over`);
+      if (!isMe(s, has)) {
+        throw new Error(`${has} has ${thread}. Leave it, or ask on chirp for it to be handed over. Only if its machine is off and ${s.owner} wants it done here: agents take ${thread.slice(s.topic.length + 1)}`);
+      }
     }
   } catch (e) {
     await leave(s, taken).catch(() => {});
@@ -84,6 +87,16 @@ export async function leave(s: Settings, threads: string[]) {
     const has = await holder(s, thread);
     if (isMe(s, has)) await post(thread, `${s.name} leaves this.`, "dispatch", undefined, s.logins.tower, { claim: "leave", tower: has });
   }
+}
+
+/** Takes a thread from a Tower that can't give it up any more. Returns the one that had it. */
+export async function takeOver(s: Settings, thread: string): Promise<string | undefined> {
+  const has = await holder(s, thread);
+  if (!has || isMe(s, has)) return has;
+  await post(thread, `${s.name} takes this over from ${has}.`, "dispatch", undefined, s.logins.tower, { claim: "take", over: has, tower: me(s) });
+  const now = await holder(s, thread);
+  if (!isMe(s, now)) throw new Error(`${now} was quicker and has ${thread}`);
+  return has;
 }
 
 /** The post that this one answers. */
