@@ -8,7 +8,7 @@ export interface Post {
   topic: string;
   agent: string;
   body: string;
-  meta: { from?: string; reply_to?: number; claim?: "take" | "leave"; of?: number; tower?: string; prompt?: boolean };
+  meta: { from?: string; reply_to?: number; claim?: "take" | "leave"; of?: number; over?: string; tower?: string; prompt?: boolean };
   created_at: number;
 }
 
