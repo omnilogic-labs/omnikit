@@ -1,4 +1,5 @@
 import { git, gitFor } from "./git";
+import { isMe, me } from "./names";
 import { all, get, type Run, save, tickets } from "./runs";
 import type { Settings } from "./settings";
 
@@ -6,7 +7,7 @@ import type { Settings } from "./settings";
  * Finished work that isn't on main yet. Each piece is a ref on origin, so that a Tower on any machine can land it:
  *
  *   refs/tower/ready/<tickets>/<branch>              it waits
- *   refs/tower/landing/<login>/<tickets>/<branch>    that Tower is landing it
+ *   refs/tower/landing/<Tower>/<tickets>/<branch>    that Tower is landing it
  *
  * Origin moves refs together or not at all, so only one Tower gets them. Without an origin there is only this machine.
  */
@@ -14,7 +15,7 @@ export interface Work {
   tickets: string[];
   branch: string;
   commit: string;
-  /** The login of the Tower that is landing it. */
+  /** The Tower that is landing it. */
   by?: string;
 }
 
@@ -34,7 +35,7 @@ export const isOurs = (s: Settings, w: Work) => get(s, w.tickets[0])?.branch ===
 /** Everything that waits or is being landed, whichever machine it was made on. */
 export function work(s: Settings): Work[] {
   if (!shared(s)) {
-    const by = { ready: undefined, landing: s.logins.tower } as Partial<Record<Run["status"], string | undefined>>;
+    const by = { ready: undefined, landing: me(s) } as Partial<Record<Run["status"], string | undefined>>;
     return all(s).filter((r) => r.kind === "task" && r.status in by).map((r) => ({ ...left(s, r), by: by[r.status] }));
   }
   const refs = origin(s, "ls-remote", "origin", "refs/tower/*");
@@ -60,7 +61,7 @@ export function pick(s: Settings, ids: string[]): Work[] {
     const on = known.filter((w) => w.tickets.includes(id));
     const w = on.find((w) => !w.by);
     if (w) return w;
-    if (on[0]?.by && on[0].by !== s.logins.tower) throw new Error(`${on[0].by} is landing ${id}`);
+    if (on[0]?.by && !isMe(s, on[0].by)) throw new Error(`${on[0].by} is landing ${id}`);
     throw new Error(`${id} isn't ready to land (${on.length ? "landing" : (get(s, id)?.status ?? "no agent has been on it")})`);
   });
   return [...new Set(found)];
@@ -77,7 +78,7 @@ export function bring(s: Settings, ids: string[]) {
 /** Takes work to land it, so that no other Tower does. Call it while holding the lock. */
 export function take(s: Settings, ids: string[]): Work[] {
   const found = pick(s, ids);
-  const taken = found.map((w) => ({ ...w, by: s.logins.tower }));
+  const taken = found.map((w) => ({ ...w, by: me(s) }));
   if (!shared(s)) return taken;
   const moved = move(s, found, taken);
   if (!moved.ok) throw new Error(`couldn't take ${ids.join(", ")} to land. Another Tower may have been quicker, see \`agents\`: ${moved.out.slice(0, 300)}`);
@@ -98,7 +99,6 @@ export function settle(s: Settings): string | undefined {
   }
   origin(s, "fetch", "-q", "origin", s.main);
   const merged = (w: Work) => git(s.repo, "merge-base", "--is-ancestor", w.commit, `refs/remotes/origin/${s.main}`).ok;
-  const me = s.logins.tower;
   const runs = all(s);
   const landing = runs.filter((r) => r.kind === "landing" && r.status === "running").flatMap((r) => r.tickets ?? []);
   const tasks = runs.filter((r) => r.kind === "task");
@@ -111,7 +111,7 @@ export function settle(s: Settings): string | undefined {
     const stands = !r || (["ready", "landing"].includes(r.status) && left(s, r).commit === w.commit);
     if (!w.by && (!stands || merged(w))) gone.push(w);
     // A landing here that has ended still has it.
-    if (w.by === me && !w.tickets.some((t) => landing.includes(t))) {
+    if (isMe(s, w.by) && !w.tickets.some((t) => landing.includes(t))) {
       gone.push(w);
       if (stands && !merged(w)) offered.push({ ...w, by: undefined });
     }
@@ -120,7 +120,7 @@ export function settle(s: Settings): string | undefined {
     const w = left(s, r);
     if (!w.commit) continue;
     const there = known.find((k) => k.tickets[0] === r.id && k.branch === w.branch && k.commit === w.commit);
-    const status = there?.by && there.by !== me ? "landing" : merged(w) ? "landed" : "ready";
+    const status = there?.by && !isMe(s, there.by) ? "landing" : merged(w) ? "landed" : "ready";
     if (status !== r.status) save(s, { ...r, status });
     if (!there && status === "ready") offered.push(w);
   }

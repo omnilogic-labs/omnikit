@@ -2,9 +2,10 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { author, firstLine, haveRead, type Post, read } from "./chirp";
-import { elsewhere, markOld, threadsOf } from "./claims";
+import { claimPost, markOld, spokenTo, threadsOf, whose } from "./claims";
 import { describe, resting, STATUS, wake } from "./dispatch";
 import { freshMain } from "./fresh";
+import { between, byTower, calls, isMe, me, own, page, project, shares, towerOf, under } from "./names";
 import { all, alone, reap, type Run } from "./runs";
 import { load, output, type Settings, stateDir, toolEnv } from "./settings";
 
@@ -18,6 +19,9 @@ export function cut(text: string): string {
   if (text.length <= CAP) return text;
   return `${text.slice(0, CAP)}\n[cut: ${(text.length - CAP).toLocaleString("en")} more characters. Ask for less.]`;
 }
+
+/** How long the Tower that was being talked to has for something said to all of them, before another one takes it. */
+const FIRST = 1000 * Number(process.env.TOWER_FIRST ?? 30);
 
 /** Both read chirp. Only Tower speaks there. */
 const allowed = (s: Settings, name: string) => {
@@ -41,7 +45,7 @@ async function use(s: Settings, path: string, name: string, args: unknown): Prom
   if (!tool) throw new Error(`there is no ${name}`);
   if (!Array.isArray(args) || args.some((a) => typeof a !== "string")) throw new Error("args has to be a list of strings");
   if (role === "tickets" && name === "chirp" && args[0] === "post") throw new Error("only Tower posts. Put it in your answer");
-  const env = toolEnv(path, { CHIRP_AS: s.logins.tower, CHIRP_NAME: "tower" });
+  const env = toolEnv(path, { CHIRP_AS: s.logins.tower, CHIRP_NAME: "tower", CHIRP_TOWER: me(s) });
   const stale = name === "wt" && !args.includes("--help") ? await freshMain(s, path) : undefined;
   const { out, err, code } = await output([...tool.run, ...args], { cwd: s.repo, env, timeout: 600_000 });
   const text = [out.trim(), err.trim(), stale].filter(Boolean).join("\n");
@@ -50,64 +54,59 @@ async function use(s: Settings, path: string, name: string, args: unknown): Prom
 
 const line = (p: Post) => `#${p.seq} ${author(p)} in ${p.topic}: ${firstLine(p.body)}`;
 
-/** Its page on the board, and what mentions it. Each Tower on a board has a login of its own, and with it a page. */
-const page = (s: Settings) => `@${s.logins.tower === "claude" ? "tower" : s.logins.tower}`;
-
-const calls = (p: Post, name: string) => new RegExp(`(^|[^\\w/])${name.replaceAll(".", "\\.")}(?![\\w-])`, "i").test(p.body);
-
-/**
- * Whether a post calls this Tower. In an agent's thread, `@tower` is the Tower that sent the agent, also when its login is
- * another and even when that is another Tower's login. Towers call each other by login wherever they are.
- */
-function toTower(s: Settings, others: Set<number>): (p: Post) => boolean {
-  const agent = agentIn(s);
-  return (p) => {
-    if (p.meta?.from === "tower") return calls(p, page(s));
-    if (others.has(p.seq)) return page(s) !== "@tower" && calls(p, page(s));
-    return calls(p, page(s)) || (calls(p, "@tower") && (p.meta?.tower === s.logins.tower || !!agent(p)));
-  };
-}
-
 /** The agent whose thread a post is in, whether it is still at work or has finished. */
 function agentIn(s: Settings): (p: Post) => Run | undefined {
   const runs = all(s).map((r) => ({ r, threads: threadsOf(s, r) }));
   return (p) => runs.findLast(({ threads }) => threads.some((t) => p.topic === t || p.topic.startsWith(`${t}/`)))?.r;
 }
 
-const fromTower = (s: Settings, p: Post) => p.agent === s.logins.tower && p.meta?.from === "tower";
+const fromMe = (s: Settings, p: Post) => byTower(p) && [s.logins.tower, ...s.names].includes(p.agent) && isMe(s, towerOf(p));
 
 const fromOwner = (s: Settings, p: Post) => p.agent.toLowerCase() === s.owner.toLowerCase();
 
-/** The part of the board that is about this project. Towers talk to each other anywhere in it. */
-const project = (s: Settings) => s.topic.split("/")[0];
+/** Whether a post mentions a Tower, whichever one. */
+const callsOne = (s: Settings, p: Post) => new RegExp(`(^|[^\\w/])${page(s)}(?![\\w-])`, "i").test(p.body) || own(s).some((name) => calls(p, name));
 
-const under = (p: Post, topic: string) => p.topic === topic || p.topic.startsWith(`${topic}/`);
-
-/** What is in another Tower's threads is that one's to hear, unless it mentions this one. In an agent's thread Tower hears only how the agent stands. What the owner says there is between them and the agent, which comes back for it if it had finished. Outside the tickets it hears what another Tower says, mentioned or not. */
-function forTower(s: Settings, others: Set<number>): (p: Post) => boolean {
+/**
+ * Whether a post is for this Tower, for any of them, or for none that this one speaks for.
+ *
+ * What is in another Tower's threads is that one's, and so is what its agents say anywhere, unless this one is mentioned by
+ * its own name. In an agent's thread Tower hears only how the agent stands and what mentions it. What the owner says there is
+ * between them and the agent, which comes back for it if it had finished. Towers hear each other where they talk.
+ */
+function reader(s: Settings, whose: Map<number, string>): (p: Post) => "me" | "any" | undefined {
   const agent = agentIn(s);
-  const called = toTower(s, others);
   return (p) => {
-    if (p.meta?.claim) return false;
-    if (called(p)) return true;
-    if (others.has(p.seq)) return false;
-    if (!under(p, s.topic) && !under(p, page(s))) return p.meta?.from === "tower" && p.agent !== s.logins.tower;
-    if (STATUS.test(p.body)) return true;
+    if (p.meta?.claim) return;
+    if (own(s).some((name) => calls(p, name) || (shares(s) && under(p, name)))) return "me";
+    // To a Tower, @tower is the others.
+    if (byTower(p) && (calls(p, page(s)) || under(p, between(s)))) return "me";
+    const has = whose.get(p.seq);
+    if (has ? !isMe(s, has) : byTower(p)) return;
     const r = agent(p);
-    return !r || (r.status !== "running" && !(resting(r) && fromOwner(s, p)));
+    const to = has || r || !shares(s) ? "me" : "any";
+    if (calls(p, page(s))) return to;
+    // It names another one, or is on that one's own page.
+    if (to === "any" && (callsOne(s, p) || (p.topic !== page(s) && under(p, page(s))))) return;
+    if (![s.topic, page(s), between(s)].some((topic) => under(p, topic))) return;
+    if (r && !STATUS.test(p.body) && (r.status === "running" || (resting(r) && fromOwner(s, p)))) return;
+    return to;
   };
 }
 
 /** Tower remembers nothing from the last time it was open, so this tells it where things stood. */
 async function soFar(s: Settings, cursor: number): Promise<string> {
   const last = { recursive: 1, newest: 1 };
-  const [work, own] = await Promise.all([
+  const [work, paged] = await Promise.all([
     read({ topic: project(s), ...last, limit: 100 }, s.logins.tower),
     read({ topic: page(s), ...last, limit: 20 }, s.logins.tower),
   ]);
-  const all = [...work.items, ...own.items].filter((p) => p.seq <= cursor);
-  const heard = forTower(s, await elsewhere(s, all));
-  const posts = all.filter((p) => fromTower(s, p) || heard(p)).sort((a, b) => a.seq - b.seq);
+  const all = [...work.items, ...paged.items].filter((p) => p.seq <= cursor);
+  const to = reader(s, await whose(s, all));
+  // The first claim on something said to all of them counts.
+  const taken = new Map(all.filter((p) => p.meta?.of).sort((a, b) => b.seq - a.seq).map((p) => [p.meta.of, towerOf(p)]));
+  const heard = (p: Post) => to(p) === "me" || (to(p) === "any" && isMe(s, taken.get(p.seq) ?? me(s)));
+  const posts = all.filter((p) => fromMe(s, p) || heard(p)).sort((a, b) => a.seq - b.seq);
   return `You have just started. What happened before is in the tickets and on chirp, and agents carried on without you.
 
 ${describe(s)}
@@ -124,10 +123,9 @@ async function listen(s: Settings, path: string) {
   const push = (content: string) => send({ method: "notifications/claude/channel", params: { content } });
   const waking = new Set<string>();
   /** Brings back the agents that have finished and that the owner has written to. What was written reaches them from the thread. */
-  const answer = (posts: Post[], others: Set<number>) => {
+  const answer = (posts: Post[], whose: Map<number, string>) => {
     const agent = agentIn(s);
-    const called = toTower(s, others);
-    for (const p of posts.filter((p) => !others.has(p.seq) && fromOwner(s, p) && !called(p) && !STATUS.test(p.body))) {
+    for (const p of posts.filter((p) => isMe(s, whose.get(p.seq) ?? me(s)) && fromOwner(s, p) && !callsOne(s, p) && !STATUS.test(p.body))) {
       const r = agent(p);
       if (!r || !resting(r) || waking.has(r.id)) continue;
       waking.add(r.id);
@@ -136,6 +134,8 @@ async function listen(s: Settings, path: string) {
         .finally(() => waking.delete(r.id));
     }
   };
+  /** What was said to all of them and nobody has yet. If another one was being talked to, this one waits a little before it steps in. */
+  const open = new Map<number, { p: Post; from: number }>();
   let cursor = existsSync(file) ? Number(readFileSync(file, "utf8")) : undefined;
   let toldSoFar = cursor === undefined;
   let marked = false;
@@ -146,29 +146,41 @@ async function listen(s: Settings, path: string) {
         marked = true;
       }
       cursor ??= (await read({ topic: s.topic, newest: 1, limit: 1 }, s.logins.tower)).cursor;
-      const [work, own] = await Promise.all([
-        read({ topic: project(s), recursive: 1, mentions: page(s), since: cursor, limit: 100 }, s.logins.tower),
-        // Tower's own page, where a post doesn't need to mention it.
+      const [work, paged] = await Promise.all([
+        read({ topic: project(s), recursive: 1, mentions: [page(s), ...own(s)].join(","), since: cursor, limit: 100 }, s.logins.tower),
+        // Their page, where a post doesn't need to mention it.
         read({ topic: page(s), recursive: 1, since: cursor, limit: 100 }, s.logins.tower),
       ]);
       // One can have read further than the other. What is past the nearer one comes with the next look.
-      const upTo = Math.min(work.cursor, own.cursor);
-      const posts = new Map([...work.items, ...own.items].filter((p) => p.seq <= upTo).map((p) => [p.seq, p]));
-      const others = await elsewhere(s, [...posts.values()]);
-      answer([...posts.values()], others);
-      const heard = [...posts.values()]
-        .sort((a, b) => a.seq - b.seq)
-        .filter((p) => !fromTower(s, p))
-        .filter(forTower(s, others));
+      const upTo = Math.min(work.cursor, paged.cursor);
+      const posts = new Map([...work.items, ...paged.items].filter((p) => p.seq <= upTo).map((p) => [p.seq, p]));
+      const has = await whose(s, [...posts.values()]);
+      const to = reader(s, has);
+      const heard = [...posts.values()].filter((p) => !fromMe(s, p) && to(p) === "me");
+      for (const p of posts.values()) {
+        if (fromMe(s, p) || to(p) !== "any" || open.has(p.seq)) continue;
+        const other = await spokenTo(s, p);
+        open.set(p.seq, { p, from: Date.now() + (other && !isMe(s, other) ? FIRST : 0) });
+      }
+      const settled: number[] = [];
+      for (const [seq, { p, from }] of open) {
+        if (Date.now() < from) continue;
+        if (await claimPost(s, p)) heard.push(p);
+        settled.push(seq);
+      }
+      answer([...posts.values()], has);
+      heard.sort((a, b) => a.seq - b.seq);
       const lines = heard.map(line);
       const lost = await alone(s, () => reap(s));
       lines.push(...lost.map((r) => `The agent on ${r.id} has disappeared. Its worktree is ${r.path}`));
       if (!toldSoFar) lines.unshift(`${await soFar(s, cursor)}${lines.length ? "\n\nNew since then:" : ""}`);
       if (lines.length) push(lines.join("\n"));
       for (const p of heard.filter((p) => fromOwner(s, p))) haveRead(p, s.logins.tower).catch(() => {});
+      for (const seq of settled) open.delete(seq);
       toldSoFar = true;
       cursor = Math.max(cursor, upTo);
-      writeFileSync(file, `${cursor}`);
+      // If it closes now, it looks again at what nobody has.
+      writeFileSync(file, `${Math.min(cursor, ...[...open.keys()].map((seq) => seq - 1))}`);
     } catch (e) {
       console.error(`tower: ${(e as Error).message}`);
     }

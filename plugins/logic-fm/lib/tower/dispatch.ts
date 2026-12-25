@@ -8,6 +8,7 @@ import { author, firstLine, type Post, post, read } from "./chirp";
 import { freshMain } from "./fresh";
 import { git } from "./git";
 import { startHidden } from "./hidden";
+import { isMe, me } from "./names";
 import { bring, isOurs, pick, settle, take, type Work, work } from "./ready";
 import { all, alive, alone, askedToStop, askToStop, bornAt, forgetStop, get, logFile, reap, release, type Run, save, tickets } from "./runs";
 import { told } from "./roles";
@@ -287,7 +288,7 @@ async function supervise(s: Settings, settingsPath: string, id: string) {
     return undefined;
   });
   const identity: Record<string, string> = own ? { CHIRP_PASS: own.pass, CHIRP_BOARD: own.board } : { CHIRP_AS: login };
-  const env = toolEnv(settingsPath, { ...identity, CHIRP_NAME: name, CHIRP_THREAD: r.thread, CHIRP_TOWER: s.logins.tower }) as Record<string, string | undefined>;
+  const env = toolEnv(settingsPath, { ...identity, CHIRP_NAME: name, CHIRP_THREAD: r.thread, CHIRP_TOWER: me(s) }) as Record<string, string | undefined>;
   // Without this an agent can't send agents of its own through here.
   delete env.TOWER_SETTINGS;
 
@@ -497,7 +498,7 @@ export function describe(s: Settings): string {
     const known = work(s);
     const list = (by?: string) => known.filter((w) => w.by === by).map((w) => w.tickets.join(" and ")).join(", ");
     lines.push(`Ready to land: ${list() || "none"} (${s.land.min} to ${s.land.max} land together)`);
-    for (const by of new Set(known.map((w) => w.by))) if (by && by !== s.logins.tower) lines.push(`${by} is landing ${list(by)}`);
+    for (const by of new Set(known.map((w) => w.by))) if (by && !isMe(s, by)) lines.push(`${by} is landing ${list(by)}`);
   } catch (e) {
     lines.push((e as Error).message);
   }

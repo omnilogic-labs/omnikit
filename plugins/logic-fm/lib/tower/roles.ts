@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { between, own, page } from "./names";
 import type { Settings } from "./settings";
 
 export type Role = "tower" | "tickets" | "worker" | "back" | "lander" | "router";
@@ -16,7 +17,7 @@ function added(s: Settings, role: Role): string {
 
 /** What a role is told: its file in roles/, and then what the repo adds. */
 export function told(s: Settings, role: Exclude<Role, "router">, values: Record<string, string | number> = {}): string {
-  const text = fill(builtIn(`${role}.md`), { owner: s.owner, main: s.main, min: s.land.min, max: s.land.max, ...values });
+  const text = fill(builtIn(`${role}.md`), { owner: s.owner, main: s.main, min: s.land.min, max: s.land.max, all: page(s), self: own(s)[0], towers: between(s), ...values });
   return [text, added(s, role)].filter(Boolean).join("\n\n");
 }
 

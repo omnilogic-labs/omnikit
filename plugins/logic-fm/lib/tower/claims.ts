@@ -1,10 +1,11 @@
 import { call } from "./board";
 import { type Post, post, read } from "./chirp";
+import { between, byTower, isMe, me, towerOf } from "./names";
 import { all, alone, get, save } from "./runs";
 import type { Settings } from "./settings";
 
 /**
- * Several Towers can share a topic, each with a login of its own. Before one starts an agent it claims the ticket with a
+ * Several Towers can share a topic. Before one starts an agent it claims the ticket with a
  * post in its thread. The board puts posts in order, so the first claim counts for all of them. It stands after the agent has finished, because
  * the agent comes back on the machine it ran on.
  */
@@ -20,15 +21,15 @@ export const page = (s: Settings, thread: string) =>
     },
   );
 
-/** The login of the Tower that has a thread, if one does. */
+/** The Tower that has a thread, if one does. */
 export async function holder(s: Settings, thread: string): Promise<string | undefined> {
   let has: string | undefined = (await page(s, thread)).tower;
   for (let since = 0; ; ) {
     const { items } = await read({ topic: thread, since, limit: PAGE }, s.logins.tower);
     for (const p of items) {
       if (p.topic !== thread) continue;
-      if (p.meta?.claim === "take") has ??= p.agent;
-      else if (p.meta?.claim === "leave" && p.agent === has) has = undefined;
+      if (p.meta?.claim === "take") has ??= towerOf(p);
+      else if (p.meta?.claim === "leave" && towerOf(p) === has) has = undefined;
     }
     if (items.length < PAGE) return has;
     since = items.at(-1)!.seq;
@@ -41,17 +42,16 @@ export const threadsOf = (s: Settings, r: { id: string; kind: string; thread: st
 
 /** Claims threads, or throws if another Tower has one. Returns the ones that weren't claimed before. */
 export async function claim(s: Settings, threads: string[]): Promise<string[]> {
-  const me = s.logins.tower;
   const taken: string[] = [];
   try {
     for (const thread of threads) {
       let has = await holder(s, thread);
       if (!has) {
-        await post(thread, `${s.name} takes this.`, "dispatch", undefined, me, { claim: "take" });
+        await post(thread, `${s.name} takes this.`, "dispatch", undefined, s.logins.tower, { claim: "take", tower: me(s) });
         taken.push(thread);
         has = await holder(s, thread);
       }
-      if (has !== me) throw new Error(`${has} has ${thread}. Leave it, or ask on chirp for it to be handed over`);
+      if (!isMe(s, has)) throw new Error(`${has} has ${thread}. Leave it, or ask on chirp for it to be handed over`);
     }
   } catch (e) {
     await leave(s, taken).catch(() => {});
@@ -67,8 +67,8 @@ export async function markOld(s: Settings) {
     old.map(async (r) => {
       for (const thread of threadsOf(s, r)) {
         const has = await holder(s, thread);
-        if (has && has !== s.logins.tower) return;
-        if (!has) await call(s.logins.tower, "PUT", `/api/topics/${thread}`, { meta: { ...(await page(s, thread)), tower: s.logins.tower } });
+        if (has && !isMe(s, has)) return;
+        if (!has) await call(s.logins.tower, "PUT", `/api/topics/${thread}`, { meta: { ...(await page(s, thread)), tower: me(s) } });
       }
       // Its supervisor may be writing down how it ended.
       await alone(s, () => {
@@ -81,19 +81,19 @@ export async function markOld(s: Settings) {
 
 export async function leave(s: Settings, threads: string[]) {
   for (const thread of threads) {
-    if ((await holder(s, thread)) === s.logins.tower) await post(thread, `${s.name} leaves this.`, "dispatch", undefined, s.logins.tower, { claim: "leave" });
+    const has = await holder(s, thread);
+    if (isMe(s, has)) await post(thread, `${s.name} leaves this.`, "dispatch", undefined, s.logins.tower, { claim: "leave", tower: has });
   }
 }
 
-/** Which of these posts are by another Tower's agent or in a thread that Tower has, or are claims themselves. */
-export async function elsewhere(s: Settings, posts: Post[]): Promise<Set<number>> {
+/** The Tower that each of these posts belongs to, for the ones that belong to one. */
+export async function whose(s: Settings, posts: Post[]): Promise<Map<number, string>> {
   const known = new Map<string, Promise<string | undefined>>();
-  const found = new Set<number>();
+  const found = new Map<number, string>();
   for (const p of posts) {
-    if (p.meta?.claim) found.add(p.seq);
     // An agent belongs to the Tower that sent it, also when it posts somewhere else.
-    if (p.meta?.tower) {
-      if (p.meta.tower !== s.logins.tower) found.add(p.seq);
+    if (p.meta?.tower && !byTower(p)) {
+      found.set(p.seq, p.meta.tower);
       continue;
     }
     if (!p.topic.startsWith(`${s.topic}/`)) continue;
@@ -103,8 +103,34 @@ export async function elsewhere(s: Settings, posts: Post[]): Promise<Set<number>
       const thread = `${s.topic}/${parts.slice(0, n).join("/")}`;
       if (!known.has(thread)) known.set(thread, holder(s, thread));
       const has = await known.get(thread);
-      if (has && has !== s.logins.tower) found.add(p.seq);
+      if (has) found.set(p.seq, has);
     }
   }
   return found;
+}
+
+/** The Tower that was being talked to when a post was made, if one was: what is said to all of them is most likely for that one. */
+export async function spokenTo(s: Settings, p: Post): Promise<string | undefined> {
+  const from = (q?: Post) => (q && (q.meta?.tower || byTower(q)) ? towerOf(q) : undefined);
+  if (p.meta?.reply_to) {
+    const { items } = await read({ since: p.meta.reply_to - 1, limit: 1 }, s.logins.tower);
+    const answered = from(items.find((q) => q.seq === p.meta.reply_to));
+    if (answered) return answered;
+  }
+  const { items } = await read({ topic: p.topic, newest: 1, before: p.seq, limit: 50 }, s.logins.tower);
+  return from(items.findLast(byTower));
+}
+
+/** Whether this Tower is the one to act on something said to all of them. As with a ticket, the first to say so has it. */
+export async function claimPost(s: Settings, p: Post): Promise<boolean> {
+  const first = async () => {
+    for (let since = p.seq; ; ) {
+      const { items } = await read({ topic: between(s), since, limit: PAGE }, s.logins.tower);
+      const has = items.find((q) => q.meta?.claim === "take" && q.meta.of === p.seq);
+      if (has || items.length < PAGE) return has && towerOf(has);
+      since = items.at(-1)!.seq;
+    }
+  };
+  if (!(await first())) await post(between(s), `${me(s)} has #${p.seq}.`, "dispatch", undefined, s.logins.tower, { claim: "take", of: p.seq, tower: me(s) });
+  return isMe(s, await first());
 }

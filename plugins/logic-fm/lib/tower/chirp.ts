@@ -8,7 +8,7 @@ export interface Post {
   topic: string;
   agent: string;
   body: string;
-  meta: { from?: string; reply_to?: number; claim?: "take" | "leave"; tower?: string };
+  meta: { from?: string; reply_to?: number; claim?: "take" | "leave"; of?: number; tower?: string };
   created_at: number;
 }
 
@@ -99,8 +99,12 @@ async function savePictures(body: string): Promise<string[]> {
 
 export const firstLine = (body: string) => body.trim().split("\n")[0].slice(0, 300);
 
-/** The login that posted always shows, because the name beside it is only what the poster says it is. */
-export const author = (p: Post) => (p.meta?.from && p.meta.from !== p.agent ? `${p.agent} (${p.meta.from})` : p.agent);
+/** The login that posted always shows, because the name beside it is only what the poster says it is. A Tower shows as what reaches it. */
+export function author(p: Post): string {
+  const { from, tower } = p.meta ?? {};
+  if (from === "tower" && tower && tower !== p.agent) return `${p.agent === "claude" ? "tower" : p.agent}/${tower}`;
+  return from && from !== p.agent ? `${p.agent} (${from})` : p.agent;
+}
 
 function show(p: Post, short: boolean): string {
   const at = new Date(p.created_at).toLocaleString("sv").slice(0, 16);
@@ -158,7 +162,7 @@ async function main(argv: string[]) {
     if (text === "-") text = await Bun.stdin.text();
     if (!text.trim()) throw new Error("the text is empty");
     const p = await post(topic, await withPictures(topic, text), process.env.CHIRP_NAME, answers?.seq, undefined, {
-      // Which Tower sent the agent that is posting, whatever thread it posts in.
+      // Which Tower is posting, or sent the agent that is, whatever thread it posts in.
       ...(process.env.CHIRP_TOWER && { tower: process.env.CHIRP_TOWER }),
     });
     console.log(`posted #${p.seq} in ${topic}`);

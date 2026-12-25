@@ -35,13 +35,14 @@ if (method === "PUT") {
   const topic = q.get("topic");
   const since = q.get("since") ?? (q.get("newest") ? "0" : `${posts.length}`);
   let items = posts.filter((p) => p.seq > Number(since));
-  const mention = q.get("mentions");
-  if (mention && !mention.startsWith("@")) {
+  const mentions = q.get("mentions")?.split(",") ?? [];
+  if (mentions.some((m) => !m.startsWith("@"))) {
     console.log('{"error":{"code":"query_invalid"}}');
     process.exit(1);
   }
   const under = (p: any) => p.topic === topic || (q.get("recursive") && p.topic.startsWith(`${topic}/`));
-  if (topic) items = items.filter((p) => under(p) || (mention && p.body.includes(mention)));
+  if (topic) items = items.filter((p) => under(p) || (p.body.match(/@[a-z0-9][a-z0-9._/-]*/g) ?? []).some((m: string) => mentions.includes(m.replace(/[._-]+$/, ""))));
+  if (q.get("before")) items = items.filter((p) => p.seq < Number(q.get("before")));
   const limit = Number(q.get("limit") ?? 50);
   items = q.get("newest") ? items.slice(-limit) : items.slice(0, limit);
   console.log(JSON.stringify({ items, cursor: posts.length }));

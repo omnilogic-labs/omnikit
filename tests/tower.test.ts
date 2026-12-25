@@ -67,6 +67,7 @@ function workspace(extra: object = {}) {
     TOWER_POLL: "0.2",
     TOWER_QUIET: "0.5",
     TOWER_LEAVING: "5",
+    TOWER_FIRST: "1",
   };
   const run = async (...cmd: string[]) => {
     const p = Bun.spawn(cmd, { cwd: repo, env, stdout: "pipe", stderr: "pipe" });
@@ -193,14 +194,14 @@ describe.skipIf(process.platform === "win32")("tower", () => {
   });
 
   test.concurrent("finished work can be landed from any machine, and only by one of them", async () => {
-    const w = workspace({ name: "one", logins: { tower: "one" } });
+    const w = workspace({ name: "one", names: ["one"] });
     // The other machine: a clone of its own, on the same origin and the same board.
     const repo = join(w.dir, "repo-two");
     sh(w.dir, "git", "clone", "-q", join(w.dir, "origin.git"), repo);
     for (const [k, v] of [["user.name", "t"], ["user.email", "t@example.com"]]) sh(repo, "git", "config", k, v);
     sh(repo, "git", "checkout", "-q", "--detach");
     const second = join(w.dir, "two.json");
-    writeFileSync(second, JSON.stringify({ ...JSON.parse(readFileSync(w.settings, "utf8")), repo, name: "two", logins: { tower: "two" } }));
+    writeFileSync(second, JSON.stringify({ ...JSON.parse(readFileSync(w.settings, "utf8")), repo, name: "two", names: ["two"] }));
     const at = { one: { cwd: w.repo, env: w.env }, two: { cwd: repo, env: { ...w.env, TOWER_SETTINGS: second } } };
     type Who = keyof typeof at;
     const as = async (who: Who, ...args: string[]) => {
@@ -477,10 +478,10 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     expect(readFileSync(log, "utf8")).toContain("it starts afresh");
   });
 
-  test.concurrent("two Towers share a topic: one takes a ticket, and each hears only its own agents and what is said to both", async () => {
-    const w = workspace({ name: "one", logins: { tower: "one" } });
+  test.concurrent("two Towers share a topic: one takes a ticket, and each hears only its own agents and what is said to it", async () => {
+    const w = workspace({ name: "one", names: ["one"] });
     const second = join(w.dir, "two.json");
-    writeFileSync(second, JSON.stringify({ ...JSON.parse(readFileSync(w.settings, "utf8")), name: "two", logins: { tower: "two" } }));
+    writeFileSync(second, JSON.stringify({ ...JSON.parse(readFileSync(w.settings, "utf8")), name: "two", names: ["two"] }));
     const envs = { one: w.env, two: { ...w.env, TOWER_SETTINGS: second } };
     const as = async (who: "one" | "two", ...cmd: string[]) => {
       const p = Bun.spawn(cmd, { cwd: w.repo, env: envs[who], stdout: "pipe", stderr: "pipe" });
@@ -512,10 +513,9 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     });
     for (let i = 0; i < 100 && !["one", "two"].every((who) => existsSync(join(w.dir, "state", who, "cursor"))); i++) await Bun.sleep(100);
     const sam = (topic: string, text: string) => Bun.spawnSync(["chirp", "post", topic, text], { env: { ...w.env, CHIRP_AS: "sam" } });
-    sam("demo", "for you both");
     sam("demo/waits-1", "only for the agent");
     sam("demo/waits-1/notes", "under its thread");
-    sam("demo/waits-1", `@${not} have a look`);
+    sam("demo/waits-1", `@tower/${not} have a look`);
     sam("demo/waits-1", "stuck: how it stands");
     sam("demo/good-9", "why green?");
     for (let i = 0; i < 100 && !(await w.board()).includes("is back"); i++) await Bun.sleep(100);
@@ -526,7 +526,6 @@ describe.skipIf(process.platform === "win32")("tower", () => {
       told[who] = await new Response(p.stdout).text();
     }
     for (const who of [has, not]) {
-      expect(told[who]).toContain("for you both");
       expect(told[who]).not.toContain("only for the agent");
       expect(told[who]).not.toContain("sam in demo/good-9");
       expect(told[who]).not.toContain("takes this");
@@ -535,6 +534,7 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     expect(told[not]).not.toContain("stuck: how it stands");
     expect(told[not]).not.toContain("under its thread");
     expect(told[not]).toContain("have a look");
+    expect(told[has]).not.toContain("have a look");
     // The agent that had finished came back once, where it ran.
     expect((await w.board()).match(/is back/g)).toHaveLength(1);
     await until(not, "good-9", "ready");
@@ -551,83 +551,160 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     await until(not, "waits-1", "stopped");
   });
 
-  test.concurrent("in an agent's thread @tower is the Tower that sent it, whatever its login", async () => {
-    const w = workspace({ name: "one", logins: { tower: "tower" } });
+  /** Two Towers on one repo, `one` and `two`. */
+  function pair(extra: object = {}) {
+    const w = workspace({ name: "one", names: ["one"], ...extra });
     const second = join(w.dir, "two.json");
-    writeFileSync(second, JSON.stringify({ ...JSON.parse(readFileSync(w.settings, "utf8")), name: "two", logins: { tower: "tower-two" } }));
-    const envs = { tower: w.env, "tower-two": { ...w.env, TOWER_SETTINGS: second } };
-    const run = (...cmd: string[]) => Bun.spawnSync(cmd, { cwd: w.repo, env: envs["tower-two"] });
-    run("logic-dispatch", "claude", "waits-1", w.tree("waits-1"), "demo/waits-1", "--model", "sonnet");
-    const towers = (["tower", "tower-two"] as const).map((who) => {
+    writeFileSync(second, JSON.stringify({ ...JSON.parse(readFileSync(w.settings, "utf8")), name: "two", names: ["two", "tower-2"] }));
+    const envs = { one: w.env, two: { ...w.env, TOWER_SETTINGS: second } };
+    type Who = keyof typeof envs;
+    const cursor = (who: Who) => (existsSync(join(w.dir, "state", who, "cursor")) ? Number(readFileSync(join(w.dir, "state", who, "cursor"), "utf8")) : -1);
+    const posts = () => (existsSync(join(w.dir, "board")) ? readFileSync(join(w.dir, "board"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
+    const open = async (who: Who) => {
       const p = Bun.spawn(["bun", join(BIN, "../lib/tower/server.ts")], { cwd: w.repo, env: envs[who], stdin: "pipe", stdout: "pipe", stderr: "ignore" });
       p.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
       p.stdin.flush();
-      return { who, p };
-    });
-    for (let i = 0; i < 100 && !["one", "two"].every((n) => existsSync(join(w.dir, "state", n, "cursor"))); i++) await Bun.sleep(100);
-    const say = (env: object, topic: string, text: string) => Bun.spawnSync(["chirp", "post", topic, text], { env: { ...w.env, ...env } });
-    const agent = { CHIRP_AS: "tower-two", CHIRP_NAME: "two-waits-1", CHIRP_TOWER: "tower-two" };
-    say(agent, "demo/waits-1", "question: @tower who saw it first?");
-    say(agent, "demo/waits-1", "@tower here is a picture");
-    say({ CHIRP_AS: "sam" }, "demo/waits-1", "@tower is that enough?");
-    say({ CHIRP_AS: "tower-two", CHIRP_NAME: "tower" }, "demo/waits-1", "@tower what did yours see?");
-    say({ CHIRP_AS: "sam" }, "demo", "for you both");
-    const told: Record<string, string> = {};
-    await Bun.sleep(2500);
-    for (const { who, p } of towers) {
-      p.kill();
-      told[who] = await new Response(p.stdout).text();
+      let told = "";
+      const reading = (async () => {
+        for await (const chunk of p.stdout) told += new TextDecoder().decode(chunk);
+      })();
+      for (let i = 0; i < 100 && cursor(who) < 0; i++) await Bun.sleep(100);
+      /** Closes it, once it has been told all of these, and gives everything it was told. */
+      return async (...texts: string[]) => {
+        for (let i = 0; i < 100 && !texts.every((text) => told.includes(text)); i++) await Bun.sleep(100);
+        p.kill();
+        await reading;
+        return told;
+      };
+    };
+    const say = (env: object, topic: string, text: string, ...more: string[]) => Bun.spawnSync(["chirp", "post", topic, text, ...more], { env: { ...w.env, ...env } });
+    const sam = (topic: string, text: string, ...more: string[]) => say({ CHIRP_AS: "sam" }, topic, text, ...more);
+    const tower = (who: Who, topic: string, text: string) => say({ CHIRP_NAME: "tower", CHIRP_TOWER: who }, topic, text);
+    /** Who has taken a post that was for both. */
+    const taken = async (text: string) => {
+      const seq = posts().findIndex((p) => p.body === text) + 1;
+      const claims = () => posts().filter((p) => p.meta?.of === seq);
+      for (let i = 0; i < 50 && !claims().length; i++) await Bun.sleep(100);
+      return claims()[0]?.meta.tower;
+    };
+    return { ...w, envs, cursor, posts, open, say, sam, tower, taken };
+  }
+
+  test.concurrent("in an agent's thread @tower is the Tower that sent it", async () => {
+    const w = pair();
+    const run = (...cmd: string[]) => Bun.spawnSync(cmd, { cwd: w.repo, env: w.envs.two });
+    run("logic-dispatch", "claude", "waits-1", w.tree("waits-1"), "demo/waits-1", "--model", "sonnet");
+    const [one, two] = await Promise.all([w.open("one"), w.open("two")]);
+    const agent = { CHIRP_NAME: "two-waits-1", CHIRP_TOWER: "two" };
+    w.say(agent, "demo/waits-1", "question: @tower who saw it first?");
+    w.say(agent, "demo/waits-1", "@tower here is a picture");
+    w.sam("demo/waits-1", "@tower is that enough?");
+    w.tower("two", "demo/waits-1", "@tower/one what did yours see?");
+    const texts = ["who saw it first?", "here is a picture", "is that enough?"];
+    const told = { one: await one("what did yours see?"), two: await two(...texts) };
+    for (const text of texts) {
+      expect(told.two).toContain(text);
+      expect(told.one).not.toContain(text);
     }
-    for (const text of ["who saw it first?", "here is a picture", "is that enough?"]) {
-      expect(told["tower-two"]).toContain(text);
-      expect(told.tower).not.toContain(text);
-    }
-    expect(told.tower).toContain("what did yours see?");
-    for (const who of ["tower", "tower-two"]) expect(told[who]).toContain("for you both");
+    expect(told.one).toContain("tower/two in demo/waits-1: @tower/one what did yours see?");
+    expect(w.posts().filter((p) => p.meta?.of)).toEqual([]);
     run("logic-dispatch", "agents", "stop", "waits-1");
   });
 
-  test.concurrent("a Tower hears what another one says anywhere in the project, without being mentioned", async () => {
-    const w = workspace({ topic: "demo/tickets", logins: { tower: "one" } });
-    const says = (as: string, topic: string, text: string, name?: string) =>
-      Bun.spawnSync(["chirp", "post", topic, text], { env: { ...w.env, CHIRP_AS: as, ...(name && { CHIRP_NAME: name }) } });
-    const open = () => {
-      const p = Bun.spawn(["bun", join(BIN, "../lib/tower/server.ts")], { cwd: w.repo, env: w.env, stdin: "pipe", stdout: "pipe", stderr: "ignore" });
-      p.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
-      p.stdin.flush();
-      return p;
-    };
-    const at = () => (existsSync(join(w.dir, "state/demo/cursor")) ? Number(readFileSync(join(w.dir, "state/demo/cursor"), "utf8")) : -1);
+  test.concurrent("what is said to both Towers reaches the one that was being talked to, or else the first that is open", async () => {
+    const w = pair();
+    const [one, two] = await Promise.all([w.open("one"), w.open("two")]);
+    // Nobody was talking yet, so either will do, but only one.
+    w.sam("@tower", "add a lamp");
+    const first = await w.taken("add a lamp");
+    expect(["one", "two"]).toContain(first);
+
+    for (const who of ["two", "one"] as const) {
+      w.tower(who, "@tower", `red or blue, asks ${who}`);
+      w.sam("@tower", `blue, ${who}`);
+      expect(await w.taken(`blue, ${who}`)).toBe(who);
+    }
+    const asked = w.posts().findIndex((p) => p.body === "red or blue, asks two") + 1;
+    w.sam("@tower", "red after all", "--reply", `${asked}`);
+    expect(await w.taken("red after all")).toBe("two");
+    w.sam("notes", "@tower and this?");
+    expect(await w.taken("@tower and this?")).toBeDefined();
+
+    // By its own name each can be reached alone, on a page of its own too, and by a name it had before.
+    w.sam("@tower/two", "just you");
+    w.sam("@tower", "@tower/two and you alone");
+    w.sam("elsewhere", "@tower-2 the old name");
+    const alone = ["just you", "and you alone", "the old name"];
+    w.tower("two", "@tower", "which size?");
+    for (let i = 0; i < 100 && w.cursor("two") < w.posts().length; i++) await Bun.sleep(100);
+    const toldTwo = await two(...alone);
+    for (const text of alone) expect(toldTwo).toContain(text);
+
+    // One that has closed is waited for, but not for long.
+    w.sam("@tower", "a big one");
+    expect(await w.taken("a big one")).toBe("one");
+    const told: Record<string, string> = { one: await one("a big one"), two: toldTwo };
+    for (const text of alone) expect(told.one).not.toContain(text);
+    for (const [text, who] of [["add a lamp", first], ["blue, one", "one"], ["blue, two", "two"], ["red after all", "two"], ["a big one", "one"]]) {
+      expect(told[who]).toContain(`: ${text}`);
+      expect(told[who === "one" ? "two" : "one"]).not.toContain(`: ${text}`);
+    }
+    // Opened again, it isn't shown what the other has taken.
+    const start = await (await w.open("two"))("You have just started");
+    expect(start).toContain("tower/two in @tower: which size?");
+    expect(start).not.toContain("a big one");
+  });
+
+  test.concurrent("Towers hear each other in a topic of their own, and not what they say to their owner", async () => {
+    const w = pair({ topic: "demo/tickets" });
     const until = async (seq: number) => {
-      for (let i = 0; i < 100 && at() < seq; i++) await Bun.sleep(100);
-      expect(at()).toBe(seq);
+      for (let i = 0; i < 100 && w.cursor("one") < seq; i++) await Bun.sleep(100);
+      expect(w.cursor("one")).toBeGreaterThanOrEqual(seq);
     };
-    const first = open();
-    await until(0);
-    says("two", "demo/tower", "12 is ready to land", "tower");
-    says("one", "demo/tower", "said by itself", "tower");
-    says("two", "demo/notes", "an agent's note", "demo-12");
-    says("sam", "demo/notes", "a note of Sam's");
-    says("two", "elsewhere", "another project", "tower");
-    says("sam", "demo/tickets", "for Tower");
+    const one = await w.open("one");
+    w.tower("two", "demo/towers", "12 is ready to land");
+    w.tower("one", "demo/towers", "said by itself");
+    w.tower("two", "@tower", "Sam, the lamp is lit");
+    w.say({ CHIRP_NAME: "two-12", CHIRP_TOWER: "two" }, "demo/notes", "an agent's note");
+    w.sam("demo/notes", "a note of Sam's");
+    w.sam("demo/tickets", "for Tower");
     await until(6);
-    first.kill();
-    const told = await new Response(first.stdout).text();
-    expect(told).toContain("#1 two (tower) in demo/tower: 12 is ready to land");
+    const told = await one("for Tower");
+    expect(told).toContain("#1 tower/two in demo/towers: 12 is ready to land");
     expect(told).toContain("#6 sam in demo/tickets: for Tower");
     for (const n of [2, 3, 4, 5]) expect(told).not.toContain(`#${n} `);
 
     // The next time it opens, it knows what was said between them.
-    const again = open();
-    const start = JSON.parse(new TextDecoder().decode((await again.stdout.getReader().read()).value)).params.content;
-    again.kill();
-    expect(start).toContain("#1 two (tower) in demo/tower: 12 is ready to land\n#2 one (tower) in demo/tower: said by itself\n#6 sam in demo/tickets: for Tower\n\nPick up");
+    expect(JSON.parse((await (await w.open("one"))("You have just started")).split("\n")[0]).params.content).toContain(
+      "#1 tower/two in demo/towers: 12 is ready to land\n#2 tower/one in demo/towers: said by itself\n#6 sam in demo/tickets: for Tower\n\nPick up",
+    );
+  });
+
+  test.concurrent("a Tower that gets a name keeps what it claimed by its login", async () => {
+    const w = workspace({ logins: { tower: "tower-2" } });
+    await w.send("good-1");
+    await w.until("good-1", "ready");
+    const was = JSON.parse(readFileSync(w.settings, "utf8"));
+    const claims = () => readFileSync(join(w.dir, "board"), "utf8").split("\n").filter((l) => l.includes('"claim"')).map((l) => JSON.parse(l).meta);
+    // As it was written before claims had a name in them.
+    const board = join(w.dir, "board");
+    writeFileSync(board, readFileSync(board, "utf8").replace(',"tower":"tower-2"', ""));
+    expect(claims()).toEqual([{ from: "dispatch", claim: "take" }]);
+    writeFileSync(w.settings, JSON.stringify({ ...was, logins: { tower: "tower" }, names: ["desk", "tower-2"] }));
+    const other = join(w.dir, "other.json");
+    writeFileSync(other, JSON.stringify({ ...was, name: "other", logins: { tower: "tower" }, names: ["lap"] }));
+    const start = (settings: string) => Bun.spawnSync(["logic-dispatch", "claude", "good-1", w.state("good-1").path, "demo/good-1", "--model", "sonnet"], { cwd: w.repo, env: { ...w.env, TOWER_SETTINGS: settings } });
+    expect(start(other).stderr.toString()).toContain("tower-2 has demo/good-1. Leave it");
+    expect(start(w.settings).stdout.toString()).toContain("claude is on good-1");
+    await w.until("good-1", "ready");
+    expect((await w.run("logic-dispatch", "agents", "leave", "good-1")).code).toBe(0);
+    expect(start(other).stderr.toString()).not.toContain("Leave it");
   });
 
   test.concurrent("one agent takes tickets that belong together, hears all their threads, and is its own Tower's wherever it posts", async () => {
-    const w = workspace({ logins: { tower: "one" }, lanes: { task: 1 } });
+    const w = workspace({ names: ["one"], lanes: { task: 1 } });
     const second = join(w.dir, "two.json");
-    writeFileSync(second, JSON.stringify({ ...JSON.parse(readFileSync(w.settings, "utf8")), name: "two", logins: { tower: "two" } }));
+    writeFileSync(second, JSON.stringify({ ...JSON.parse(readFileSync(w.settings, "utf8")), name: "two", names: ["two"] }));
     const two = { ...w.env, TOWER_SETTINGS: second };
     const sent = await w.run("logic-dispatch", "claude", "asks,extra", w.tree("asks"), "demo/asks", "--model", "sonnet");
     expect(sent.text).toContain("claude is on asks and extra");
@@ -648,12 +725,10 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     for (let i = 0; i < 100 && !["demo", "two"].every((name) => existsSync(join(w.dir, "state", name, "cursor"))); i++) await Bun.sleep(100);
     // As the agent, in a thread that nobody has.
     Bun.spawnSync(["chirp", "post", "demo/elsewhere", "question: which one?"], { env: { ...w.env, CHIRP_NAME: "demo-asks", CHIRP_TOWER: "one" } });
-    Bun.spawnSync(["chirp", "post", "demo", "for you both"], { env: { ...w.env, CHIRP_AS: "sam" } });
     await Bun.sleep(1500);
     const [one, other] = await Promise.all(towers.map((p) => (p.kill(), new Response(p.stdout).text())));
     expect(one).toContain("which one?");
     expect(other).not.toContain("which one?");
-    for (const told of [one, other]) expect(told).toContain("for you both");
 
     // The answer is in the other ticket's thread.
     Bun.spawnSync(["chirp", "post", "demo/extra", "make it blue"], { env: { ...w.env, CHIRP_AS: "sam" } });
@@ -698,7 +773,7 @@ describe.skipIf(process.platform === "win32")("tower", () => {
   });
 
   test.concurrent("a thread's page is left alone when the board doesn't answer", async () => {
-    const w = workspace({ logins: { tower: "one" } });
+    const w = workspace({ names: ["one"] });
     await w.send("good-1");
     await w.until("good-1", "ready");
     const { claimed, ...run } = w.state("good-1");
@@ -715,7 +790,7 @@ describe.skipIf(process.platform === "win32")("tower", () => {
   });
 
   test.concurrent("threads from before there were claims are marked on their pages, without a post", async () => {
-    const w = workspace({ logins: { tower: "one" } });
+    const w = workspace({ names: ["one"] });
     await w.send("good-1");
     await w.until("good-1", "ready");
     const board = join(w.dir, "board");
@@ -734,7 +809,7 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     expect(readFileSync(board, "utf8")).toBe(before);
     expect(w.state("good-1").status).toBe("ready");
     const second = join(w.dir, "two.json");
-    writeFileSync(second, JSON.stringify({ ...JSON.parse(readFileSync(w.settings, "utf8")), name: "two", logins: { tower: "two" } }));
+    writeFileSync(second, JSON.stringify({ ...JSON.parse(readFileSync(w.settings, "utf8")), name: "two", names: ["two"] }));
     const other = Bun.spawnSync(["logic-dispatch", "claude", "good-1", w.tree("other"), "demo/good-1", "--model", "sonnet"], { cwd: w.repo, env: { ...w.env, TOWER_SETTINGS: second } });
     expect(other.stderr.toString()).toContain("one has demo/good-1. Leave it");
   });

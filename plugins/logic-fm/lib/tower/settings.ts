@@ -13,6 +13,8 @@ export interface Tool {
 export interface Settings {
   /** Short name, used for the state folder and in agents' names. */
   name: string;
+  /** What this Tower goes by among others with the same login. The first is its name now, and what it claimed under the rest is still its own. */
+  names: string[];
   /** The repo's main checkout. */
   repo: string;
   /** The chirp topic Tower listens to. Every thread is under it. */
@@ -78,6 +80,12 @@ export function load(path: string): Settings {
   for (const key of ["repo", "topic", "owner"]) {
     if (typeof s[key] !== "string" || !s[key]) throw new Error(`${path}: "${key}" is missing`);
   }
+  const logins = { ...DEFAULTS.logins, ...s.logins };
+  const names = s.names ?? [logins.tower];
+  // They become part of refs and topics.
+  if (!Array.isArray(names) || !names.length || !names.every((n) => /^[a-z0-9][a-z0-9._-]*$/.test(n))) {
+    throw new Error(`${path}: "names" has to be a list of names in lowercase letters, digits, ".", "_" and "-"`);
+  }
   const repo = realpathSync(s.repo.replace(/^~(?=\/|$)/, homedir()));
   const changed = Object.fromEntries(Object.entries<Tool | null>(s.tools ?? {}).map(([name, t]) => [name, t && { ...DEFAULTS.tools[name], ...t }]));
   return {
@@ -88,7 +96,8 @@ export function load(path: string): Settings {
     lanes: { ...DEFAULTS.lanes, ...s.lanes },
     land: { ...DEFAULTS.land, ...s.land },
     route: { ...DEFAULTS.route, ...s.route },
-    logins: { ...DEFAULTS.logins, ...s.logins },
+    logins,
+    names,
     tools: { ...DEFAULTS.tools, ...changed },
   };
 }
