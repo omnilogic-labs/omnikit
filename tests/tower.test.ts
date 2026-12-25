@@ -284,6 +284,47 @@ describe.skipIf(process.platform === "win32")("tower", () => {
     expect((await silent.run("logic-route", "12")).text).toContain("`true` printed nothing");
   });
 
+  test("a repo's settings count on every machine that doesn't say otherwise, and a broken file changes nothing", () => {
+    const { repo, dir } = workspace();
+    const path = join(dir, "machine.json");
+    const file = join(repo, ".agents/tower/settings.json");
+    const machine = (extra: object = {}) => writeFileSync(path, JSON.stringify({ repo, name: "machine", ...extra }));
+    const shared = (text: string) => {
+      mkdirSync(join(repo, ".agents/tower"), { recursive: true });
+      writeFileSync(file, text);
+    };
+    const before = process.env.TOWER_STATE_DIR;
+    process.env.TOWER_STATE_DIR = join(dir, "state");
+    const complained: string[] = [];
+    const error = console.error;
+    console.error = (text: string) => complained.push(text);
+    try {
+      machine();
+      expect(() => load(path)).toThrow('"topic" is missing');
+      shared('{ "topic": "demo", "lanes": { "task": 0 } }');
+      expect(() => load(path)).toThrow('"lanes.task" has to be a whole number above 0');
+      shared(JSON.stringify({ topic: "demo", owner: "Sam", lanes: { task: 5 }, land: { max: 4 }, claim: ["make"], tools: { wt: { run: ["./x", "wt"] }, agy: null }, route: { map: { Owner: [] } } }));
+      const all = load(path);
+      expect(all).toMatchObject({ topic: "demo", owner: "Sam", lanes: { task: 5, landing: 1 }, land: { min: 3, max: 4 }, claim: ["make"], route: { map: { Owner: [] } } });
+      expect(all.route.ask[0]).toBe("claude");
+      expect(all.tools.wt).toEqual({ run: ["./x", "wt"], about: "Worktrees of this repo." });
+      expect(all.tools.agy).toBeNull();
+      machine({ lanes: { task: 2 }, tools: { wt: { about: "Mine." } } });
+      expect(load(path)).toMatchObject({ topic: "demo", lanes: { task: 2, landing: 1 }, tools: { wt: { run: ["./x", "wt"], about: "Mine." } } });
+      expect(complained).toEqual([]);
+      // Tower has to run to have it put right.
+      for (const [text, why] of [["{ oops", "JSON"], ['{ "logins": {} }', `"logins" belongs in each machine's own settings`]]) {
+        shared(text);
+        expect(load(path)).toMatchObject({ topic: "demo", lanes: { task: 2 }, land: { max: 4 } });
+        expect(complained.pop()).toContain(why);
+      }
+    } finally {
+      console.error = error;
+      if (before === undefined) delete process.env.TOWER_STATE_DIR;
+      else process.env.TOWER_STATE_DIR = before;
+    }
+  });
+
   test("what a repo has in .agents/tower/ is added to the role it is named after", () => {
     const { repo, settings } = workspace();
     const s = load(settings);

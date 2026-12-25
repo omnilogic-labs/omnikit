@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, join, resolve, sep } from "node:path";
 import { configureEnv } from "../delegate";
@@ -78,30 +78,81 @@ const DEFAULTS = {
 
 const configDir = () => process.env.TOWER_CONFIG_DIR ?? join(homedir(), ".config", "tower");
 
-export function load(path: string): Settings {
-  const s = JSON.parse(readFileSync(path, "utf8"));
-  for (const key of ["repo", "topic", "owner"]) {
-    if (typeof s[key] !== "string" || !s[key]) throw new Error(`${path}: "${key}" is missing`);
+const stateRoot = (name: string) => join(process.env.TOWER_STATE_DIR ?? join(homedir(), ".local", "state", "tower"), name);
+
+/** What differs from machine to machine, so a repo can't say it. */
+const MACHINE = ["repo", "name", "names", "logins"];
+
+/** Throws if something in a settings file can't be right. */
+function check(s: any): Partial<Settings> {
+  if (typeof s !== "object" || !s || Array.isArray(s)) throw new Error("it isn't a JSON object");
+  for (const [key, of] of [["lanes", ["task", "landing"]], ["land", ["min", "max"]]] as const) {
+    for (const k of of) {
+      const n = s[key]?.[k];
+      if (n !== undefined && !(Number.isInteger(n) && n > 0)) throw new Error(`"${key}.${k}" has to be a whole number above 0`);
+    }
   }
-  const logins = { ...DEFAULTS.logins, ...s.logins };
-  const names = s.names ?? [logins.tower];
+  return s;
+}
+
+/**
+ * What a repo says for every machine, in .agents/tower/settings.json. It is read from the main checkout each time, so a change
+ * counts as soon as it is there. When it can't be used, what it said before does, because Tower has to run to have it put right.
+ */
+function fromRepo(repo: string, name: string): Partial<Settings> {
+  const file = join(repo, ".agents", "tower", "settings.json");
+  const before = join(stateRoot(name), "repo-settings.json");
+  if (!existsSync(file)) return {};
+  const text = readFileSync(file, "utf8");
+  try {
+    const s = check(JSON.parse(text));
+    const own = MACHINE.find((key) => key in s);
+    if (own) throw new Error(`"${own}" belongs in each machine's own settings`);
+    if (!existsSync(before) || readFileSync(before, "utf8") !== text) {
+      mkdirSync(stateRoot(name), { recursive: true });
+      writeFileSync(`${before}.${process.pid}`, text);
+      renameSync(`${before}.${process.pid}`, before);
+    }
+    return s;
+  } catch (e) {
+    const why = (e as Error).message;
+    if (!existsSync(before)) throw new Error(`${file}: ${why}`);
+    console.error(`${file} can't be used, so what it said before still counts: ${why}`);
+    return JSON.parse(readFileSync(before, "utf8"));
+  }
+}
+
+/** A machine's own settings, on top of what the repo says, on top of the defaults. */
+export function load(path: string): Settings {
+  const machine = check(JSON.parse(readFileSync(path, "utf8")));
+  if (typeof machine.repo !== "string" || !machine.repo) throw new Error(`${path}: "repo" is missing`);
+  const repo = realpathSync(machine.repo.replace(/^~(?=\/|$)/, homedir()));
+  const name = machine.name ?? basename(path, ".json");
+  const shared = fromRepo(repo, name);
+  const s = { ...DEFAULTS, ...shared, ...machine } as Settings;
+  for (const key of ["topic", "owner"] as const) {
+    if (typeof s[key] !== "string" || !s[key]) throw new Error(`"${key}" is missing. It goes in ${path}, or in the repo's .agents/tower/settings.json`);
+  }
+  const logins = { ...DEFAULTS.logins, ...machine.logins };
+  const names = machine.names ?? [logins.tower];
   // They become part of refs and topics.
   if (!Array.isArray(names) || !names.length || !names.every((n) => /^[a-z0-9][a-z0-9._-]*$/.test(n))) {
     throw new Error(`${path}: "names" has to be a list of names in lowercase letters, digits, ".", "_" and "-"`);
   }
-  const repo = realpathSync(s.repo.replace(/^~(?=\/|$)/, homedir()));
-  const changed = Object.fromEntries(Object.entries<Tool | null>(s.tools ?? {}).map(([name, t]) => [name, t && { ...DEFAULTS.tools[name], ...t }]));
+  const tools = { ...DEFAULTS.tools } as Record<string, Tool | null>;
+  for (const more of [shared.tools, machine.tools]) {
+    for (const [name, t] of Object.entries(more ?? {})) tools[name] = t && { ...DEFAULTS.tools[name], ...tools[name], ...t };
+  }
   return {
-    ...DEFAULTS,
     ...s,
-    name: s.name ?? basename(path, ".json"),
+    name,
     repo,
-    lanes: { ...DEFAULTS.lanes, ...s.lanes },
-    land: { ...DEFAULTS.land, ...s.land },
-    route: { ...DEFAULTS.route, ...s.route },
+    lanes: { ...DEFAULTS.lanes, ...shared.lanes, ...machine.lanes },
+    land: { ...DEFAULTS.land, ...shared.land, ...machine.land },
+    route: { ...DEFAULTS.route, ...shared.route, ...machine.route },
     logins,
     names,
-    tools: { ...DEFAULTS.tools, ...changed },
+    tools,
   };
 }
 
@@ -124,7 +175,7 @@ export function find(name?: string, cwd = process.cwd()): string {
 }
 
 export function stateDir(s: Settings): string {
-  const dir = join(process.env.TOWER_STATE_DIR ?? join(homedir(), ".local", "state", "tower"), s.name);
+  const dir = stateRoot(s.name);
   mkdirSync(join(dir, "runs"), { recursive: true });
   return dir;
 }

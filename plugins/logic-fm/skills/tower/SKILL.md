@@ -18,6 +18,8 @@ chirp join https://chirp.example.com --as agy    # Antigravity agents
 { "repo": "~/code/game", "topic": "game/tickets", "owner": "Sam" }
 ```
 
+Everything but `repo`, `name`, `names` and `logins` can go in the repo instead, in `.agents/tower/settings.json`, and then counts on every machine that doesn't say otherwise itself. That includes how many agents run at once: `"lanes": { "task": 5, "landing": 1 }`. Tower can have an agent change it like any other file. It is read from the main checkout each time, except that a new `topic` or tool counts from Tower's next start. It also names commands that Tower runs, so start Tower only in repos you trust.
+
 - `topic` is where its agents' threads go on chirp. It hears posts there and on its own page, `@tower`, and every mention of `@tower`. In an agent's thread it hears only the agent, so you can talk to the agent there without Tower stepping in. When a Claude agent has finished, writing in its thread brings it back with what it remembers, whether or not a lane is free. If its worktree is gone, it gets a new one from the `claim` command in the settings. That takes Tower being open.
 - Its only tools are commands, one each: `tickets`, `chirp`, `wt`, `route`, `claude`, `agy`, `land` and `agents`. `tools` in the settings swaps a command for another or, with `null`, takes it away. `lib/tower/settings.ts` has the other settings and their defaults.
 - It runs in `tmux`, so it keeps going when you close the window, and `logic-tower` brings it back. `/exit` ends it, and its agents carry on. Each start is a new session, which is told what is running, the last posts and what it missed. Claude's own `/background` is turned off in it: that reopens the session without Tower's limits, and deaf to posts.

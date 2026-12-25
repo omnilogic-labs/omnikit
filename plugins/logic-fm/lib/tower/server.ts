@@ -220,7 +220,8 @@ if (import.meta.main) {
       } else if (m.method === "tools/list") send({ id: m.id, result: { tools: tools(s) } });
       else if (m.method === "tools/call") {
         const done = (text: string, isError = false) => send({ id: m.id, result: { content: [{ type: "text", text }], isError } });
-        await use(s, path, m.params.name, m.params.arguments?.args ?? []).then(done, (e) => done(e.message, true));
+        // Read again each time, because the repo's settings can change while this is open.
+        await (async () => use(load(path), path, m.params.name, m.params.arguments?.args ?? []))().then(done, (e) => done(e.message, true));
       } else if (m.method === "ping") send({ id: m.id, result: {} });
       else send({ id: m.id, error: { code: -32601, message: `no ${m.method}` } });
     })
