@@ -131,9 +131,11 @@ export async function call<T>(name: string, method: string, at: string, body?: u
   return JSON.parse(await raw(name, method, at, body));
 }
 
-async function withPass<T>(board: string, pass: string, method: string, at: string, body?: unknown): Promise<T> {
+async function withPass<T>(given: string, pass: string, method: string, at: string, body?: unknown): Promise<T> {
   const key = method === "GET" ? undefined : crypto.randomUUID();
-  const res = await request(board, method, at.replace(/^\/api\/messages/, "/api/tower/messages"), { body, access: pass, key });
+  // An agent keeps the address it was started with, and the board can move while it works.
+  const { command, board = given } = config();
+  const res = await request(command ? board : given, method, at.replace(/^\/api\/messages/, "/api/tower/messages"), { body, access: pass, key });
   if (res.status >= 400) throw new Error(res.error);
   return res.json;
 }
